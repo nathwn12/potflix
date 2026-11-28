@@ -1,9 +1,7 @@
-
 use core::mem::size_of;
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 pub use windows_sys::Win32::Graphics::Gdi;
-
 
 pub use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIconFromResourceEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
@@ -19,7 +17,6 @@ pub use windows_sys::Win32::UI::Shell::{
     SHBrowseForFolderW, SHGetPathFromIDListW, Shell_NotifyIconW,
 };
 
-
 pub use windows_sys::Win32::Graphics::Gdi::{BeginPaint, DrawTextW, EndPaint, UpdateWindow};
 pub use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 pub use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -32,7 +29,6 @@ pub use windows_sys::Win32::Graphics::Gdi::{
 };
 pub use windows_sys::Win32::System::Com::CoTaskMemFree;
 pub use windows_sys::Win32::System::Ole::OleInitialize;
-
 
 pub use windows_sys::Win32::Graphics::Gdi::{
     CreateCompatibleBitmap, CreatePen, FillRect, GetStockObject, InvalidateRect,
@@ -76,7 +72,6 @@ pub fn dpi_awareness() -> i32 {
         GetAwarenessFromDpiAwarenessContext(ctx)
     }
 }
-
 
 pub use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE,
@@ -125,7 +120,6 @@ pub fn apply_dark_caption(hwnd: HWND, caption: u32, text: u32) {
     dwm_set(hwnd, DWMWA_BORDER_COLOR, caption);
 }
 
-
 pub use windows_sys::Win32::UI::Controls::{DRAWITEMSTRUCT, MEASUREITEMSTRUCT};
 pub use windows_sys::Win32::UI::WindowsAndMessaging::{MENUINFO, SetMenuInfo};
 
@@ -171,15 +165,13 @@ pub const ODT_LISTBOX: u32 = 2;
 pub const ODT_BUTTON: u32 = 4;
 pub const ODT_STATIC: u32 = 5;
 
-
 pub use windows_sys::Win32::Graphics::GdiPlus::{
     CombineModeReplace, FillModeAlternate, GdipAddPathArcI, GdipClosePathFigure,
-    GdipCreateBitmapFromFile, GdipCreateFromHDC, GdipCreatePath, GdipCreatePath2I,
-    GdipCreatePen1, GdipCreateSolidFill, GdipDeleteBrush, GdipDeleteGraphics, GdipDeletePath,
-    GdipDeletePen, GdipDisposeImage, GdipDrawImageRectI, GdipDrawPath, GdipFillPath,
-    GdipGetImageHeight, GdipGetImageWidth, GdipResetClip, GdipSetClipPath,
-    GdipSetInterpolationMode, GdipSetSmoothingMode,
-    GdiplusShutdown, GdiplusStartup, InterpolationModeHighQualityBicubic,
+    GdipCreateBitmapFromFile, GdipCreateFromHDC, GdipCreatePath, GdipCreatePath2I, GdipCreatePen1,
+    GdipCreateSolidFill, GdipDeleteBrush, GdipDeleteGraphics, GdipDeletePath, GdipDeletePen,
+    GdipDisposeImage, GdipDrawImageRectI, GdipDrawPath, GdipFillPath, GdipGetImageHeight,
+    GdipGetImageWidth, GdipResetClip, GdipSetClipPath, GdipSetInterpolationMode,
+    GdipSetSmoothingMode, GdiplusShutdown, GdiplusStartup, InterpolationModeHighQualityBicubic,
     SmoothingModeAntiAlias, UnitPixel,
 };
 
@@ -210,7 +202,6 @@ const _: () = assert!(size_of::<GdiplusStartupInput>() == 24);
 #[cfg(target_arch = "x86_64")]
 const _: () =
     assert!(size_of::<windows_sys::Win32::Graphics::GdiPlus::GdiplusStartupInput>() == 24);
-
 
 pub const WM_NULL: u32 = 0x0000;
 pub const WM_DESTROY: u32 = 0x0002;
@@ -400,7 +391,6 @@ pub const CLIP_DEFAULT_PRECIS: u32 = 0;
 
 pub const NULL_BRUSH_STOCK: i32 = 5;
 
-
 /// `WNDPROC`: the window-procedure signature both windows register.
 pub type WndProc = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT;
 
@@ -546,7 +536,6 @@ pub struct TrackMouseEvent {
     pub dw_hover_time: u32,
 }
 
-
 pub use windows_sys::Win32::Graphics::Gdi::AddFontMemResourceEx;
 pub use windows_sys::Win32::UI::WindowsAndMessaging::{
     DestroyIcon, GetClassLongPtrW, SetClassLongPtrW,
@@ -585,7 +574,6 @@ pub const LR_DEFAULTCOLOR: u32 = 0;
 /// verified 2026-10-14.)
 pub use windows_sys::Win32::Graphics::Gdi::SetTextCharacterExtra;
 
-
 #[cfg(target_arch = "x86_64")]
 const _: () = assert!(size_of::<WndClassEx>() == 80);
 #[cfg(target_arch = "x86_64")]
@@ -604,7 +592,6 @@ const _: () = assert!(size_of::<PaintStruct>() == 72);
 const _: () = assert!(size_of::<BrowseInfoW>() == 64);
 #[cfg(target_arch = "x86_64")]
 const _: () = assert!(size_of::<TrackMouseEvent>() == 24);
-
 
 /// Go `syscall.UTF16PtrFromString(s)`: `s` as NUL-terminated UTF-16 units. The
 /// returned `Vec` owns the buffer; callers pass `.as_ptr()` and keep it alive

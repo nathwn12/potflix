@@ -1,4 +1,3 @@
-
 /// `maxSynopsisUnits` caps a synopsis at 128 UTF-16 code units (Discord's
 /// asset-text cap, so the LargeText hover tooltip carries the short synopsis
 /// whole); `cap_synopsis` backs off to a word/sentence boundary so the card

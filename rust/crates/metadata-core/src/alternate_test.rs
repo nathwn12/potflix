@@ -1,4 +1,3 @@
-
 use crate::alternate::alternate_query;
 use crate::parse::parse_raw;
 use crate::types::{Kind, Query};

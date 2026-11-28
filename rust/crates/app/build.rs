@@ -1,4 +1,3 @@
-
 use std::env;
 use std::fs;
 use std::path::PathBuf;
@@ -50,18 +49,13 @@ fn main() {
     // 16-bit parts, so `x.y.z` pads to `x,y,z,0`; anything past four parts is
     // cut. Pre-release/build suffixes (`-`, `+`) never reach the numeric
     // fields; the display strings keep the full `CARGO_PKG_VERSION`.
-    let pkg_version =
-        env::var("CARGO_PKG_VERSION").expect("CARGO_PKG_VERSION is set by cargo");
-    let core = pkg_version
-        .split(['-', '+'])
-        .next()
-        .unwrap_or(&pkg_version);
+    let pkg_version = env::var("CARGO_PKG_VERSION").expect("CARGO_PKG_VERSION is set by cargo");
+    let core = pkg_version.split(['-', '+']).next().unwrap_or(&pkg_version);
     let mut nums: Vec<u16> = core
         .split('.')
         .map(|part| {
-            part.parse::<u16>().unwrap_or_else(|_| {
-                panic!("CARGO_PKG_VERSION {pkg_version} is not numeric x.y.z")
-            })
+            part.parse::<u16>()
+                .unwrap_or_else(|_| panic!("CARGO_PKG_VERSION {pkg_version} is not numeric x.y.z"))
         })
         .collect();
     while nums.len() < 4 {

@@ -1,4 +1,3 @@
-
 use std::fmt::Write as _;
 use std::fs;
 use std::io::Write as _;
@@ -406,7 +405,7 @@ fn plural(n: usize, word: &str) -> String {
 #[allow(non_snake_case)]
 mod tests {
     use super::*;
-    use crate::test_support::{pad2, sample_report, terms, TempDir};
+    use crate::test_support::{TempDir, pad2, sample_report, terms};
 
     fn pinned() -> Vec<String> {
         let user = format!("{}:{}", 'C', r"\Users\tester");
@@ -609,10 +608,14 @@ mod tests {
     fn TestIssueBodyNeverCarriesALocalPath() {
         let mut r = sample_report();
         r.entries[1].name = format!("{}:{}", 'C', r"\Users\tester\Desktop\x.mkv");
-        r.entries[0].last_error =
-            format!("open {}:{}{}", 'D', r"\1movies\Some Folder\Some File.mkv", ": Access is denied");
-        r.entries[1].last_error =
-            format!("metadata: lookup failed for {}:{}", 'C', r"\Users\tester\Desktop\x.mkv");
+        r.entries[0].last_error = format!(
+            "open {}:{}{}",
+            'D', r"\1movies\Some Folder\Some File.mkv", ": Access is denied"
+        );
+        r.entries[1].last_error = format!(
+            "metadata: lookup failed for {}:{}",
+            'C', r"\Users\tester\Desktop\x.mkv"
+        );
 
         // Pinned identity (Go's pinIdentity) AND the live one: the body must be
         // safe whichever terms the machine supplies.

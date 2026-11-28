@@ -1,9 +1,8 @@
-
-pub mod parse;
-pub mod types;
 pub mod alternate;
 pub mod context;
 pub mod match_;
+pub mod parse;
+pub mod types;
 
 #[cfg(test)]
 mod alternate_test;

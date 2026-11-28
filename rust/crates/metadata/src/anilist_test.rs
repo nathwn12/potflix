@@ -1,4 +1,3 @@
-
 use std::sync::{Arc, Mutex};
 
 use metadata_core::types::{Episode, Kind, Media, Query};
@@ -434,7 +433,10 @@ fn anilist_romaji_query_selects_main_series_with_english_title() {
         )
         .expect("Find")
         .expect("the romaji query must answer, got nil");
-    assert_eq!(media.source_id, "16498", "a special must not win: {media:?}");
+    assert_eq!(
+        media.source_id, "16498",
+        "a special must not win: {media:?}"
+    );
     assert_eq!(media.title, "Attack on Titan", "media = {media:?}");
 }
 
@@ -569,7 +571,10 @@ fn anilist_year_override_ignores_synonym_only_coverage() {
         )
         .expect("Find")
         .expect("expected media, got nil");
-    assert_eq!(media.source_id, "19", "a synonym must not authorize a year override: {media:?}");
+    assert_eq!(
+        media.source_id, "19",
+        "a synonym must not authorize a year override: {media:?}"
+    );
     assert_eq!(media.title, "Monster", "media = {media:?}");
 }
 
@@ -601,8 +606,14 @@ fn anilist_year_override_allows_corroborated_alias_coverage() {
         )
         .expect("Find")
         .expect("expected media, got nil");
-    assert_eq!(media.source_id, "1650", "a corroborated alias must authorize the year override: {media:?}");
-    assert_eq!(media.title, "Star Blazers: The Quest for Iscandar", "media = {media:?}");
+    assert_eq!(
+        media.source_id, "1650",
+        "a corroborated alias must authorize the year override: {media:?}"
+    );
+    assert_eq!(
+        media.title, "Star Blazers: The Quest for Iscandar",
+        "media = {media:?}"
+    );
 }
 
 /// DBZ Kai over-narrowing (live shape measured 2026-10-15:
@@ -634,6 +645,12 @@ fn anilist_year_override_allows_short_content_token_corroboration() {
         )
         .expect("Find")
         .expect("expected media, got nil");
-    assert_eq!(media.source_id, "20635", "a content-token corroboration must authorize the year override: {media:?}");
-    assert_eq!(media.title, "Dragon Ball Z Kai: The Final Chapters", "media = {media:?}");
+    assert_eq!(
+        media.source_id, "20635",
+        "a content-token corroboration must authorize the year override: {media:?}"
+    );
+    assert_eq!(
+        media.title, "Dragon Ball Z Kai: The Final Chapters",
+        "media = {media:?}"
+    );
 }

@@ -1,4 +1,3 @@
-
 use std::time::{Duration, SystemTime};
 
 use metadata_core::types::{Episode, Kind, Media, Query};

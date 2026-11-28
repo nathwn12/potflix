@@ -1,4 +1,3 @@
-
 use player::control::PlayStatus;
 use titleclean::trunc;
 
@@ -838,7 +837,10 @@ fn build_activity_resolved_overrides() {
         got.details, "",
         "details blanks: the header carries the title"
     );
-    assert_eq!(got.state, "S1 E2 \u{b7} Pilot", "state = tag + episode name");
+    assert_eq!(
+        got.state, "S1 E2 \u{b7} Pilot",
+        "state = tag + episode name"
+    );
     assert_eq!(got.large_text, "", "no synopsis = no tooltip");
 
     let got = build_activity_resolved(
@@ -939,7 +941,10 @@ fn build_activity_resolved_rich() {
         },
     );
     assert_eq!(got.name, trunc("Canonical Series", 128), "header");
-    assert_eq!(got.details, "", "details blanks: the header carries the title");
+    assert_eq!(
+        got.details, "",
+        "details blanks: the header carries the title"
+    );
     assert_eq!(
         got.state, "S1 E2 \u{b7} Canonical Episode",
         "state = code + episode title"
@@ -995,7 +1000,11 @@ fn build_activity_resolved_rich() {
         "large_text"
     );
     let n = java_units(&got.large_text);
-    assert!(n <= 128, "large_text length {n} exceeds 128: {:?}", got.large_text);
+    assert!(
+        n <= 128,
+        "large_text length {n} exceeds 128: {:?}",
+        got.large_text
+    );
 }
 
 /// Discord rejects `large_image` longer than 300 chars (`code=4000`), which a
@@ -1032,7 +1041,10 @@ fn large_image_over_300_is_omitted() {
         "large_image still oversized: {:?}",
         got.large_image
     );
-    let edge = format!("https://example.com/{}", "y".repeat(300 - "https://example.com/".len()));
+    let edge = format!(
+        "https://example.com/{}",
+        "y".repeat(300 - "https://example.com/".len())
+    );
     assert_eq!(edge.len(), 300, "edge fixture must be exactly 300 chars");
     let got_edge = build_activity_resolved(
         TV_RAW,
@@ -1129,11 +1141,7 @@ fn trim_word_cases() {
     );
     let sentence = format!("{}. {}", "x".repeat(120), "y".repeat(20));
     let got = trim_word(&sentence, 128);
-    assert_eq!(
-        got,
-        "x".repeat(120) + ".",
-        "trim_word sentence cut"
-    );
+    assert_eq!(got, "x".repeat(120) + ".", "trim_word sentence cut");
     assert!(
         !got.contains('\u{2026}'),
         "complete sentence needs no ellipsis: {got:?}"
@@ -1160,8 +1168,7 @@ fn assert_clean_cut(full: &str, got: &str) {
     assert!(!body.is_empty(), "empty cut body: {got:?}");
     let last = body.chars().next_back().unwrap();
     assert!(
-        !last.is_whitespace()
-            && !matches!(last, ',' | ';' | ':' | '-' | '–' | '—' | '·'),
+        !last.is_whitespace() && !matches!(last, ',' | ';' | ':' | '-' | '–' | '—' | '·'),
         "cut leaves trailing punctuation: {got:?}"
     );
     let tail = full
@@ -1307,14 +1314,16 @@ fn media_rpc_contract_movie_and_episode() {
     );
     assert_eq!(movie.type_, "PLAYING", "activity kind marker");
     assert_eq!(movie.name, "Dune: Part Two", "header is the movie title");
-    assert_eq!(movie.details, "2024 \u{b7} Sci-Fi, Adventure", "movie details");
+    assert_eq!(
+        movie.details, "2024 \u{b7} Sci-Fi, Adventure",
+        "movie details"
+    );
     assert_eq!(movie.state, "2h 46m", "movie state");
     assert_eq!(movie.large_image, ART, "movie poster");
     assert_eq!(movie.small_image, "", "no status asset");
     assert_eq!(movie.small_text, "", "no status text");
     assert!(
-        !movie.details.contains("retired operative")
-            && !movie.state.contains("retired operative"),
+        !movie.details.contains("retired operative") && !movie.state.contains("retired operative"),
         "synopsis must not ride a body line"
     );
     assert!(
@@ -1347,8 +1356,7 @@ fn media_rpc_contract_movie_and_episode() {
     assert_eq!(episode.small_image, "", "no status asset");
     assert_eq!(episode.small_text, "", "no status text");
     assert!(
-        !episode.details.contains("Problem Dog")
-            && !episode.state.contains("retired operative"),
+        !episode.details.contains("Problem Dog") && !episode.state.contains("retired operative"),
         "episode identity is split correctly"
     );
     assert_eq!(
@@ -1357,7 +1365,6 @@ fn media_rpc_contract_movie_and_episode() {
         episode.large_text
     );
 }
-
 
 /// line ends on a whole word with U+2026, never mid-word with no terminator.
 #[test]
@@ -1493,9 +1500,16 @@ fn build_activity_resolved_movie() {
     assert_eq!(got.details, "Adventure", "details carry the genres");
     assert_eq!(got.state, "2h 46m", "state");
     assert_eq!(got.large_text, crate::synopsis_snippet(&syn), "large_text");
-    assert!(got.large_text.ends_with('\u{2026}'), "tooltip signals the cut");
+    assert!(
+        got.large_text.ends_with('\u{2026}'),
+        "tooltip signals the cut"
+    );
     let n = java_units(&got.large_text);
-    assert!(n <= 128, "large_text length {n} exceeds 128: {:?}", got.large_text);
+    assert!(
+        n <= 128,
+        "large_text length {n} exceeds 128: {:?}",
+        got.large_text
+    );
     let n = java_units(&got.state);
     assert!(n <= 128, "state length {n} exceeds 128: {:?}", got.state);
 
@@ -1516,10 +1530,7 @@ fn build_activity_resolved_movie() {
             ..Resolved::default()
         },
     );
-    assert_eq!(
-        got.state, "2h 46m \u{b7} Paused",
-        "paused state"
-    );
+    assert_eq!(got.state, "2h 46m \u{b7} Paused", "paused state");
     assert!(
         got.state.ends_with(PAUSED_MARKER),
         "paused state = {:?}, want suffix {PAUSED_MARKER:?}",
@@ -1564,10 +1575,7 @@ fn build_activity_resolved_series_state() {
             ..Resolved::default()
         },
     );
-    assert_eq!(
-        got.name, "Canonical Series",
-        "header is the series title"
-    );
+    assert_eq!(got.name, "Canonical Series", "header is the series title");
     assert_eq!(
         got.details, "",
         "details blanks: the header carries the series title"
@@ -2037,9 +2045,8 @@ fn hover_tooltip_whole_and_state_budget_agree() {
         details: CARD_DETAILS_DEFAULT.to_string(),
         state: CARD_STATE_SYNOPSIS.to_string(),
     };
-    let compose = |raw: &str, res: &Resolved| {
-        compose_card(raw, Some(&run_act), res, res.is_movie, &syn_spec)
-    };
+    let compose =
+        |raw: &str, res: &Resolved| compose_card(raw, Some(&run_act), res, res.is_movie, &syn_spec);
     let mid_syn = "word ".repeat(20).trim().to_string();
     let n = java_units(&mid_syn);
     assert!(
@@ -2134,12 +2141,19 @@ fn hover_tooltip_whole_and_state_budget_agree() {
         n <= STATE_SYNOPSIS_BUDGET,
         "over-cap: state length {n} exceeds {STATE_SYNOPSIS_BUDGET}"
     );
-    assert_eq!(over.large_text, crate::synopsis_snippet(&over_syn), "over-cap: tooltip snippet");
+    assert_eq!(
+        over.large_text,
+        crate::synopsis_snippet(&over_syn),
+        "over-cap: tooltip snippet"
+    );
     assert!(
         over.large_text.ends_with('\u{2026}'),
         "over-cap: tooltip must signal the cut"
     );
-    assert_eq!(over.name, "Over Film", "over-cap: header is the movie title");
+    assert_eq!(
+        over.name, "Over Film",
+        "over-cap: header is the movie title"
+    );
     assert_eq!(
         over.details, "",
         "over-cap: details blanks (it would repeat the header)"
@@ -2395,11 +2409,7 @@ fn series_default_details_show_plus_code() {
         "state is the code and episode title"
     );
     let n = java_units(&got.name);
-    assert!(
-        n <= 128,
-        "header length {n} exceeds 128: {:?}",
-        got.name
-    );
+    assert!(n <= 128, "header length {n} exceeds 128: {:?}", got.name);
 }
 
 /// Owner mapping: the header is the series title, falling back to the clean
@@ -2459,11 +2469,7 @@ fn series_default_details_fallbacks_and_truncation() {
         },
     );
     let n = java_units(&got.name);
-    assert!(
-        n <= 128,
-        "header length {n} exceeds 128: {:?}",
-        got.name
-    );
+    assert!(n <= 128, "header length {n} exceeds 128: {:?}", got.name);
     assert!(
         got.name.starts_with("D") && got.name.ends_with('\u{2026}'),
         "truncated header must keep the head and signal the cut: {:?}",
@@ -2682,10 +2688,7 @@ fn absolute_special_and_movie_code_shapes() {
         },
     );
     assert_eq!(got.details, "2024 \u{b7} Sci-Fi", "movie details");
-    assert_eq!(
-        got.state, "2h 46m",
-        "movie state ignores the code"
-    );
+    assert_eq!(got.state, "2h 46m", "movie state ignores the code");
     assert_eq!(got.large_text, "", "movie tooltip empty without a synopsis");
 }
 
@@ -2722,11 +2725,7 @@ fn series_default_state_carries_code_plus_title() {
     assert_eq!(got.state, "S01E03 \u{b7} Dealings", "state");
     assert_eq!(got.large_text, "", "tooltip hides episode prose");
     let n = java_units(&got.state);
-    assert!(
-        n <= 128,
-        "state length {n} exceeds 128: {:?}",
-        got.state
-    );
+    assert!(n <= 128, "state length {n} exceeds 128: {:?}", got.state);
     let got = build_activity_resolved(
         TV_RAW,
         Some(&run_act),
@@ -2984,11 +2983,11 @@ fn movie_t5a_state_is_year_genres_runtime() {
             ..Resolved::default()
         },
     );
+    assert_eq!(got.state, "2h 3m", "brief example shape");
     assert_eq!(
-        got.state, "2h 3m",
-        "brief example shape"
+        got.details, "2019 \u{b7} Crime, Drama, Thriller",
+        "brief example details"
     );
-    assert_eq!(got.details, "2019 \u{b7} Crime, Drama, Thriller", "brief example details");
 }
 
 #[test]
@@ -3027,7 +3026,10 @@ fn movie_t5a_details_fallbacks_skip_missing_never_title() {
         },
     );
     assert_eq!(got.name, "Dune: Part Two", "header without a year");
-    assert_eq!(got.details, "Sci-Fi", "details carry the genres without a year");
+    assert_eq!(
+        got.details, "Sci-Fi",
+        "details carry the genres without a year"
+    );
     assert_eq!(got.state, "2h 46m", "state");
     let got = build_activity_resolved(
         "Movie.mkv - PotPlayer",
@@ -3111,11 +3113,7 @@ fn movie_default_details_and_state_never_repeat() {
         },
     );
     assert_eq!(got.details, "2024 \u{b7} Sci-Fi", "movie details");
-    assert_eq!(
-        got.state,
-        "2h 46m",
-        "movie state is the runtime"
-    );
+    assert_eq!(got.state, "2h 46m", "movie state is the runtime");
     assert_eq!(got.large_text, "Paul unites the Fremen", "movie tooltip");
     let got = build_activity_resolved(
         MOVIE_RAW,
@@ -3130,11 +3128,7 @@ fn movie_default_details_and_state_never_repeat() {
         },
     );
     assert_eq!(got.details, "2024 \u{b7} Sci-Fi", "details keep the title");
-    assert_eq!(
-        got.state,
-        "2h 46m",
-        "state stays runtime"
-    );
+    assert_eq!(got.state, "2h 46m", "state stays runtime");
     assert_eq!(got.large_text, "", "no synopsis means no tooltip");
     let got = build_activity_resolved(
         MOVIE_RAW,
@@ -3148,7 +3142,10 @@ fn movie_default_details_and_state_never_repeat() {
         },
     );
     assert_eq!(got.name, "Dune: Part Two", "header without a year");
-    assert_eq!(got.details, "Sci-Fi", "details carry the genres without a year");
+    assert_eq!(
+        got.details, "Sci-Fi",
+        "details carry the genres without a year"
+    );
     assert_eq!(got.state, "2h 46m", "state");
 }
 
@@ -3190,7 +3187,10 @@ fn movie_t5a_tooltip_empty_tv_unchanged() {
             ..Resolved::default()
         },
     );
-    assert_eq!(got.large_text, "", "movie tooltip stays empty without synopsis");
+    assert_eq!(
+        got.large_text, "",
+        "movie tooltip stays empty without synopsis"
+    );
     let got = build_activity_resolved(
         TV_RAW,
         Some(&run_act),
@@ -3274,9 +3274,16 @@ fn movie_t5a_details_128_word_aware() {
         got.large_text
     );
     let n = java_units(&got.large_text);
-    assert!(n <= 128, "large_text length {n} exceeds 128: {:?}", got.large_text);
+    assert!(
+        n <= 128,
+        "large_text length {n} exceeds 128: {:?}",
+        got.large_text
+    );
     assert_eq!(got.name, "Some Film", "header stays the title");
-    assert_eq!(got.details, "", "details blanks: it would repeat the header");
+    assert_eq!(
+        got.details, "",
+        "details blanks: it would repeat the header"
+    );
     let nospace = "s".repeat(200);
     let got = build_activity_resolved(
         MOVIE_RAW,
@@ -3333,7 +3340,11 @@ fn movie_t5a_paused_keeps_marker_and_budgets() {
         got.state
     );
     let n = java_units(&got.state);
-    assert!(n <= 128, "paused state length {n} exceeds 128: {:?}", got.state);
+    assert!(
+        n <= 128,
+        "paused state length {n} exceeds 128: {:?}",
+        got.state
+    );
     let n = java_units(&got.details);
     assert!(
         n <= 128,
@@ -3369,7 +3380,10 @@ fn movie_t5a_tv_t4_unchanged() {
         got.details, "",
         "TV details blanks: the header carries the series title"
     );
-    assert_eq!(got.state, "S01E02 \u{b7} Confrontation", "TV state is code · episode");
+    assert_eq!(
+        got.state, "S01E02 \u{b7} Confrontation",
+        "TV state is code · episode"
+    );
     assert_eq!(got.large_text, "", "TV tooltip hides episode prose");
     let got = build_activity_resolved(
         TV_RAW,
@@ -3424,8 +3438,7 @@ fn activity_header_is_the_media_title_never_the_app_name() {
         "the movie header is the movie title"
     );
     assert_eq!(
-        movie.name,
-        "Dune: Part Two",
+        movie.name, "Dune: Part Two",
         "the header name is the movie title, not the app name"
     );
     assert_ne!(
@@ -3463,8 +3476,7 @@ fn activity_header_is_the_media_title_never_the_app_name() {
         crate::header_line(&episode)
     );
     assert_eq!(
-        episode.state,
-        "S04E07 \u{b7} Problem Dog",
+        episode.state, "S04E07 \u{b7} Problem Dog",
         "the secondary state keeps the episode code and title"
     );
     assert_ne!(
@@ -3525,8 +3537,20 @@ fn movie_details_drops_whole_genres_over_budget() {
         ..Action::default()
     };
     let all = [
-        "Crime", "Drama", "Thriller", "Mystery", "Romance", "Comedy", "Horror", "Western",
-        "Fantasy", "Science Fiction", "Documentary", "Animation", "Adventure", "Musical",
+        "Crime",
+        "Drama",
+        "Thriller",
+        "Mystery",
+        "Romance",
+        "Comedy",
+        "Horror",
+        "Western",
+        "Fantasy",
+        "Science Fiction",
+        "Documentary",
+        "Animation",
+        "Adventure",
+        "Musical",
     ];
     let got = build_activity_resolved(
         MOVIE_RAW,
@@ -3558,7 +3582,10 @@ fn movie_details_drops_whole_genres_over_budget() {
     );
     let mut parts = got.details.split(", ");
     let first = parts.next().expect("year plus a genre");
-    assert_eq!(first, "2019 \u{b7} Crime", "year and first genre: {first:?}");
+    assert_eq!(
+        first, "2019 \u{b7} Crime",
+        "year and first genre: {first:?}"
+    );
     for part in parts {
         assert!(
             all.contains(&part),
@@ -3751,10 +3778,7 @@ fn tooltip_only_rides_work_level_synopsis() {
             ..Resolved::default()
         },
     );
-    assert_eq!(
-        got.large_text, "Paul unites the Fremen",
-        "work prose rides"
-    );
+    assert_eq!(got.large_text, "Paul unites the Fremen", "work prose rides");
     let got = build_activity_resolved(
         MOVIE_RAW,
         Some(&run_act),

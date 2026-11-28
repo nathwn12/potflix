@@ -1,4 +1,3 @@
-
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -11,7 +10,6 @@ use app_support::instance;
 use player::control::PlayStatus;
 use potflix_win::{tray, win32};
 use presence::Tracker;
-
 
 /// `eventConnected` (`events.go:19`): the SECRET RULE redacts the client id.
 pub fn event_connected(log: &Logger) {
@@ -133,7 +131,6 @@ pub fn event_session_dropped(log: &Logger, err: &impl std::fmt::Display) {
     log.log(&format!("session dropped: {err}"));
 }
 
-
 /// Keeps the `CONOUT$` handle open for the process life when the fallback path
 /// opened one (Go keeps the `*os.File` alive as `os.Stdout`).
 static CONSOLE_HANDLE: std::sync::OnceLock<isize> = std::sync::OnceLock::new();
@@ -177,7 +174,6 @@ pub fn attach_console() {
     }
     let _ = CONSOLE_HANDLE.set(handle as isize);
 }
-
 
 /// The transcript file mirrored with stdout. Created FIRST so a failing stdout
 /// write cannot stop it (`go\selftest.go:66-73`).

@@ -1,4 +1,3 @@
-
 /// A bracket expression. `negated` is Java's `[^...]`; ranges are inclusive.
 #[derive(Clone, Debug)]
 struct CharClass {

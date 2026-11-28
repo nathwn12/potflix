@@ -1,4 +1,3 @@
-
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -137,7 +136,15 @@ pub fn search_stream_only(
     providers: &[String],
     sink: &(dyn Fn(Vec<Candidate>) + Send + Sync),
 ) -> SearchOutcome {
-    search_stream_only_with(&default_sources(), cancel, name, year, want, providers, sink)
+    search_stream_only_with(
+        &default_sources(),
+        cancel,
+        name,
+        year,
+        want,
+        providers,
+        sink,
+    )
 }
 
 /// [`search_stream`] over the built-in provider set with per-leg debug lines
@@ -223,7 +230,16 @@ pub(crate) fn search_stream_only_with(
     providers: &[String],
     sink: &(dyn Fn(Vec<Candidate>) + Send + Sync),
 ) -> SearchOutcome {
-    search_core(sources, cancel, name, year, want, Some(providers), sink, None)
+    search_core(
+        sources,
+        cancel,
+        name,
+        year,
+        want,
+        Some(providers),
+        sink,
+        None,
+    )
 }
 
 /// The injectable core of [`search_stream_only_with_log`]: [`search_core`]
@@ -307,8 +323,7 @@ fn search_core(
                     let started = std::time::Instant::now();
                     let outcome = leg_candidates(source.as_ref(), cancel, name, year, want);
                     let elapsed_ms = started.elapsed().as_millis();
-                    let Ok(candidates) = outcome
-                    else {
+                    let Ok(candidates) = outcome else {
                         if let Some(log) = log {
                             log(&format!(
                                 "search: leg {provider} fail 0 rows {elapsed_ms}ms"
@@ -332,7 +347,9 @@ fn search_core(
                     }
                     if let Some(log) = log {
                         let n = rows.len();
-                        log(&format!("search: leg {provider} ok {n} rows {elapsed_ms}ms"));
+                        log(&format!(
+                            "search: leg {provider} ok {n} rows {elapsed_ms}ms"
+                        ));
                     }
                     (order, rows, None)
                 })
@@ -395,7 +412,10 @@ fn leg_candidates(
             synopsis: media.synopsis,
             genres: media.genres,
             length: media.length,
-            episode_count: media.episodes.len().max(media.episode_count.max(0) as usize),
+            episode_count: media
+                .episodes
+                .len()
+                .max(media.episode_count.max(0) as usize),
         })
         .collect())
 }
@@ -411,12 +431,7 @@ fn year_admits(candidate_year: i32, year: i32) -> bool {
 /// The ranking of [`search`]: the crate's own closeness order (see
 /// [`rank_rows`]), then the leg that answered as the final tie-break, so the
 /// order is total and the same fixtures reproduce the same sequence.
-fn rank_hits(
-    hits: Vec<(usize, Candidate)>,
-    name: &str,
-    year: i32,
-    want: Kind,
-) -> Vec<Candidate> {
+fn rank_hits(hits: Vec<(usize, Candidate)>, name: &str, year: i32, want: Kind) -> Vec<Candidate> {
     let mut keyed: Vec<(Closeness, usize, Candidate)> = hits
         .into_iter()
         .map(|(order, cand)| (closeness(name, year, Some(want), &cand), order, cand))
@@ -668,7 +683,6 @@ pub fn rank_rows_with(
     keyed.into_iter().map(|(_, cand)| cand).collect()
 }
 
-
 /// Splice duplicate rows for the SAME work into the first (best-ranked) one.
 ///
 /// Walks `rows` in order and keeps the first row of every work, so the rank
@@ -732,10 +746,7 @@ fn years_agree(a: i32, b: i32) -> bool {
 /// "Edgerunners 2" compare equal instead of through a looser similarity.
 fn title_tokens(title: &str) -> HashSet<String> {
     let normalized = metadata_core::match_::normalize_title(title);
-    let mut tokens: Vec<String> = normalized
-        .split_whitespace()
-        .map(str::to_string)
-        .collect();
+    let mut tokens: Vec<String> = normalized.split_whitespace().map(str::to_string).collect();
     if let Some(last) = tokens.last_mut()
         && let Some(digit) = sequel_numeral(last)
     {
@@ -1281,7 +1292,10 @@ mod tests {
         // Five legs at six equally-titled rows each: the cap drops the tail of
         // provider order, never a middle row.
         assert_eq!(hits[0].provider, "tvmaze");
-        assert_eq!(identities(&hits).last().map(|(p, _)| p.as_str()), Some("kitsu"));
+        assert_eq!(
+            identities(&hits).last().map(|(p, _)| p.as_str()),
+            Some("kitsu")
+        );
         assert!(!hits.iter().any(|cand| cand.provider == "cinemeta"));
     }
 
@@ -1479,7 +1493,8 @@ mod tests {
         let episodes_body = Arc::new(Mutex::new(String::from(
             r#"[{"id":1,"name":"Pilot v1","season":1,"number":1,"summary":"<p>One.</p>","runtime":45}]"#,
         )));
-        let (search_handler, episodes_handler) = (Arc::clone(&search_body), Arc::clone(&episodes_body));
+        let (search_handler, episodes_handler) =
+            (Arc::clone(&search_body), Arc::clone(&episodes_body));
         let server = FakeServer::start(move |req: &Request| match req.path.as_str() {
             "/search/shows" => Response::json(&search_handler.lock().unwrap()),
             "/shows/169/episodes" => Response::json(&episodes_handler.lock().unwrap()),
@@ -1507,7 +1522,10 @@ mod tests {
         )
         .expect("pin");
         assert_eq!(over.episodes[0].title, "Pilot v1");
-        assert!(over.created_at_ms > 1_600_000_000_000, "the latch was stamped");
+        assert!(
+            over.created_at_ms > 1_600_000_000_000,
+            "the latch was stamped"
+        );
 
         // The provider moves on: a new episode title and a new cover.
         *search_body.lock().unwrap() = String::from(
@@ -1631,7 +1649,11 @@ mod tests {
             ..Query::default()
         };
         let rows = source.find_all(&cancel(), &q).expect("find_all");
-        assert_eq!(rows.len(), 2, "both title matches, the unrelated row dropped");
+        assert_eq!(
+            rows.len(),
+            2,
+            "both title matches, the unrelated row dropped"
+        );
         assert_eq!(rows[0].source_id, "169");
         assert_eq!(rows[0].title, "Show");
         assert_eq!(rows[0].year, 2008);
@@ -1723,8 +1745,15 @@ mod tests {
         )];
         let batches: Mutex<Vec<Vec<Candidate>>> = Mutex::new(Vec::new());
         let sink = |rows: Vec<Candidate>| batches.lock().unwrap().push(rows);
-        let hits =
-            search_stream_with(&sources, &cancel(), "Edgerunners", 2026, Kind::SERIES, &sink).rows;
+        let hits = search_stream_with(
+            &sources,
+            &cancel(),
+            "Edgerunners",
+            2026,
+            Kind::SERIES,
+            &sink,
+        )
+        .rows;
         assert_eq!(
             identities(&hits),
             vec![("tvmaze".to_string(), "26".to_string())]
@@ -1798,7 +1827,10 @@ mod tests {
         let refreshed = refresh_with(&sources, &cancel(), &over).expect("refresh");
         assert_eq!(refreshed.provider_id, "2");
         assert_eq!(
-            refreshed.media.as_ref().map(|media| media.source_id.as_str()),
+            refreshed
+                .media
+                .as_ref()
+                .map(|media| media.source_id.as_str()),
             Some("2"),
             "the refreshed latch keeps the stored identity"
         );
@@ -1869,7 +1901,10 @@ mod tests {
 
         let merged = merge_same_work(vec![first, second]);
         assert_eq!(merged.len(), 1, "one work, one row");
-        assert_eq!(merged[0].provider, "tvmaze", "the first row keeps the identity");
+        assert_eq!(
+            merged[0].provider, "tvmaze",
+            "the first row keeps the identity"
+        );
         assert_eq!(merged[0].provider_id, "169");
         assert_eq!(merged[0].title, "Show");
         assert_eq!(merged[0].year, 2008);
@@ -1916,7 +1951,11 @@ mod tests {
             cand("tvmaze", "1", "National Treasure", 2004),
             cand("kitsu", "2", "National Treasure: Book of Secrets", 0),
         ]);
-        assert_eq!(merged.len(), 2, "a yearless near title is not the same work");
+        assert_eq!(
+            merged.len(),
+            2,
+            "a yearless near title is not the same work"
+        );
     }
 
     #[test]
@@ -1931,17 +1970,26 @@ mod tests {
         let over =
             pin_from_candidate_with(&sources, &cancel(), &picked, Scope::Movie, "k").expect("pin");
         let media = over.media.expect("media snapshot");
-        assert_eq!(media.synopsis, "Spliced.", "the candidate's synopsis lands on the media");
+        assert_eq!(
+            media.synopsis, "Spliced.",
+            "the candidate's synopsis lands on the media"
+        );
         assert_eq!(media.genres, "Drama");
         assert_eq!(media.length, "45 min");
         assert_eq!(media.artwork, "https://art/search.jpg");
-        assert_eq!(media.year, 2008, "an unknown fetched year takes the candidate's");
+        assert_eq!(
+            media.year, 2008,
+            "an unknown fetched year takes the candidate's"
+        );
         assert_eq!(media.source_id, "169", "the fetched identity is untouched");
     }
 
     #[test]
     fn refresh_preserves_a_spliced_synopsis_the_provider_never_returns() {
-        let sources = [MultiSource::shared("tvmaze", vec![row("169", "Show", 2008)])];
+        let sources = [MultiSource::shared(
+            "tvmaze",
+            vec![row("169", "Show", 2008)],
+        )];
         let mut picked = cand("tvmaze", "169", "Show", 2008);
         picked.poster = "https://art/search.jpg".to_string();
         picked.synopsis = "Spliced.".to_string();

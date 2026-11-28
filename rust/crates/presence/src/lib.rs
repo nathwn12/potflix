@@ -1,4 +1,3 @@
-
 use player::control::PlayStatus;
 use player::window::{APP_NAME, SUFFIX};
 use titleclean::{clean, trunc};
@@ -624,9 +623,7 @@ pub(crate) fn trim_word(s: &str, max: usize) -> String {
             && matches!(last, '.' | '!' | '?')
         {
             let kept = base.chars().count();
-            if (kept == runes.len() || runes[kept].is_whitespace())
-                && utf16_units(base) <= max
-            {
+            if (kept == runes.len() || runes[kept].is_whitespace()) && utf16_units(base) <= max {
                 return base.to_string();
             }
         }
@@ -800,9 +797,7 @@ pub(crate) fn smart_trim_synopsis(s: &str, max: usize) -> String {
             && i + 1 < runes.len()
             && runes[i + 1].is_whitespace()
         {
-            let cleaned = strip_dangling_connector(
-                runes[..=i].iter().collect::<String>().trim(),
-            );
+            let cleaned = strip_dangling_connector(runes[..=i].iter().collect::<String>().trim());
             let base = strip_cut_trail(&cleaned);
             if base.is_empty() {
                 return "\u{2026}".to_string();
@@ -817,9 +812,8 @@ pub(crate) fn smart_trim_synopsis(s: &str, max: usize) -> String {
         {
             let start = i - 1;
             if start >= half_ell && start < end_ell {
-                let cleaned = strip_dangling_connector(
-                    runes[..start].iter().collect::<String>().trim(),
-                );
+                let cleaned =
+                    strip_dangling_connector(runes[..start].iter().collect::<String>().trim());
                 let base = strip_cut_trail(&cleaned);
                 if base.is_empty() {
                     return "\u{2026}".to_string();
@@ -830,8 +824,7 @@ pub(crate) fn smart_trim_synopsis(s: &str, max: usize) -> String {
     }
     for i in (0..end_ell).rev() {
         if runes[i] == ' ' {
-            let cleaned =
-                strip_dangling_connector(runes[..i].iter().collect::<String>().trim());
+            let cleaned = strip_dangling_connector(runes[..i].iter().collect::<String>().trim());
             let base = strip_cut_trail(&cleaned);
             if base.is_empty() {
                 return "\u{2026}".to_string();

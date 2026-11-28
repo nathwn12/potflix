@@ -1,4 +1,3 @@
-
 /// A monotonic interval clock (`gate.go:76-96`). The zero value is ready to use.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct IntervalClock {

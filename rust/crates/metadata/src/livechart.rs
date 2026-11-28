@@ -1,4 +1,3 @@
-
 use std::time::Duration;
 
 use metadata_core::match_::{ShowCand, pick_best_show};
@@ -63,7 +62,11 @@ struct LivechartItem {
     english_title: String,
     #[serde(rename = "native_title", default, deserialize_with = "null_default")]
     native_title: String,
-    #[serde(rename = "alternate_titles", default, deserialize_with = "null_default")]
+    #[serde(
+        rename = "alternate_titles",
+        default,
+        deserialize_with = "null_default"
+    )]
     alternate_titles: Vec<String>,
     #[serde(default, deserialize_with = "null_default")]
     synopsis: String,
@@ -97,7 +100,11 @@ impl LivechartSource {
     /// year preferring any challenger that both carries it and fully covers
     /// the query title. `Ok(None)` is a definitive miss. Year never gates.
     fn pick(&self, cancel: &Cancel, q: &Query) -> Result<Option<LivechartItem>, Error> {
-        let search_url = format!("{}/api/v1/anime?q={}", self.base_url(), query_escape(&q.title));
+        let search_url = format!(
+            "{}/api/v1/anime?q={}",
+            self.base_url(),
+            query_escape(&q.title)
+        );
         let response = self.client.get(cancel, &search_url)?;
         if response.status() == StatusCode::NOT_FOUND {
             drain_and_close(response);
@@ -148,8 +155,7 @@ impl LivechartSource {
         let Some(winner_idx) = winner_idx else {
             return Ok(None);
         };
-        let take =
-            crate::yearpref::prefer_year_match(&q.title, q.year, &cands, &years, winner_idx);
+        let take = crate::yearpref::prefer_year_match(&q.title, q.year, &cands, &years, winner_idx);
         Ok(Some(entries[take].clone()))
     }
 }

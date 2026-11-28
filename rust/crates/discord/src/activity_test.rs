@@ -1,9 +1,8 @@
-
 use serde_json::{Map, Value};
 
-use crate::activity::{new_activity, Activity, ActivityButton};
+use crate::activity::{Activity, ActivityButton, new_activity};
 use crate::pipe_test::connect_pair;
-use crate::{wire_json, Config, OP_FRAME};
+use crate::{Config, OP_FRAME, wire_json};
 
 fn decode_frame(payload: &[u8]) -> Map<String, Value> {
     serde_json::from_slice(payload)
@@ -73,11 +72,7 @@ fn test_set_activity_payload() {
     );
 
     let a = activity_of(&top);
-    want_keys(
-        "activity",
-        a,
-        &["type", "details", "state", "timestamps"],
-    );
+    want_keys("activity", a, &["type", "details", "state", "timestamps"]);
     assert_eq!(a["type"].as_i64(), Some(3), "type (WATCHING)");
     assert_eq!(a["details"].as_str(), Some("Show"), "details");
     assert_eq!(a["state"].as_str(), Some(r#"S1 E2 "Pilot""#), "state");
@@ -115,7 +110,11 @@ fn test_set_activity_text_present_when_non_empty() {
     let a = decode_frame(&b);
     let assets = as_map(&a["assets"], "assets");
     want_keys("assets", assets, &["large_text"]);
-    assert_eq!(assets["large_text"].as_str(), Some("A synopsis"), "large_text");
+    assert_eq!(
+        assets["large_text"].as_str(),
+        Some("A synopsis"),
+        "large_text"
+    );
     assert!(
         !assets.contains_key("small_image"),
         "small_image present, want omitted (pristine card): {assets:?}"
@@ -174,7 +173,10 @@ fn test_large_image_missing_or_invalid_sends_no_image() {
         !bare.contains(r#""assets""#),
         "a card with no artwork/text must send no assets key: {bare}"
     );
-    assert!(!bare.contains("logo"), "branded fallback on the wire: {bare}");
+    assert!(
+        !bare.contains("logo"),
+        "branded fallback on the wire: {bare}"
+    );
     // http (non-s) is also honored verbatim, and still with no small icon.
     const HTTP_ART: &str = "http://example.com/cover.jpg";
     let got = wire_json(&Activity {

@@ -1,4 +1,3 @@
-
 use std::sync::Arc;
 
 use metadata_core::types::{Episode, Kind, Media, Query};

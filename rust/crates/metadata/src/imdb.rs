@@ -1,4 +1,3 @@
-
 use std::time::{Duration, SystemTime};
 
 use metadata_core::match_::{ShowCand, pick_best_show};
@@ -74,11 +73,9 @@ impl ImdbClient {
         payload: &T,
     ) -> Result<Response<Body>, crate::Error> {
         let body = serde_json::to_vec(payload).map_err(crate::Error::from)?;
-        let uri: Uri = url
-            .parse()
-            .map_err(|err: ureq::http::uri::InvalidUri| {
-                crate::Error::other(format!("metadata: invalid request URL: {err}"))
-            })?;
+        let uri: Uri = url.parse().map_err(|err: ureq::http::uri::InvalidUri| {
+            crate::Error::other(format!("metadata: invalid request URL: {err}"))
+        })?;
         let mut attempt: u32 = 0;
         loop {
             let response = self.attempt(cancel, &uri, &body)?;
@@ -437,8 +434,7 @@ impl ImdbSource {
         let Some(winner_idx) = winner_idx else {
             return Ok(None);
         };
-        let take =
-            crate::yearpref::prefer_year_match(&q.title, q.year, &cands, &years, winner_idx);
+        let take = crate::yearpref::prefer_year_match(&q.title, q.year, &cands, &years, winner_idx);
         let mut filtered: Vec<&ImdbEntity> = Vec::new();
         for entity in &rows {
             let kind = kind_for_type(&title_type_text(entity.title_type.as_ref()));
@@ -584,10 +580,7 @@ mod tests {
         assert!(!movie.synopsis.is_empty());
         assert_eq!(movie.artwork, "https://art/inception.jpg");
         assert!(movie.genres.contains("Sci-Fi"));
-        assert_eq!(
-            movie.movie_url,
-            "https://www.imdb.com/title/tt1375666/"
-        );
+        assert_eq!(movie.movie_url, "https://www.imdb.com/title/tt1375666/");
         let series_q = Query {
             kind: Kind::SERIES,
             title: "Breaking Bad".to_string(),
@@ -612,9 +605,7 @@ mod tests {
             .expect("find_all");
         assert_eq!(all.len(), 1);
         assert_eq!(all[0].kind, Kind::SERIES);
-        let movies = source
-            .find_all(&cancel, &movie_q)
-            .expect("find_all movies");
+        let movies = source.find_all(&cancel, &movie_q).expect("find_all movies");
         assert_eq!(movies.len(), 1);
         assert_eq!(movies[0].kind, Kind::MOVIE);
         assert_eq!(source.path(), SearchPath::Regular);

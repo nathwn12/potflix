@@ -1,4 +1,3 @@
-
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -125,7 +124,11 @@ fn cinemeta_rejects_wrong_title_without_meta_fetch() {
         .expect("Find");
     assert!(found.is_none(), "a wrong title must miss, got {found:?}");
     assert!(
-        !paths.lock().unwrap().iter().any(|p| p.starts_with("/meta/")),
+        !paths
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|p| p.starts_with("/meta/")),
         "no meta fetch for a rejected title: {paths:?}"
     );
 }
@@ -145,7 +148,11 @@ fn cinemeta_year_mismatch_still_answers() {
     assert_eq!(media.title, "Inception");
     assert_eq!(media.year, 2010, "the pick's year rides along: {media:?}");
     assert!(
-        paths.lock().unwrap().iter().any(|p| p.starts_with("/meta/")),
+        paths
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|p| p.starts_with("/meta/")),
         "the meta leg must be fetched despite the mismatch: {paths:?}"
     );
 }

@@ -1,4 +1,3 @@
-
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -204,7 +203,10 @@ fn kitsu_year_prefers_beerus_over_2015_series() {
     });
     let source = KitsuSource::new(server.url(), http_client());
     let media = source
-        .find(&Cancel::background(), &anime_query("dragon ball super", 2026, 1))
+        .find(
+            &Cancel::background(),
+            &anime_query("dragon ball super", 2026, 1),
+        )
         .expect("Find")
         .expect("the 2026 query must answer, got nil");
     assert_eq!(media.source_id, "202", "media = {media:?}");

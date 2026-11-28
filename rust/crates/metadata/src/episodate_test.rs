@@ -1,4 +1,3 @@
-
 use std::time::Duration;
 
 use metadata_core::types::{Kind, Query};
@@ -56,7 +55,10 @@ fn episodate_finds_series_by_validated_title() {
         "synopsis must survive the cap/strip helpers"
     );
     assert_eq!(media.episodes.len(), 2, "episodes = {:?}", media.episodes);
-    assert_eq!(media.episodes[0].title, "The End of the Beginning and the Beginning of the End");
+    assert_eq!(
+        media.episodes[0].title,
+        "The End of the Beginning and the Beginning of the End"
+    );
 }
 
 /// A low-confidence best is a definitive miss, never a wrong show.
@@ -117,7 +119,10 @@ fn episodate_live_rezero_round_trip() {
         media.artwork
     );
     assert!(
-        media.episodes.iter().any(|ep| ep.number == 1 && !ep.title.is_empty()),
+        media
+            .episodes
+            .iter()
+            .any(|ep| ep.number == 1 && !ep.title.is_empty()),
         "the live episode table must name episode 1: {:?}",
         media.episodes.first()
     );

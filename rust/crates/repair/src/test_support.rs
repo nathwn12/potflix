@@ -1,8 +1,7 @@
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use crate::report::{Entry, Report, Totals, REASON_NO_COVER, REASON_NO_TITLE};
+use crate::report::{Entry, REASON_NO_COVER, REASON_NO_TITLE, Report, Totals};
 use crate::time::Time;
 
 /// A temporary directory removed on drop (`t.TempDir`).

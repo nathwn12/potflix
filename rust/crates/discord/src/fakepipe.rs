@@ -1,10 +1,9 @@
-
 use std::io;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::win::NamedPipe;
-use crate::{read_frame, write_frame, Opcode};
+use crate::{Opcode, read_frame, write_frame};
 
 /// The default per-direction pipe buffer.
 const PIPE_BUFFER_BYTES: u32 = 64 * 1024;

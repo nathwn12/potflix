@@ -1,4 +1,3 @@
-
 use std::time::Duration;
 
 use metadata_core::types::{Kind, Query};
@@ -56,7 +55,10 @@ fn ann_finds_anime_by_validated_title() {
     assert_eq!(media.length, "25 min", "length = {:?}", media.length);
     assert_eq!(media.episodes.len(), 26, "one stub per counted episode");
     assert!(
-        media.episodes.iter().all(|ep| ep.season == 0 && ep.title.is_empty()),
+        media
+            .episodes
+            .iter()
+            .all(|ep| ep.season == 0 && ep.title.is_empty()),
         "stubs carry numbers only, never fabricated titles"
     );
 }
@@ -110,7 +112,9 @@ fn ann_live_bebop_round_trip() {
     assert_eq!(media.title, "Cowboy Bebop", "media = {media:?}");
     assert_eq!(media.year, 1998, "media = {media:?}");
     assert!(
-        media.artwork.starts_with("https://cdn.animenewsnetwork.com/"),
+        media
+            .artwork
+            .starts_with("https://cdn.animenewsnetwork.com/"),
         "artwork = {:?}",
         media.artwork
     );

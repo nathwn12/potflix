@@ -1,10 +1,9 @@
-
 mod common;
 
 use std::time::{Duration, Instant};
 
 use common::{Reply, TestServer};
-use metadata_http::{MAX_429_RETRIES, decode_capped, Cancel, CancelError, Error, HttpClient};
+use metadata_http::{Cancel, CancelError, Error, HttpClient, MAX_429_RETRIES, decode_capped};
 
 #[derive(serde::Deserialize, Debug)]
 struct Meta {
@@ -181,7 +180,9 @@ fn post_json_is_never_retried_on_429() {
         .post_json(
             &Cancel::background(),
             &server.url("/graphql"),
-            &GraphQl { query: "query {Media}" },
+            &GraphQl {
+                query: "query {Media}",
+            },
         )
         .expect("429 is a response, not a transport error");
     assert_eq!(response.status().as_u16(), 429);
@@ -201,7 +202,9 @@ fn post_json_idempotent_retries_on_429() {
         .post_json_idempotent(
             &Cancel::background(),
             &server.url("/graphql"),
-            &GraphQl { query: "query {Media}" },
+            &GraphQl {
+                query: "query {Media}",
+            },
         )
         .expect("fetch");
     let meta: Meta = decode_capped(response).expect("decode");

@@ -1,13 +1,12 @@
-
 use std::fmt;
 use std::io::{self, Read};
 use std::time::{Duration, SystemTime};
 
-use serde::de::DeserializeOwned;
 use serde::Serialize;
+use serde::de::DeserializeOwned;
+use ureq::Body;
 use ureq::http::{Response, StatusCode, Uri};
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
-use ureq::Body;
 
 use crate::cancel::{Cancel, CancelError};
 use crate::ratelimit::wait_for_host;
@@ -226,7 +225,11 @@ impl HttpClient {
         if let Some(reason) = cancel.err() {
             return Err(Error::Cancelled(reason));
         }
-        let accept = if accept.is_empty() { ACCEPT_JSON } else { accept };
+        let accept = if accept.is_empty() {
+            ACCEPT_JSON
+        } else {
+            accept
+        };
         let result = match payload {
             Some(body) => self
                 .agent

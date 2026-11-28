@@ -1,4 +1,3 @@
-
 use serde::{Deserialize, Serialize};
 
 /// `Kind` classifies a query or media entry. Mirrors Go's `type Kind int`, and
@@ -136,11 +135,7 @@ pub struct Media {
     /// The provider's TOTAL episode count when its search row carries one but
     /// no table (AniList's `episodes` integer). `0` when unknown; additive and
     /// cache-compatible, so an old record loads with no count.
-    #[serde(
-        rename = "episodeCount",
-        default,
-        skip_serializing_if = "is_zero"
-    )]
+    #[serde(rename = "episodeCount", default, skip_serializing_if = "is_zero")]
     pub episode_count: i32,
     /// RFC3339 UTC, as Go's `time.Time` writes it.
     #[serde(rename = "fetchedAt", default)]

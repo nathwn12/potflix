@@ -1,16 +1,15 @@
-
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use metadata_core::context::resolve_query;
 use metadata_core::types::{Episode, Kind, Media, Query};
 use metadata_http::cancel::Cancel;
 
-use crate::resolver::{Options, Resolver, Source};
-use crate::testsupport::{failing_server, http_client, wiki_client, TempDir};
 use crate::Error;
+use crate::resolver::{Options, Resolver, Source};
+use crate::testsupport::{TempDir, failing_server, http_client, wiki_client};
 use crate::{anilist::AnilistSource, cinemeta::CinemetaSource};
 use crate::{ann::AnnSource, bangumi::BangumiSource, episodate::EpisodateSource};
 use crate::{justwatch::JustWatchSource, livechart::LivechartSource};

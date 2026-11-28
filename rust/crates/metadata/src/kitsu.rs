@@ -1,4 +1,3 @@
-
 use std::time::Duration;
 
 use metadata_core::match_::{ShowCand, pick_best_show};
@@ -256,7 +255,11 @@ impl KitsuSource {
     /// year preferring any challenger that both carries it and fully covers
     /// the query title. `Ok(None)` is a definitive miss. Year never gates:
     /// it may only ride along as a display field.
-    fn pick(&self, cancel: &Cancel, q: &Query) -> Result<Option<(KitsuAnime, KitsuAnimeAttrs)>, Error> {
+    fn pick(
+        &self,
+        cancel: &Cancel,
+        q: &Query,
+    ) -> Result<Option<(KitsuAnime, KitsuAnimeAttrs)>, Error> {
         let rows = self.search_rows(cancel, &q.title)?;
         let mut cands: Vec<ShowCand> = Vec::with_capacity(rows.len());
         let mut years: Vec<i32> = Vec::with_capacity(rows.len());
@@ -286,19 +289,13 @@ impl KitsuSource {
         let Some(winner_idx) = winner_idx else {
             return Ok(None);
         };
-        let take =
-            crate::yearpref::prefer_year_match(&q.title, q.year, &cands, &years, winner_idx);
+        let take = crate::yearpref::prefer_year_match(&q.title, q.year, &cands, &years, winner_idx);
         Ok(rows.get(take).cloned())
     }
 
     /// The one episode page holding the requested Number (the first page when
     /// the query carries none). Native numbering is kept verbatim.
-    fn episodes(
-        &self,
-        cancel: &Cancel,
-        id: &str,
-        want: i32,
-    ) -> Result<Vec<Episode>, Error> {
+    fn episodes(&self, cancel: &Cancel, id: &str, want: i32) -> Result<Vec<Episode>, Error> {
         let offset = if want > 0 {
             (want - 1) as u32 / KITSU_EPISODE_LIMIT * KITSU_EPISODE_LIMIT
         } else {
@@ -409,10 +406,7 @@ fn kitsu_media(anime: &KitsuAnime, attrs: &KitsuAnimeAttrs, title: String, kind:
         synopsis: cap_synopsis(&strip_html(&attrs.synopsis)),
         genres: String::new(),
         length: runtime_length(attrs.episode_length.unwrap_or(0)),
-        show_url: normalize_url(&format!(
-            "https://kitsu.io/anime/{}",
-            attrs.slug.trim()
-        )),
+        show_url: normalize_url(&format!("https://kitsu.io/anime/{}", attrs.slug.trim())),
         episode_url: String::new(),
         movie_url: String::new(),
         trailer_url: String::new(),

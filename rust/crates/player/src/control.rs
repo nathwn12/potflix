@@ -1,10 +1,7 @@
-
 use core::fmt;
 
 use windows_sys::Win32::Foundation::{LRESULT, WPARAM};
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_USER,
-};
+use windows_sys::Win32::UI::WindowsAndMessaging::{SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_USER};
 
 use crate::window::Handle;
 
@@ -95,7 +92,11 @@ fn send(hwnd: Handle, msg_id: u32) -> Option<LRESULT> {
             &mut result,
         )
     };
-    if ok == 0 { None } else { Some(result as LRESULT) }
+    if ok == 0 {
+        None
+    } else {
+        Some(result as LRESULT)
+    }
 }
 
 /// Queries the play state through [`lresult_low32_signed`]; an unanswered query

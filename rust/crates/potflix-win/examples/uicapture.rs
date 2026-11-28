@@ -1,4 +1,3 @@
-
 use std::ffi::c_void;
 
 use metadata::{Candidate, Kind};
@@ -13,7 +12,7 @@ use windows_sys::Win32::System::StationsAndDesktops::{
 };
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, FindWindowW, PeekMessageW, TranslateMessage, MSG, PM_REMOVE,
+    DispatchMessageW, FindWindowW, MSG, PM_REMOVE, PeekMessageW, TranslateMessage,
 };
 
 fn utf16(s: &str) -> Vec<u16> {
@@ -121,7 +120,8 @@ fn preview_start_ms() -> i64 {
     now - 12 * 60_000
 }
 
-fn dirs(n: usize) -> Vec<String> {    (0..n)
+fn dirs(n: usize) -> Vec<String> {
+    (0..n)
         .map(|i| format!("{}:\\Media", char::from(b'A' + (i % 26) as u8)))
         .collect()
 }
@@ -164,7 +164,7 @@ fn measure(px: &[u8]) -> (u8, u8, f64, bool) {
 /// (a DDB with no CPU-visible bits), a DIB section's pixels are readable.
 fn create_dib(w: i32, h: i32) -> Result<(isize, isize, *const u8), String> {
     use windows_sys::Win32::Graphics::Gdi::{
-        CreateCompatibleDC, CreateDIBSection, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
+        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS,
     };
     // SAFETY: DC/bitmap/DIB created here, released by the caller.
     unsafe {
@@ -465,8 +465,7 @@ fn mode_fixmatch(args: &[String]) -> Result<(), String> {
         .get(3)
         .cloned()
         .ok_or("fixmatch <out_unmatched.png> <out_matched.png>")?;
-    let scratch =
-        std::env::temp_dir().join(format!("potflix-cap-fixmatch-{}", std::process::id()));
+    let scratch = std::env::temp_dir().join(format!("potflix-cap-fixmatch-{}", std::process::id()));
     std::fs::create_dir_all(&scratch).map_err(|e| format!("scratch dir: {e}"))?;
     let prev_localappdata = std::env::var_os("LOCALAPPDATA");
     // SAFETY: this harness owns its process environment for its own lifetime.
@@ -483,16 +482,13 @@ fn mode_fixmatch(args: &[String]) -> Result<(), String> {
         window::show_main_window();
         pump(800);
         let path = format!("{}:{}", 'C', r"\Media\Dune.Part.Two.2024.1080p.mkv");
-        app_support::config::set_live_now_playing(Some(
-            app_support::config::NowPlaying {
-                raw_title: "Dune.Part.Two.2024.1080p.mkv - PotPlayer".to_string(),
-                path: path.clone(),
-            },
-        ));
+        app_support::config::set_live_now_playing(Some(app_support::config::NowPlaying {
+            raw_title: "Dune.Part.Two.2024.1080p.mkv - PotPlayer".to_string(),
+            path: path.clone(),
+        }));
         // State 1: no store file on the scratch root -> the Search screen.
         capture_fix_match_once(desk, &out_un, "fixmatch-unmatched", true)?;
-        let mut store =
-            metadata::overrides::Store::empty_at(metadata::overrides::default_path());
+        let mut store = metadata::overrides::Store::empty_at(metadata::overrides::default_path());
         store
             .put(metadata::overrides::Override {
                 scope: metadata::overrides::Scope::Movie,
@@ -733,18 +729,26 @@ fn mode_facts() -> Result<(), String> {
         let sc = |v: i32| window::scale_px(96, v);
 
         let cls = potflix_win::brand::class_icon(hwnd);
-        println!("FACT class-icon GCLP_HICON=0x{:X} non-zero={}", cls as usize, !cls.is_null());
+        println!(
+            "FACT class-icon GCLP_HICON=0x{:X} non-zero={}",
+            cls as usize,
+            !cls.is_null()
+        );
         let small = unsafe {
             windows_sys::Win32::UI::WindowsAndMessaging::GetClassLongPtrW(
                 hwnd,
                 windows_sys::Win32::UI::WindowsAndMessaging::GCLP_HICONSM,
             )
         };
-        println!("FACT class-icon GCLP_HICONSM=0x{small:X} non-zero={}", small != 0);
-        for (name, which) in [("ICON_BIG", win32::ICON_BIG), ("ICON_SMALL", win32::ICON_SMALL)] {
-            let h = unsafe {
-                win32::SendMessageW(hwnd, win32::WM_GET_ICON, which as usize, 0)
-            };
+        println!(
+            "FACT class-icon GCLP_HICONSM=0x{small:X} non-zero={}",
+            small != 0
+        );
+        for (name, which) in [
+            ("ICON_BIG", win32::ICON_BIG),
+            ("ICON_SMALL", win32::ICON_SMALL),
+        ] {
+            let h = unsafe { win32::SendMessageW(hwnd, win32::WM_GET_ICON, which as usize, 0) };
             println!("FACT window-icon {name}=0x{h:X} non-zero={}", h != 0);
         }
 
@@ -867,7 +871,10 @@ fn print_client(hwnd: HWND, w: i32, h: i32) -> Result<(Vec<u8>, isize), String> 
 /// the client-only capture; the shared `print_window` keeps the full-window
 /// path the existing modes pin.
 fn mode_cardmedia(args: &[String]) -> Result<(), String> {
-    let out = args.get(2).cloned().ok_or("cardmedia <out.png> <w> <h> <kind> [tooltip]")?;
+    let out = args
+        .get(2)
+        .cloned()
+        .ok_or("cardmedia <out.png> <w> <h> <kind> [tooltip]")?;
     let w: i32 = args
         .get(3)
         .ok_or("cardmedia: width")?
@@ -935,8 +942,7 @@ fn mode_cardmedia(args: &[String]) -> Result<(), String> {
                 }
                 .to_string(),
             );
-            st.picker
-                .set_filter(potflix_win::search::KindFilter::All);
+            st.picker.set_filter(potflix_win::search::KindFilter::All);
             st.focus_id = if tooltip { window::BTN_SYNOPSIS } else { 0 };
             st.synopsis_pinned = tooltip;
             st.refresh_dir_list();
@@ -997,7 +1003,10 @@ fn mode_cardmedia(args: &[String]) -> Result<(), String> {
 /// the same at `463 703`, `cardpaint <out> <w> <h> series empty`, and
 /// `cardpaint <out> 463 703 series advanced selected`.
 fn mode_cardpaint(args: &[String]) -> Result<(), String> {
-    let out = args.get(2).cloned().ok_or("cardpaint <out.png> <w> <h> <kind> [tooltip]")?;
+    let out = args
+        .get(2)
+        .cloned()
+        .ok_or("cardpaint <out.png> <w> <h> <kind> [tooltip]")?;
     let w: i32 = args
         .get(3)
         .ok_or("cardpaint: width")?
@@ -1185,7 +1194,8 @@ fn mode_cardpaint(args: &[String]) -> Result<(), String> {
             SelectObject(mem, old);
             windows_sys::Win32::Graphics::Gdi::GdiFlush();
         }
-        let px = unsafe { std::slice::from_raw_parts(bits, (w as usize) * (h as usize) * 4).to_vec() };
+        let px =
+            unsafe { std::slice::from_raw_parts(bits, (w as usize) * (h as usize) * 4).to_vec() };
         let extra = format!(
             "client={w}x{h} kind={kind:?} tooltip={tooltip} surface={surface:?} focus={}",
             window::ui().focus_id

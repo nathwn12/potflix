@@ -1,4 +1,3 @@
-
 use std::time::Duration;
 
 use metadata_core::types::{Kind, Query};
@@ -109,7 +108,9 @@ fn justwatch_live_rezero_round_trip() {
         "the live synopsis must be non-empty"
     );
     assert!(
-        media.artwork.starts_with("https://images.justwatch.com/poster/"),
+        media
+            .artwork
+            .starts_with("https://images.justwatch.com/poster/"),
         "artwork = {:?}",
         media.artwork
     );

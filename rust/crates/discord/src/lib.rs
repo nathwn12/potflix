@@ -1,4 +1,3 @@
-
 pub mod activity;
 pub mod fakepipe;
 
@@ -18,10 +17,10 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use crate::activity::{new_activity, new_nonce, pid, ActivityPayload, Command, SetActivityArgs};
+use crate::activity::{ActivityPayload, Command, SetActivityArgs, new_activity, new_nonce, pid};
 use crate::win::{NamedPipe, ReadBytes, WriteBytes};
 
-pub use crate::activity::{wire_json, Activity, ActivityButton};
+pub use crate::activity::{Activity, ActivityButton, wire_json};
 pub use crate::fakepipe::{FakeConn, FakeServer};
 
 /// The frame's leading 32-bit little-endian opcode.
@@ -79,10 +78,7 @@ pub enum Error {
     NotReady,
     /// A bounded write expired mid-frame: the byte stream is truncated, so the
     /// connection was aborted and the supervisor will reconnect.
-    WriteTimeout {
-        after: Duration,
-        source: io::Error,
-    },
+    WriteTimeout { after: Duration, source: io::Error },
     /// A transport error (dial, handshake, read pump, or a closed peer).
     Io(io::Error),
     /// A command or handshake that could not be serialized (Go returns the
@@ -500,7 +496,9 @@ fn supervise(
         if inner.closed() {
             return;
         }
-        if let Err(e) = &session.result && let Some(cb) = &inner.cfg.on_drop {
+        if let Err(e) = &session.result
+            && let Some(cb) = &inner.cfg.on_drop
+        {
             cb(e);
         }
         let healthy = session.healthy(ready_grace);
@@ -727,9 +725,8 @@ fn write_frame_bounded(
 /// header and the payload as two writes; on a byte-mode pipe the resulting stream
 /// is identical, and a single bounded write keeps the frame under one deadline.
 fn write_frame<W: WriteBytes + ?Sized>(w: &W, op: Opcode, payload: &[u8]) -> io::Result<()> {
-    let len = i32::try_from(payload.len()).map_err(|_| {
-        io::Error::new(io::ErrorKind::InvalidInput, "frame payload too large")
-    })?;
+    let len = i32::try_from(payload.len())
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "frame payload too large"))?;
     let mut frame = Vec::with_capacity(8 + payload.len());
     frame.extend_from_slice(&op.to_le_bytes());
     frame.extend_from_slice(&len.to_le_bytes());

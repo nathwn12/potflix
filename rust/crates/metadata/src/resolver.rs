@@ -1,4 +1,3 @@
-
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime};
@@ -136,10 +135,7 @@ fn make_default_sources(timeout: Duration) -> Vec<Arc<dyn Source>> {
             "https://graphql.anilist.co",
             client.clone(),
         )),
-        Arc::new(TenraiSource::new(
-            "https://api.tenrai.org",
-            client.clone(),
-        )),
+        Arc::new(TenraiSource::new("https://api.tenrai.org", client.clone())),
         Arc::new(KitsuSource::new(
             "https://kitsu.io/api/edge",
             client.clone(),
@@ -941,9 +937,7 @@ fn artwork_unusable(artwork: &str) -> bool {
     {
         return true;
     }
-    art.contains("X-Amz-Signature")
-        || art.contains("X-Amz-Credential")
-        || art.contains("Expires=")
+    art.contains("X-Amz-Signature") || art.contains("X-Amz-Credential") || art.contains("Expires=")
 }
 
 /// `matchEpisode` is number-exact: only `Number == q.Episode` (plus
@@ -1205,10 +1199,8 @@ mod chain_pick_tests {
             "tvmaze",
             chain_media("tvmaze", Kind::SERIES, "Erased: WW2's Heroes of Color", 1),
         );
-        let exact = FakeSource::with_media(
-            "anilist",
-            chain_media("anilist", Kind::SERIES, "ERASED", 1),
-        );
+        let exact =
+            FakeSource::with_media("anilist", chain_media("anilist", Kind::SERIES, "ERASED", 1));
         let weak_calls = weak.counter();
         let exact_calls = exact.counter();
         let resolver = resolver_with(&dir.path(), vec![weak.shared(), exact.shared()]);
@@ -1224,10 +1216,8 @@ mod chain_pick_tests {
             "cinemeta",
             chain_media("cinemeta", Kind::MOVIE, "They Talk to Me", 0),
         );
-        let exact = FakeSource::with_media(
-            "imdb",
-            chain_media("imdb", Kind::MOVIE, "Talk to Me", 0),
-        );
+        let exact =
+            FakeSource::with_media("imdb", chain_media("imdb", Kind::MOVIE, "Talk to Me", 0));
         let resolver = resolver_with(&dir.path(), vec![weak.shared(), exact.shared()]);
 
         let res = lookup(&resolver, &movie_query("Talk to Me", 2022));
@@ -1265,10 +1255,8 @@ mod chain_pick_tests {
     #[test]
     fn fallout_exact_tvmaze_is_not_displaced() {
         let dir = TempDir::new();
-        let first = FakeSource::with_media(
-            "tvmaze",
-            chain_media("tvmaze", Kind::SERIES, "Fallout", 8),
-        );
+        let first =
+            FakeSource::with_media("tvmaze", chain_media("tvmaze", Kind::SERIES, "Fallout", 8));
         let later = FakeSource::with_media(
             "anilist",
             chain_media("anilist", Kind::SERIES, "Fallout: The Series", 4),

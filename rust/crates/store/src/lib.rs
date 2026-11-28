@@ -1,4 +1,3 @@
-
 mod crc32;
 mod sys;
 
@@ -694,7 +693,6 @@ impl Inner {
     }
 }
 
-
 fn encode_header(dst: &mut [u8; HEADER_SIZE]) {
     dst[0..8].copy_from_slice(&MAGIC);
     dst[8..12].copy_from_slice(&FORMAT_VERSION.to_le_bytes());
@@ -803,7 +801,6 @@ fn create_temp(dir: &Path, base: &str) -> io::Result<(File, PathBuf)> {
     }
     Err(last)
 }
-
 
 /// Reads and validates the 24-byte header at offset 0, as `Open` does.
 fn read_header(path: &Path, f: &mut File, hdr: &mut [u8; HEADER_SIZE]) -> Result<(), Error> {

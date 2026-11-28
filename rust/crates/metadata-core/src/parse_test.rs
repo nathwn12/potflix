@@ -1,4 +1,3 @@
-
 use crate::parse::{date_year, parse, parse_raw};
 use crate::types::{Kind, Query};
 
@@ -225,9 +224,8 @@ fn parse_raw_salvages_parenthesised_and_junk_years() {
         parse_raw("Now You See Me 2 (2016).mkv"),
         "the extension must not change the salvage"
     );
-    let q = parse_raw(
-        "The.Blair.Witch.Project.1999.BluRay.1080p.REMUX.AVC.DTS-HD.MA.2.0-LEGi0N.mkv",
-    );
+    let q =
+        parse_raw("The.Blair.Witch.Project.1999.BluRay.1080p.REMUX.AVC.DTS-HD.MA.2.0-LEGi0N.mkv");
     assert_eq!(q.kind, Kind::MOVIE);
     assert_eq!(q.year, 1999);
     assert_eq!(q.title, "The Blair Witch Project 1999 REMUX AVC MA 2 0");
@@ -272,9 +270,8 @@ fn parse_raw_prefers_parenthesised_year_over_bare_title_year() {
         (Kind::MOVIE, "Blade Runner 2049", 2017),
         "parenthesised year wins and the bare year returns to the title: {q:?}"
     );
-    let q = parse_raw(
-        "The.Blair.Witch.Project.1999.BluRay.1080p.REMUX.AVC.DTS-HD.MA.2.0-LEGi0N.mkv",
-    );
+    let q =
+        parse_raw("The.Blair.Witch.Project.1999.BluRay.1080p.REMUX.AVC.DTS-HD.MA.2.0-LEGi0N.mkv");
     assert_eq!(q.year, 1999, "junk fallback still salvages 1999: {q:?}");
 }
 

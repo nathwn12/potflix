@@ -1,4 +1,3 @@
-
 use crate::cardspec::{
     CARD_DETAILS_DEFAULT, CARD_DETAILS_EPISODE, CARD_DETAILS_SERIES, CARD_DETAILS_TITLE,
     CARD_STATE_DEFAULT, CARD_STATE_NONE, CARD_STATE_SYNOPSIS, CARD_STATE_TAG, CardPreset, CardSpec,
@@ -859,11 +858,7 @@ fn assert_state_from_fixture(c: &CardSpecCase, got: &str) {
             } else {
                 base.to_string()
             };
-            assert_eq!(
-                got, want,
-                "{}: movie state must carry the runtime",
-                c.name
-            );
+            assert_eq!(got, want, "{}: movie state must carry the runtime", c.name);
         }
         return;
     }
@@ -1042,10 +1037,7 @@ fn default_state_carries_synopsis_for_series() {
         "the shipped state line is playback only: {:?}",
         got.state
     );
-    assert_eq!(
-        got.large_text, "",
-        "series tooltip hides episode prose"
-    );
+    assert_eq!(got.large_text, "", "series tooltip hides episode prose");
     let (d, s) = default_card_spec().render(
         "Show.S01E02.Pilot.1080p.mkv - PotPlayer",
         Some(&run),
@@ -1148,8 +1140,7 @@ fn synopsis_preset_keeps_old_line_shapes() {
         },
     );
     assert_eq!(
-        s,
-        "Years after the battle with Earth's greatest enemy, Majin Buu\u{2026}",
+        s, "Years after the battle with Earth's greatest enemy, Majin Buu\u{2026}",
         "comma-cut preset state"
     );
     let syn = "Allsafe is controlled; the Dark Army is ready to meet Elliot; the fsociety plan falls apart at midnight somehow";
@@ -1163,8 +1154,7 @@ fn synopsis_preset_keeps_old_line_shapes() {
         },
     );
     assert_eq!(
-        s,
-        "S2 E4 - Allsafe is controlled; the Dark Army is ready to meet Elliot\u{2026}",
+        s, "S2 E4 - Allsafe is controlled; the Dark Army is ready to meet Elliot\u{2026}",
         "semicolon-cut preset state"
     );
     let (_, s) = syn_spec.render(
@@ -1184,10 +1174,7 @@ fn synopsis_preset_keeps_old_line_shapes() {
         "long preset state = {s:?}, want trailing ellipsis"
     );
     let n = s.encode_utf16().count();
-    assert!(
-        n <= 128,
-        "long preset state length {n} exceeds 128: {s:?}"
-    );
+    assert!(n <= 128, "long preset state length {n} exceeds 128: {s:?}");
     let body = s.trim_end_matches('\u{2026}');
     assert!(
         body.ends_with("epic") || body.ends_with("finale"),
@@ -1430,22 +1417,14 @@ fn slot_completeness_gate() {
                                 details: dpreset.to_string(),
                                 state: spreset.to_string(),
                             };
-                            let card = compose_card(
-                                kind.raw,
-                                Some(&act),
-                                &res,
-                                kind.is_movie,
-                                &spec,
-                            );
+                            let card =
+                                compose_card(kind.raw, Some(&act), &res, kind.is_movie, &spec);
                             let ctx = format!(
                                 "{} {vlabel} poster={poster} {} details={dpreset} state={spreset}",
                                 kind.label,
                                 if playing { "playing" } else { "paused" }
                             );
-                            assert!(
-                                !card.name.is_empty(),
-                                "{ctx}: name blank"
-                            );
+                            assert!(!card.name.is_empty(), "{ctx}: name blank");
                             let raw_details =
                                 crate::compose_details_for(kind.raw, &res, kind.is_movie, dpreset);
                             assert!(
@@ -1514,10 +1493,7 @@ fn slot_completeness_gate() {
                                     card.state
                                 );
                             } else {
-                                assert!(
-                                    !card.state.is_empty(),
-                                    "{ctx}: state blank"
-                                );
+                                assert!(!card.state.is_empty(), "{ctx}: state blank");
                                 if !playing {
                                     assert!(
                                         card.state.ends_with(PAUSED_MARKER)
@@ -1539,12 +1515,12 @@ fn slot_completeness_gate() {
                                 );
                                 assert_gate_cut(slot, line, budget, &ctx);
                             }
-                            let state_budget =
-                                if state_carries_synopsis(&card.state, &res.synopsis) {
-                                    72usize
-                                } else {
-                                    128usize
-                                };
+                            let state_budget = if state_carries_synopsis(&card.state, &res.synopsis)
+                            {
+                                72usize
+                            } else {
+                                128usize
+                            };
                             let n = card.state.encode_utf16().count();
                             assert!(
                                 n <= state_budget,
@@ -1578,9 +1554,7 @@ fn slot_completeness_gate() {
                                     }
                                 }
                             }
-                            if vlabel == "sentence"
-                                && spreset != CARD_STATE_NONE
-                                && !kind.is_movie
+                            if vlabel == "sentence" && spreset != CARD_STATE_NONE && !kind.is_movie
                             {
                                 let want = "x".repeat(120) + "\u{2026}";
                                 assert_eq!(
@@ -1605,12 +1579,7 @@ fn slot_completeness_gate() {
                                 if spreset != CARD_STATE_NONE
                                     && state_carries_synopsis(&card.state, &res.synopsis)
                                 {
-                                    assert_gate_signal(
-                                        "state",
-                                        &card.state,
-                                        &res.synopsis,
-                                        &ctx,
-                                    );
+                                    assert_gate_signal("state", &card.state, &res.synopsis, &ctx);
                                 }
                             }
                         }
@@ -1652,16 +1621,10 @@ fn assert_gate_cut(slot: &str, line: &str, budget: usize, ctx: &str) {
         "{ctx}: {slot} never three dots: {line:?}"
     );
     let ell = line.chars().filter(|&c| c == '\u{2026}').count();
-    assert!(
-        ell <= 1,
-        "{ctx}: {slot} multiple ellipsis: {line:?}"
-    );
+    assert!(ell <= 1, "{ctx}: {slot} multiple ellipsis: {line:?}");
     if line.ends_with('\u{2026}') {
         let body = line.trim_end_matches('\u{2026}');
-        assert!(
-            !body.is_empty(),
-            "{ctx}: {slot} empty cut body: {line:?}"
-        );
+        assert!(!body.is_empty(), "{ctx}: {slot} empty cut body: {line:?}");
         let last = body.chars().next_back().unwrap();
         assert!(
             last.is_alphanumeric(),
@@ -1672,10 +1635,7 @@ fn assert_gate_cut(slot: &str, line: &str, budget: usize, ctx: &str) {
     if line.contains('\u{2026}') {
         let idx = line.find('\u{2026}').unwrap();
         let body = &line[..idx];
-        assert!(
-            !body.is_empty(),
-            "{ctx}: {slot} empty cut body: {line:?}"
-        );
+        assert!(!body.is_empty(), "{ctx}: {slot} empty cut body: {line:?}");
         let last = body.chars().next_back().unwrap();
         assert!(
             last.is_alphanumeric(),
@@ -1711,10 +1671,7 @@ fn assert_gate_signal(slot: &str, line: &str, synopsis: &str, ctx: &str) {
     }
     if line.ends_with('\u{2026}') {
         let body = line.trim_end_matches('\u{2026}');
-        assert!(
-            !body.is_empty(),
-            "{ctx}: {slot} empty cut body: {line:?}"
-        );
+        assert!(!body.is_empty(), "{ctx}: {slot} empty cut body: {line:?}");
         let last = body.chars().next_back().unwrap();
         assert!(
             last.is_alphanumeric(),
@@ -1804,7 +1761,10 @@ fn kept_line_combos_compose_without_repeating_the_header() {
     };
     let card = compose_card(SERIES_RAW, Some(&run), &series, false, &default_card_spec());
     assert_eq!(card.details, "", "series default details");
-    assert_eq!(card.state, "S01E02 \u{b7} Canonical Episode", "series default state");
+    assert_eq!(
+        card.state, "S01E02 \u{b7} Canonical Episode",
+        "series default state"
+    );
     let kept = CardSpec {
         details: CARD_DETAILS_EPISODE.to_string(),
         state: CARD_STATE_SYNOPSIS.to_string(),
@@ -1830,8 +1790,7 @@ fn kept_line_combos_compose_without_repeating_the_header() {
     };
     let card = compose_card(MOVIE_RAW, Some(&run), &movie, true, &kept);
     assert_eq!(
-        card.state,
-        "Sci-Fi \u{b7} 2h 46m \u{b7} Paul unites the Fremen",
+        card.state, "Sci-Fi \u{b7} 2h 46m \u{b7} Paul unites the Fremen",
         "movie synopsis state"
     );
 }

@@ -1,4 +1,3 @@
-
 use std::time::Duration;
 
 use metadata_core::match_::{ShowCand, pick_best_show};
@@ -161,8 +160,7 @@ impl BangumiSource {
         let Some(winner_idx) = winner_idx else {
             return Ok(None);
         };
-        let take =
-            crate::yearpref::prefer_year_match(&q.title, q.year, &cands, &years, winner_idx);
+        let take = crate::yearpref::prefer_year_match(&q.title, q.year, &cands, &years, winner_idx);
         Ok(Some(entries[take].clone()))
     }
 }
@@ -201,7 +199,11 @@ impl crate::resolver::Source for BangumiSource {
         if title.is_empty() {
             return Ok(None);
         }
-        let season = if picked_type == BANGUMI_TYPE_ANIME { 0 } else { 1 };
+        let season = if picked_type == BANGUMI_TYPE_ANIME {
+            0
+        } else {
+            1
+        };
         let episodes = episode_stubs(bangumi_count(&entry), season);
         let artwork = entry
             .images

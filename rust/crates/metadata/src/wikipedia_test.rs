@@ -1,4 +1,3 @@
-
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -9,7 +8,9 @@ use metadata_http::cancel::Cancel;
 
 use crate::cinemeta::CinemetaSource;
 use crate::resolver::{Options, Resolver, Source};
-use crate::testsupport::{FakeServer, Request, Response, TempDir, dead_url, http_client, wiki_client};
+use crate::testsupport::{
+    FakeServer, Request, Response, TempDir, dead_url, http_client, wiki_client,
+};
 use crate::wikipedia::{
     WIKIPEDIA_USER_AGENT, WikipediaSource, strip_disambiguation, wiki_pick_poster,
     wiki_sanitize_cause, wiki_transient, wiki_year,
@@ -650,7 +651,9 @@ fn wiki_pick_poster_guidelines_rejected() {
         wiki_pick_poster(&one("File:Dune poster guidelines.jpg"), "Dune (2021 film)"),
         ""
     );
-    assert!(!wiki_pick_poster(&one("File:Dune theatrical poster.jpg"), "Dune (2021 film)").is_empty());
+    assert!(
+        !wiki_pick_poster(&one("File:Dune theatrical poster.jpg"), "Dune (2021 film)").is_empty()
+    );
     for name in [
         "File:Dune poster logo.jpg",
         "File:Dune poster list.jpg",
@@ -658,7 +661,11 @@ fn wiki_pick_poster_guidelines_rejected() {
         "File:Dune film poster style guide.jpg",
         "File:Posterize.jpg",
     ] {
-        assert_eq!(wiki_pick_poster(&one(name), "Dune (2021 film)"), "", "blocked pick {name}");
+        assert_eq!(
+            wiki_pick_poster(&one(name), "Dune (2021 film)"),
+            "",
+            "blocked pick {name}"
+        );
     }
     let mixed = vec![
         "File:Dune poster guidelines.jpg".to_string(),
@@ -760,7 +767,10 @@ fn wiki_strip_disambiguation_kinds_only() {
         ("Show (limited series)", "Show"),
         ("Game (video game)", "Game"),
         ("Song (song)", "Song"),
-        ("Nymphomaniac (Director's Cut)", "Nymphomaniac (Director's Cut)"),
+        (
+            "Nymphomaniac (Director's Cut)",
+            "Nymphomaniac (Director's Cut)",
+        ),
         ("Heat (1995)", "Heat (1995)"),
         ("No Parens", "No Parens"),
         ("(film)", "(film)"),
@@ -792,8 +802,7 @@ fn wikipedia_disambiguation_stripped() {
         let detail = format!(
             r#"{{"query":{{"pages":{{"12345":{{"pageid":12345,"title":"{page_title}","extract":"{extract}"}}}}}}}}"#
         );
-        let search =
-            format!(r#"{{"query":{{"search":[{{"title":"{page_title}"}}]}}}}"#);
+        let search = format!(r#"{{"query":{{"search":[{{"title":"{page_title}"}}]}}}}"#);
         let fake = WikiFake::with(&search, &detail);
         let (_server, source) = fake.source();
         let media = source

@@ -1,4 +1,3 @@
-
 /// `filepath.Separator` on Windows.
 pub(crate) const SEP: char = '\\';
 

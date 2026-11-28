@@ -1,4 +1,3 @@
-
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
@@ -7,15 +6,15 @@ use metadata_core::types::{Episode, Kind, Media, Query};
 use metadata_http::cancel::Cancel;
 
 use crate::cache::{
+    CACHE_MAX_VALUE_SIZE, CACHE_SCHEMA, CacheEntry, CacheFile, NEGATIVE_TTL, POSITIVE_TTL,
     cache_exists, cache_file_name, cache_for_each, cache_has, cache_index_path, cache_key,
     cache_live, cache_load, cache_load_entry, cache_put_raw, cache_record, cache_store,
     cache_store_negative, checked_at_instant, clear_cache, clear_cache_entries, count_negatives,
     decode_cache_entry, default_cache_dir, legacy_cache_files, migrate_legacy_cache,
-    resolve_cache_dir, with_cache, with_cache_write, CacheEntry, CacheFile, CACHE_MAX_VALUE_SIZE,
-    CACHE_SCHEMA, NEGATIVE_TTL, POSITIVE_TTL, positive_fresh,
+    positive_fresh, resolve_cache_dir, with_cache, with_cache_write,
 };
 use crate::resolver::NEGATIVE_BACKOFF;
-use crate::testsupport::{resolver_with, FakeSource, TempDir};
+use crate::testsupport::{FakeSource, TempDir, resolver_with};
 use crate::timefmt::format_rfc3339;
 
 /// `storeRawRecord`: writes one encoded record straight into `dir`'s store.
@@ -440,7 +439,8 @@ fn cache_legacy_positive_no_new_fields() {
     );
     assert!(!positive_fresh("", SystemTime::now()));
     let dir2 = TempDir::new();
-    let d2 = dir2.path();    let fresh = format!(
+    let d2 = dir2.path();
+    let fresh = format!(
         "{{\"key\":{key:?},\"schema\":{},\"checked_at\":{:?},\"media\":{{\"source\":\"tvmaze\",\"sourceId\":\"9\",\"kind\":1,\"title\":\"Legacy Show\",\"episodes\":[{{\"season\":2,\"number\":1,\"title\":\"Pilot\"}}],\"fetchedAt\":\"2026-01-01T00:00:00Z\"}}}}",
         CACHE_SCHEMA,
         format_rfc3339(SystemTime::now())

@@ -1,4 +1,3 @@
-
 use std::time::Duration;
 
 use metadata_core::types::{
@@ -145,19 +144,13 @@ fn anilist_items(parsed: AnilistResp) -> Result<Vec<AnilistMedia>, Error> {
         && !errors.as_array().is_some_and(|arr| arr.is_empty())
         && !errors.as_object().is_some_and(|obj| obj.is_empty())
     {
-        return Err(Error::other(
-            "metadata: anilist error document (transient)",
-        ));
+        return Err(Error::other("metadata: anilist error document (transient)"));
     }
     let Some(data) = parsed.data else {
-        return Err(Error::other(
-            "metadata: anilist null payload (transient)",
-        ));
+        return Err(Error::other("metadata: anilist null payload (transient)"));
     };
     let Some(page) = data.page else {
-        return Err(Error::other(
-            "metadata: anilist null payload (transient)",
-        ));
+        return Err(Error::other("metadata: anilist null payload (transient)"));
     };
     Ok(page.media)
 }
@@ -316,15 +309,73 @@ fn match_aliases(english: &str, synonyms: &[String], romaji: &str) -> Vec<String
 fn is_generic_token(token: &str) -> bool {
     matches!(
         token,
-        "the" | "a" | "an" | "of" | "and" | "or" | "nor" | "in" | "on" | "at" | "to"
-        | "for" | "from" | "with" | "by" | "as" | "vs" | "per" | "via"
-        | "de" | "la" | "le" | "les" | "des" | "du" | "el" | "il" | "der" | "die"
-        | "das" | "und" | "et" | "y"
-        | "no" | "na" | "ni" | "wo" | "o" | "wa" | "ga" | "he" | "e" | "mo" | "ka"
-        | "yo" | "ne" | "ya" | "sa" | "zo" | "ze"
-        | "ova" | "ona" | "oad" | "tv" | "movie" | "film" | "special" | "season"
-        | "series" | "part" | "cour" | "episode" | "edition" | "version"
-        | "collection" | "volume" | "vol"
+        "the"
+            | "a"
+            | "an"
+            | "of"
+            | "and"
+            | "or"
+            | "nor"
+            | "in"
+            | "on"
+            | "at"
+            | "to"
+            | "for"
+            | "from"
+            | "with"
+            | "by"
+            | "as"
+            | "vs"
+            | "per"
+            | "via"
+            | "de"
+            | "la"
+            | "le"
+            | "les"
+            | "des"
+            | "du"
+            | "el"
+            | "il"
+            | "der"
+            | "die"
+            | "das"
+            | "und"
+            | "et"
+            | "y"
+            | "no"
+            | "na"
+            | "ni"
+            | "wo"
+            | "o"
+            | "wa"
+            | "ga"
+            | "he"
+            | "e"
+            | "mo"
+            | "ka"
+            | "yo"
+            | "ne"
+            | "ya"
+            | "sa"
+            | "zo"
+            | "ze"
+            | "ova"
+            | "ona"
+            | "oad"
+            | "tv"
+            | "movie"
+            | "film"
+            | "special"
+            | "season"
+            | "series"
+            | "part"
+            | "cour"
+            | "episode"
+            | "edition"
+            | "version"
+            | "collection"
+            | "volume"
+            | "vol"
     )
 }
 
@@ -411,7 +462,9 @@ impl crate::resolver::Source for AnilistSource {
             "query": ANILIST_QUERY,
             "variables": {"search": q.title},
         });
-        let response = self.client.post_json_idempotent(cancel, self.base_url(), &payload)?;
+        let response = self
+            .client
+            .post_json_idempotent(cancel, self.base_url(), &payload)?;
         let parsed: AnilistResp = decode_capped(response)?;
         let items = anilist_items(parsed)?;
         let mut cands: Vec<metadata_core::match_::ShowCand> = Vec::with_capacity(items.len());
@@ -453,7 +506,8 @@ impl crate::resolver::Source for AnilistSource {
         let mut year_cands = cands.clone();
         for (cand, media) in year_cands.iter_mut().zip(entries.iter()) {
             let mut titles = canonical_aliases(&media.title.english, &media.title.romaji);
-            if query_corroborated_by_canonical(&q.title, &media.title.english, &media.title.romaji) {
+            if query_corroborated_by_canonical(&q.title, &media.title.english, &media.title.romaji)
+            {
                 titles.extend(
                     media
                         .synonyms
@@ -503,7 +557,9 @@ impl crate::resolver::Source for AnilistSource {
             "query": ANILIST_QUERY,
             "variables": {"search": q.title},
         });
-        let response = self.client.post_json_idempotent(cancel, self.base_url(), &payload)?;
+        let response = self
+            .client
+            .post_json_idempotent(cancel, self.base_url(), &payload)?;
         let parsed: AnilistResp = decode_capped(response)?;
         let items = anilist_items(parsed)?;
         let mut out: Vec<Media> = Vec::new();

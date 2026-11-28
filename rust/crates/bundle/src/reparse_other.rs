@@ -1,4 +1,3 @@
-
 use std::path::Path;
 
 /// `dirHasReparseAttribute`'s non-Windows stub: always false.

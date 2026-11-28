@@ -1,8 +1,9 @@
-
 use std::time::Duration;
 
 use metadata_core::match_::{ShowCand, pick_best_show};
-use metadata_core::types::{Episode, Kind, Media, Query, join_genres, normalize_url, runtime_length};
+use metadata_core::types::{
+    Episode, Kind, Media, Query, join_genres, normalize_url, runtime_length,
+};
 use metadata_http::cancel::Cancel;
 use metadata_http::http::{HttpClient, decode_capped, drain_and_close};
 use ureq::http::StatusCode;
@@ -242,15 +243,19 @@ impl TenraiSource {
         let Some(winner_idx) = winner_idx else {
             return Ok(None);
         };
-        let take =
-            crate::yearpref::prefer_year_match(&q.title, q.year, &cands, &years, winner_idx);
+        let take = crate::yearpref::prefer_year_match(&q.title, q.year, &cands, &years, winner_idx);
         Ok(rows.get(take).cloned())
     }
 
     /// The episode table for a validated pick, walked only until the requested
     /// Number is found (or the pages run out), capped at
     /// [`TENRAI_MAX_EPISODE_PAGES`].
-    fn episodes(&self, cancel: &Cancel, picked: &TenraiEntry, want: i32) -> Result<Vec<Episode>, Error> {
+    fn episodes(
+        &self,
+        cancel: &Cancel,
+        picked: &TenraiEntry,
+        want: i32,
+    ) -> Result<Vec<Episode>, Error> {
         let mut out: Vec<Episode> = Vec::new();
         let mut page: u32 = 1;
         loop {

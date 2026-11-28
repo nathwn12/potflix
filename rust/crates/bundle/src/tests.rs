@@ -1,4 +1,3 @@
-
 #![allow(non_snake_case)]
 
 use std::io::Cursor;
@@ -13,7 +12,6 @@ use super::*;
 /// `CACHE_SCHEMA` bump keeps seeding live entries (a pinned old value would
 /// go stale by design and fail liveness asserts).
 const TEST_SCHEMA: i32 = metadata::cache::CACHE_SCHEMA;
-
 
 /// `t.TempDir()`: a fresh directory under the approved temp root, removed on
 /// drop -- including the store file that lives BESIDE it (`<dir>.idx`).
@@ -164,7 +162,6 @@ fn make_file_link(target: &Path, link: &Path) -> std::io::Result<()> {
 fn make_file_link(target: &Path, link: &Path) -> std::io::Result<()> {
     std::os::unix::fs::symlink(target, link)
 }
-
 
 #[test]
 fn TestBundleRoundTrip() {

@@ -1,4 +1,3 @@
-
 use core::ptr::{null, null_mut};
 use std::fmt;
 use std::sync::OnceLock;
@@ -10,16 +9,15 @@ use windows_sys::Win32::UI::Shell::NOTIFYICONDATAW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{HICON, MSG, WNDCLASSEXW};
 
 use crate::win32::{
-    utf16_z, CreateIconFromResourceEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
+    CreateIconFromResourceEx, CreatePopupMenu, CreateWindowExW, DRAWITEMSTRUCT, DefWindowProcW,
     DestroyMenu, DestroyWindow, DispatchMessageW, GetCursorPos, GetMessageW, GetModuleHandleW,
-    MsgT, NotifyIconData, Point, PostMessageW, PostQuitMessage, RegisterClassExW,
-    SetForegroundWindow, Shell_NotifyIconW, TrackPopupMenu, TranslateMessage, WndClassEx, WndProc,
-    DRAWITEMSTRUCT, ICON_RESOURCE_VERSION, MEASUREITEMSTRUCT, MENUINFO, MENUITEMINFOW,
-    MENU_INFO_BACKGROUND, MFS_ENABLED, MFT_OWNERDRAW, MIIM_DATA, MIIM_FTYPE, MIIM_ID, MIIM_STATE,
-    MIIM_STRING, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, ODS_DISABLED, ODS_SELECTED,
-    ODT_MENU,
-    TPM_BOTTOM_ALIGN, TPM_RETURN_CMD, TPM_RIGHT_BUTTON, WM_APP_QUIT, WM_APP_TRAY, WM_CLOSE,
-    WM_CONTEXT_MENU, WM_DESTROY, WM_DRAWITEM, WM_MEASUREITEM, WM_NULL, WM_RBUTTON_UP,
+    ICON_RESOURCE_VERSION, MEASUREITEMSTRUCT, MENU_INFO_BACKGROUND, MENUINFO, MENUITEMINFOW,
+    MFS_ENABLED, MFT_OWNERDRAW, MIIM_DATA, MIIM_FTYPE, MIIM_ID, MIIM_STATE, MIIM_STRING, MsgT,
+    NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NotifyIconData, ODS_DISABLED,
+    ODS_SELECTED, ODT_MENU, Point, PostMessageW, PostQuitMessage, RegisterClassExW,
+    SetForegroundWindow, Shell_NotifyIconW, TPM_BOTTOM_ALIGN, TPM_RETURN_CMD, TPM_RIGHT_BUTTON,
+    TrackPopupMenu, TranslateMessage, WM_APP_QUIT, WM_APP_TRAY, WM_CLOSE, WM_CONTEXT_MENU,
+    WM_DESTROY, WM_DRAWITEM, WM_MEASUREITEM, WM_NULL, WM_RBUTTON_UP, WndClassEx, WndProc, utf16_z,
 };
 
 /// Go `trayClassName` (`go\tray.go:18`).
@@ -114,7 +112,9 @@ pub fn readd_notify_icon(hwnd: HWND) -> bool {
     };
     let ok = shell_notify_icon(NIM_ADD, &make_notify_icon_data(hwnd, icon));
     TRAY_ADDED.store(ok, Ordering::SeqCst);
-    log_line(&format!("notify-icon add result={ok} (TaskbarCreated re-add)"));
+    log_line(&format!(
+        "notify-icon add result={ok} (TaskbarCreated re-add)"
+    ));
     ok
 }
 
@@ -604,11 +604,7 @@ pub fn menu_text_width(dpi: i32, label: &str) -> Option<i32> {
         SelectObject(hdc, old);
         DeleteObject(font);
         ReleaseDC(null_mut(), hdc);
-        if r == 0 {
-            None
-        } else {
-            Some(sz.cx)
-        }
+        if r == 0 { None } else { Some(sz.cx) }
     }
 }
 
@@ -823,8 +819,8 @@ pub fn on_exit() {
 mod tests {
     use super::*;
     use core::mem::size_of;
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// `go\tray_test.go:11-17` -- exactly what a real right-click delivers
     /// without `NIM_SETVERSION`: wParam = trayUID (1), lParam = WM_RBUTTONUP.
@@ -878,7 +874,10 @@ mod tests {
     /// on is the name the shell broadcasts.
     #[test]
     fn taskbar_created_registers() {
-        let name: Vec<u16> = "TaskbarCreated".encode_utf16().chain(core::iter::once(0)).collect();
+        let name: Vec<u16> = "TaskbarCreated"
+            .encode_utf16()
+            .chain(core::iter::once(0))
+            .collect();
         let id = unsafe {
             windows_sys::Win32::UI::WindowsAndMessaging::RegisterWindowMessageW(name.as_ptr())
         };

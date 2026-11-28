@@ -1,4 +1,3 @@
-
 use std::time::Duration;
 
 use metadata_core::match_::{ShowCand, pick_best_show};
@@ -251,8 +250,7 @@ impl crate::resolver::Source for TvmazeSource {
             .iter()
             .map(|show| date_year(&show.premiered))
             .collect();
-        let take =
-            crate::yearpref::prefer_year_match(&q.title, q.year, &cands, &years, winner_at);
+        let take = crate::yearpref::prefer_year_match(&q.title, q.year, &cands, &years, winner_at);
         let show = shows[take].clone();
 
         let (episodes, episode_url) = if q.season > 0 && !q.absolute {

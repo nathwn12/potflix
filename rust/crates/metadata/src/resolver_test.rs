@@ -1,19 +1,18 @@
-
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant, SystemTime};
 
 use metadata_core::types::{Episode, Kind, Media, Query};
 use metadata_http::cancel::Cancel;
 
 use crate::cache::{
-    cache_exists, cache_key, cache_live, cache_load, cache_load_entry, cache_record, cache_store,
-    cache_store_negative, with_cache, CacheFile, CACHE_SCHEMA, NEGATIVE_TTL,
+    CACHE_SCHEMA, CacheFile, NEGATIVE_TTL, cache_exists, cache_key, cache_live, cache_load,
+    cache_load_entry, cache_record, cache_store, cache_store_negative, with_cache,
 };
-use crate::resolver::{match_episode, Options, Resolver, Source, NEGATIVE_BACKOFF};
+use crate::resolver::{NEGATIVE_BACKOFF, Options, Resolver, Source, match_episode};
 use crate::testsupport::{
-    FakeServer, Request, Response, correct_media, mislabeled_media, resolver_with, series_media,
-    FakeSource, TempDir,
+    FakeServer, FakeSource, Request, Response, TempDir, correct_media, mislabeled_media,
+    resolver_with, series_media,
 };
 use crate::timefmt::{format_rfc3339, now_rfc3339};
 
@@ -1201,7 +1200,8 @@ fn chain_live_dbs_selects_beerus_2026_not_the_2015_series() {
         "the 2026 entity is Beerus-titled, not the bare 2015 series: {res:?}"
     );
     let key = cache_key(&q);
-    let entry = cache_load_entry(&dir.path(), &key).expect("the live chain must persist its winning record");
+    let entry = cache_load_entry(&dir.path(), &key)
+        .expect("the live chain must persist its winning record");
     assert!(
         !entry.not_found,
         "the live chain must persist a positive for Dragon Ball Super 2026 S1E1"
@@ -1221,9 +1221,7 @@ fn chain_live_dbs_selects_beerus_2026_not_the_2015_series() {
         media.title.contains("Beerus"),
         "the persisted winner must be Beerus-titled: {media:?}"
     );
-    for wrong in [
-        "tt4644488", "2368", "30694", "mal30694", "21175", "101",
-    ] {
+    for wrong in ["tt4644488", "2368", "30694", "mal30694", "21175", "101"] {
         assert_ne!(
             media.source_id, wrong,
             "the winner must not be the 2015 series id {wrong}: {media:?}"

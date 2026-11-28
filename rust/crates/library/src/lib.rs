@@ -1,4 +1,3 @@
-
 #![allow(
     clippy::collapsible_if,
     clippy::cloned_ref_to_slice_refs,
@@ -97,7 +96,6 @@ impl fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
-
 
 /// A resolver factory; tests replace the production one to inject fake sources.
 pub(crate) type ResolverFactory = Arc<dyn Fn(&str) -> metadata::Resolver + Send + Sync>;
@@ -287,7 +285,6 @@ fn walk_rec(path: &str, entry: &WalkEntry, cb: &mut WalkCb<'_>) -> std::io::Resu
     Ok(())
 }
 
-
 /// `Stats` tallies one Scan run.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Stats {
@@ -352,7 +349,6 @@ pub struct Options {
     pub skip_catch_up: bool,
     pub app_version: String,
 }
-
 
 /// `CollectFiles` walks each root recursively for video files.
 pub fn collect_files(roots: &[String], limit: i32) -> (Vec<String>, i64, Option<Error>) {
@@ -472,7 +468,6 @@ pub fn walk(dirs: &[String], mut f: impl FnMut(&str) -> Result<(), Error>) -> Re
     Ok(())
 }
 
-
 /// `DedupeKey` is the resolver's cache identity for one query.
 pub fn dedupe_key(q: &Query) -> String {
     format!(
@@ -540,7 +535,6 @@ pub fn build_plan(files: &[String]) -> (Vec<FilePlan>, Vec<Group>) {
     }
     (plans, groups)
 }
-
 
 /// `LookupFunc` resolves one unique query.
 pub type LookupFn<'a> =
@@ -671,7 +665,6 @@ pub fn scan(
         },
     )
 }
-
 
 /// A fresh tier-1 names hash (one `read_dir`, names sorted).
 fn fresh_names_hash(dir: &str, mod_nanos: i64) -> std::io::Result<String> {
@@ -1025,7 +1018,6 @@ pub fn collect_indexed_public(
     }
 }
 
-
 /// `RecordScan` re-records every visited dir from an indexed walk.
 pub fn record_scan(
     index_path: &str,
@@ -1374,7 +1366,6 @@ impl CachedDir {
         Ok(hash_fingerprint(mod_nanos, &fps))
     }
 }
-
 
 struct Agg {
     done: i64,

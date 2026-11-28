@@ -1,13 +1,11 @@
-
 use windows_sys::Win32::Graphics::Gdi;
 
 use super::{
-    fill_rect_solid, fill_round_rect, scale_px, stroke_round_rect_w, COL_ACCENT,
-    COL_BORDER, COL_CARD, COL_MUTED, COL_ROW_HOVER, COL_SURFACE, COL_TEXT, FS_CHIP, FS_HERO_META,
-    FS_HERO_TITLE, FS_ROW_TITLE, R_CTRL, R_PANEL, SP_1, SP_2, SP_3, STROKE_HAIR, Rect,
+    COL_ACCENT, COL_BORDER, COL_CARD, COL_MUTED, COL_ROW_HOVER, COL_SURFACE, COL_TEXT, FS_CHIP,
+    FS_HERO_META, FS_HERO_TITLE, FS_ROW_TITLE, R_CTRL, R_PANEL, Rect, SP_1, SP_2, SP_3,
+    STROKE_HAIR, fill_rect_solid, fill_round_rect, scale_px, stroke_round_rect_w,
 };
 use crate::win32;
-
 
 /// The narrow result meta, built from the record only: no provider names.
 ///
@@ -95,14 +93,7 @@ pub fn text_width_px(hdc: Gdi::HDC, font: Gdi::HFONT, s: &str) -> i32 {
     }
 }
 
-fn draw_left(
-    hdc: Gdi::HDC,
-    s: &str,
-    rc: Rect,
-    font: Gdi::HFONT,
-    color: u32,
-    ellipsis: bool,
-) {
+fn draw_left(hdc: Gdi::HDC, s: &str, rc: Rect, font: Gdi::HFONT, color: u32, ellipsis: bool) {
     let mut fmt = crate::win32::DT_LEFT
         | crate::win32::DT_SINGLE_LINE
         | crate::win32::DT_NO_PREFIX
@@ -113,20 +104,13 @@ fn draw_left(
     super::draw_ui_text(hdc, s, rc, fmt, font, color);
 }
 
-fn draw_center(
-    hdc: Gdi::HDC,
-    s: &str,
-    rc: Rect,
-    font: Gdi::HFONT,
-    color: u32,
-) {
+fn draw_center(hdc: Gdi::HDC, s: &str, rc: Rect, font: Gdi::HFONT, color: u32) {
     let fmt = crate::win32::DT_CENTER
         | crate::win32::DT_SINGLE_LINE
         | crate::win32::DT_NO_PREFIX
         | crate::win32::DT_V_CENTER;
     super::draw_ui_text(hdc, s, rc, fmt, font, color);
 }
-
 
 /// Paint the narrow top bar: 20px mark left (the OS caption already carries
 /// the wordmark, so no in-app text label), 12px hairline chip plus 32px gear
@@ -213,7 +197,6 @@ pub fn gear_color(hovered: bool) -> u32 {
     if hovered { COL_TEXT } else { COL_MUTED }
 }
 
-
 #[allow(clippy::too_many_arguments)]
 pub fn hero(
     hdc: Gdi::HDC,
@@ -264,7 +247,6 @@ pub fn hero(
         Gdi::DeleteObject(ghost_font);
     }
 }
-
 
 /// The 32x48 cover thumb of one result row. Pure, so the paint and the test
 /// that proves the thumb fits inside the row read the same rect.
@@ -355,7 +337,6 @@ pub fn result_row(
     let _ = win32::SRCCOPY;
 }
 
-
 /// What the right-aligned 36px control of a settings row is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NarrowCtl {
@@ -431,17 +412,16 @@ pub fn settings_row(
                 right: ctl_rc.right,
                 bottom: ctl_rc.top + sc(20),
             };
-            fill_round_rect(
-                hdc,
-                pill,
-                if on { COL_ACCENT } else { COL_SURFACE },
-                sc(10),
-            );
+            fill_round_rect(hdc, pill, if on { COL_ACCENT } else { COL_SURFACE }, sc(10));
             if !on {
                 stroke_round_rect_w(hdc, pill, COL_BORDER, sc(10), sc(STROKE_HAIR));
             }
             let knob = sc(14);
-            let kx = if on { pill.right - sc(3) - knob } else { pill.left + sc(3) };
+            let kx = if on {
+                pill.right - sc(3) - knob
+            } else {
+                pill.left + sc(3)
+            };
             fill_round_rect(
                 hdc,
                 Rect {
@@ -474,11 +454,23 @@ mod tests {
 
     #[test]
     fn gear_glyph_is_muted_rest_text_hover_accent_never() {
-        assert_eq!(gear_color(false), crate::brand::rgb(0xA7, 0xAB, 0xB4), "rest is #A7ABB4");
-        assert_eq!(gear_color(true), crate::brand::rgb(0xF2, 0xF3, 0xF5), "hover is #F2F3F5");
+        assert_eq!(
+            gear_color(false),
+            crate::brand::rgb(0xA7, 0xAB, 0xB4),
+            "rest is #A7ABB4"
+        );
+        assert_eq!(
+            gear_color(true),
+            crate::brand::rgb(0xF2, 0xF3, 0xF5),
+            "hover is #F2F3F5"
+        );
         assert_ne!(gear_color(false), COL_ACCENT, "rest is never accent");
         assert_ne!(gear_color(true), COL_ACCENT, "hover is never accent");
-        assert_ne!(gear_color(true), crate::brand::rgb(0xF0, 0x4B, 0x55), "hover is never accent-hover");
+        assert_ne!(
+            gear_color(true),
+            crate::brand::rgb(0xF0, 0x4B, 0x55),
+            "hover is never accent-hover"
+        );
     }
 
     #[test]

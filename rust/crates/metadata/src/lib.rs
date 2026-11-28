@@ -1,4 +1,3 @@
-
 pub mod anilist;
 pub mod animeschedule;
 pub mod ann;
@@ -8,8 +7,8 @@ pub mod cache;
 pub mod cinemeta;
 pub mod episodate;
 pub mod imdb;
-pub mod kitsu;
 pub mod justwatch;
+pub mod kitsu;
 pub mod livechart;
 pub mod overrides;
 pub mod resolver;
@@ -54,9 +53,9 @@ mod livechart_test;
 #[cfg(test)]
 mod resolver_test;
 #[cfg(test)]
-mod testsupport;
-#[cfg(test)]
 mod tenrai_test;
+#[cfg(test)]
+mod testsupport;
 #[cfg(test)]
 mod tvmaze_test;
 #[cfg(test)]

@@ -1,12 +1,11 @@
-
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
 use crate::pathutil::{dir as path_dir, join as path_join, normalize_scan_dir};
-use crate::scanindex::{read_legacy_scan_index, same_scan_record, FolderRecord, LegacyCounts};
-use crate::{file_exists, Error};
+use crate::scanindex::{FolderRecord, LegacyCounts, read_legacy_scan_index, same_scan_record};
+use crate::{Error, file_exists};
 
 /// The store file lives beside the legacy index path.
 pub(crate) const INDEX_STORE_NAME: &str = "library.idx";
@@ -161,7 +160,6 @@ pub fn index_store_path(index_path: &str) -> String {
     }
     path_join(&[&path_dir(index_path), INDEX_STORE_NAME])
 }
-
 
 static LIVE_INDEXES: Mutex<Option<HashMap<String, Arc<Index>>>> = Mutex::new(None);
 
@@ -520,7 +518,6 @@ impl Index {
         }
     }
 
-
     pub(crate) fn state(&self) -> IndexState {
         state_of(&self.inner.lock().unwrap())
     }
@@ -562,7 +559,6 @@ fn state_of(inner: &IndexInner) -> IndexState {
     }
     s
 }
-
 
 impl Index {
     pub(crate) fn folder(&self, dir: &str) -> Option<FolderRecord> {
@@ -611,7 +607,6 @@ impl Index {
         }
         n
     }
-
 
     pub(crate) fn file(&self, path: &str) -> Option<FileRecord> {
         self.inner
@@ -685,7 +680,6 @@ impl Index {
         n
     }
 }
-
 
 pub(crate) fn put_uvarint(dst: &mut Vec<u8>, mut v: u64) {
     while v >= 0x80 {

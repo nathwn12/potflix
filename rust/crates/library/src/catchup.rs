@@ -1,4 +1,3 @@
-
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -212,10 +211,7 @@ impl CatchUp {
                     continue;
                 }
             }
-            if overrides
-                .resolve_for(&rec.path)
-                .is_some()
-            {
+            if overrides.resolve_for(&rec.path).is_some() {
                 apply_latch_verdict(&idx, rec, now);
                 continue;
             }
@@ -507,10 +503,7 @@ impl Index {
         let mut extras = 0i64;
         let mut pending = 0i64;
         for rec in &records {
-            if overrides
-                .resolve_for(&rec.path)
-                .is_some()
-            {
+            if overrides.resolve_for(&rec.path).is_some() {
                 pinned += 1;
                 continue;
             }
