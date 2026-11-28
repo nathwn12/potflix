@@ -1,13 +1,12 @@
-
 use std::sync::LazyLock;
 
+use titleclean::Regex;
 use titleclean::clean;
 use titleclean::javacompat::port_pattern;
-use titleclean::Regex;
 
 use crate::parse::{
-    atoi64, extra_re_matches, group, has_ascii_letter, is_theme, is_year_num, word_bounded_match,
-    POT_PLAYER_SUFFIX,
+    POT_PLAYER_SUFFIX, atoi64, extra_re_matches, group, has_ascii_letter, is_theme, is_year_num,
+    word_bounded_match,
 };
 use crate::types::{Kind, Query};
 

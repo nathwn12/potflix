@@ -1,4 +1,3 @@
-
 use std::time::Duration;
 
 use metadata_core::match_::{ShowCand, pick_best_show};
@@ -59,7 +58,11 @@ struct JwContent {
     title: String,
     #[serde(rename = "posterUrl", default, deserialize_with = "null_default")]
     poster_url: String,
-    #[serde(rename = "shortDescription", default, deserialize_with = "null_default")]
+    #[serde(
+        rename = "shortDescription",
+        default,
+        deserialize_with = "null_default"
+    )]
     short_description: String,
     #[serde(rename = "originalReleaseYear", default)]
     original_release_year: Option<i32>,
@@ -192,8 +195,7 @@ impl JustWatchSource {
         let Some(winner_idx) = winner_idx else {
             return Ok(None);
         };
-        let take =
-            crate::yearpref::prefer_year_match(&q.title, q.year, &cands, &years, winner_idx);
+        let take = crate::yearpref::prefer_year_match(&q.title, q.year, &cands, &years, winner_idx);
         Ok(Some(entries[take].clone()))
     }
 }

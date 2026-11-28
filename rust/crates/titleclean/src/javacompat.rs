@@ -1,4 +1,3 @@
-
 use crate::jdk11tables::{JDK_FULL_UPPER, JDK_MN_RANGES, JDK_UPPER_RANGES, JDK_WORD_RANGES};
 use crate::regexlite::Regex;
 

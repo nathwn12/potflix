@@ -1,4 +1,3 @@
-
 #![allow(dead_code)]
 
 use std::io::{Read, Write};
@@ -75,20 +74,22 @@ impl TestServer {
             let heads = Arc::clone(&heads);
             let bodies = Arc::clone(&bodies);
             let stop = Arc::clone(&stop);
-            thread::spawn(move || loop {
-                if stop.load(Ordering::SeqCst) {
-                    return;
-                }
-                match listener.accept() {
-                    Ok((stream, _)) => {
-                        let _ = stream.set_nonblocking(false);
-                        connections.fetch_add(1, Ordering::SeqCst);
-                        serve_connection(stream, &replies, &hits, &heads, &bodies, &stop);
+            thread::spawn(move || {
+                loop {
+                    if stop.load(Ordering::SeqCst) {
+                        return;
                     }
-                    Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
-                        thread::sleep(std::time::Duration::from_millis(2));
+                    match listener.accept() {
+                        Ok((stream, _)) => {
+                            let _ = stream.set_nonblocking(false);
+                            connections.fetch_add(1, Ordering::SeqCst);
+                            serve_connection(stream, &replies, &hits, &heads, &bodies, &stop);
+                        }
+                        Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
+                            thread::sleep(std::time::Duration::from_millis(2));
+                        }
+                        Err(_) => return,
                     }
-                    Err(_) => return,
                 }
             })
         };

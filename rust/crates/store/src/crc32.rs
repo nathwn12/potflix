@@ -1,4 +1,3 @@
-
 /// The reflected IEEE 802.3 polynomial (`crc32.IEEETable`).
 const POLY: u32 = 0xEDB8_8320;
 

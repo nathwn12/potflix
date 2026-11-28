@@ -1,18 +1,16 @@
-
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::Instant;
 
 use crate::index::{
-    close_index, decode_file_record, decode_folder_record, encode_file_record,
-    encode_folder_record, index_store_path, shared_index, FileRecord, LEGACY_BAK_SUFFIX,
-    STATE_RESOLVED,
+    FileRecord, LEGACY_BAK_SUFFIX, STATE_RESOLVED, close_index, decode_file_record,
+    decode_folder_record, encode_file_record, encode_folder_record, index_store_path, shared_index,
 };
 use crate::library_test::{
-    index_path_in, index_scan_opts, meta_cache_dir, seed_index_corpus, temp_dir, ParseScope,
-    ResolverScope,
+    ParseScope, ResolverScope, index_path_in, index_scan_opts, meta_cache_dir, seed_index_corpus,
+    temp_dir,
 };
-use crate::scanindex::{load_scan_index, same_scan_record, FolderRecord};
-use crate::{scan_with_options, Options};
+use crate::scanindex::{FolderRecord, load_scan_index, same_scan_record};
+use crate::{Options, scan_with_options};
 use metadata_http::cancel::Cancel;
 
 static PARSE_CALLS: AtomicI32 = AtomicI32::new(0);

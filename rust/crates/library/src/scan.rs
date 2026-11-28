@@ -1,16 +1,15 @@
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::catchup::{start_catch_up, CatchUpConfig};
+use crate::catchup::{CatchUpConfig, start_catch_up};
 use crate::index::{
-    shared_index, FileRecord, FILE_KIND_MOVIE, FILE_KIND_SERIES, FILE_KIND_UNKNOWN, STATE_PENDING,
-    STATE_RESOLVED,
+    FILE_KIND_MOVIE, FILE_KIND_SERIES, FILE_KIND_UNKNOWN, FileRecord, STATE_PENDING,
+    STATE_RESOLVED, shared_index,
 };
 use crate::pathutil::{base as path_base, ext as path_ext, normalize_scan_dir};
 use crate::scanindex::ScanIndex;
-use crate::{collect_indexed, current_parse, record_index_keys, Error, Options, Progress, Stats};
+use crate::{Error, Options, Progress, Stats, collect_indexed, current_parse, record_index_keys};
 
 /// One walked file's filesystem identity for the diff.
 struct FileStamp {

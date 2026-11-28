@@ -1,4 +1,3 @@
-
 use std::fmt::Write as _;
 
 /// Flattens any whitespace run to a single space and trims the ends, so a

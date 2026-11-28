@@ -1,4 +1,3 @@
-
 #![windows_subsystem = "windows"]
 
 use std::io::{Read, Write};
@@ -240,9 +239,7 @@ fn override_store_path() -> PathBuf {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone()
-            .unwrap_or_else(|| {
-                std::env::temp_dir().join("potflix-app-test-overrides-absent.json")
-            })
+            .unwrap_or_else(|| std::env::temp_dir().join("potflix-app-test-overrides-absent.json"))
     }
     #[cfg(not(test))]
     {
@@ -319,10 +316,7 @@ fn push_activity(
     let query = meta_query_for(raw_title);
     let mut res = presence::Resolved::default();
     let mut found = false;
-    if let Some(latched) = latch_resolved(
-        &playing_file_path(raw_title),
-        &query,
-    ) {
+    if let Some(latched) = latch_resolved(&playing_file_path(raw_title), &query) {
         res = latched;
         found = true;
     } else if let Some(resolver) = META_RESOLVER.get()
@@ -398,12 +392,7 @@ fn push_activity(
     match dc.set_activity(wire) {
         Ok(()) => {
             config::set_live_discord_up(true);
-            record(
-                kind,
-                raw_title.to_string(),
-                action.cloned(),
-                res.clone(),
-            );
+            record(kind, raw_title.to_string(), action.cloned(), res.clone());
             true
         }
         Err(err) => {
@@ -649,59 +638,60 @@ fn poll_step<P: PlayerProbe>(
                         state.cleared_gen = dc.generation();
                     }
                 } else {
-                if let Some(a) = cur.as_ref()
-                    && (a.running || a.paused)
-                {
-                    config::set_live_now_playing(Some(config::NowPlaying {
-                        raw_title: title.clone(),
-                        path: playing_file_path(&title),
-                    }));
-                    potflix_win::window::prefetch_now_playing();
-                }
-                let stopped = cur.as_ref().is_some_and(|a| !a.running && !a.paused);
-                let (since, due) = sustained_stop(now, state.stop_since, stopped);
-                state.stop_since = since;
-                if due {
-                    config::set_live_now_playing(None);
-                    if clear_due(dc.generation(), state.cleared_gen) {
-                        match dc.clear_activity() {
-                            Ok(()) => config::set_live_discord_up(true),
-                            Err(err) => {
-                                config::set_live_discord_up(false);
-                                selftest::event_send_error(log, &err);
+                    if let Some(a) = cur.as_ref()
+                        && (a.running || a.paused)
+                    {
+                        config::set_live_now_playing(Some(config::NowPlaying {
+                            raw_title: title.clone(),
+                            path: playing_file_path(&title),
+                        }));
+                        potflix_win::window::prefetch_now_playing();
+                    }
+                    let stopped = cur.as_ref().is_some_and(|a| !a.running && !a.paused);
+                    let (since, due) = sustained_stop(now, state.stop_since, stopped);
+                    state.stop_since = since;
+                    if due {
+                        config::set_live_now_playing(None);
+                        if clear_due(dc.generation(), state.cleared_gen) {
+                            match dc.clear_activity() {
+                                Ok(()) => config::set_live_discord_up(true),
+                                Err(err) => {
+                                    config::set_live_discord_up(false);
+                                    selftest::event_send_error(log, &err);
+                                }
+                            }
+                            selftest::event_cleared_stopped(log);
+                            state.cleared_gen = dc.generation();
+                        }
+                    } else {
+                        let debounced = seg.tracker.pending_debounce();
+                        if let Some(cur) = cur {
+                            let mut record =
+                                |kind,
+                                 raw: String,
+                                 act: Option<presence::Action>,
+                                 res: presence::Resolved| {
+                                    window::ui().record_preview(kind, raw, act, res);
+                                };
+                            let sent = push_activity(
+                                log,
+                                dc,
+                                &mut seg.gate,
+                                live_card_specs(),
+                                &mut record,
+                                &title,
+                                Some(&cur),
+                                ct,
+                                total,
+                                now,
+                                action.is_some(),
+                                debounced,
+                            );
+                            if sent {
+                                state.cleared_gen = -1;
                             }
                         }
-                        selftest::event_cleared_stopped(log);
-                        state.cleared_gen = dc.generation();
                     }
-                } else {
-                    let debounced = seg.tracker.pending_debounce();
-                    if let Some(cur) = cur {
-                        let mut record = |kind,
-                                          raw: String,
-                                          act: Option<presence::Action>,
-                                          res: presence::Resolved| {
-                            window::ui().record_preview(kind, raw, act, res);
-                        };
-                        let sent = push_activity(
-                            log,
-                            dc,
-                            &mut seg.gate,
-                            live_card_specs(),
-                            &mut record,
-                            &title,
-                            Some(&cur),
-                            ct,
-                            total,
-                            now,
-                            action.is_some(),
-                            debounced,
-                        );
-                        if sent {
-                            state.cleared_gen = -1;
-                        }
-                    }
-                }
                 }
             }
         }
@@ -1178,7 +1168,10 @@ mod tests {
                 let debounced = tracker.pending_debounce();
                 if let Some(cur) = action.clone().or_else(|| tracker.current()) {
                     let mut record =
-                        |kind, raw: String, act: Option<presence::Action>, res: presence::Resolved| {
+                        |kind,
+                         raw: String,
+                         act: Option<presence::Action>,
+                         res: presence::Resolved| {
                             window::ui().record_preview(kind, raw, act, res);
                         };
                     push_activity(
@@ -1796,11 +1789,7 @@ mod tests {
             ..presence::Action::default()
         };
         let mut minimal_specs = config::CardSpecs::default();
-        assert!(minimal_specs.set_line(
-            config::CardKind::Series,
-            config::CardLine::State,
-            "none"
-        ));
+        assert!(minimal_specs.set_line(config::CardKind::Series, config::CardLine::State, "none"));
         let (got3, v3, frame) = drive(minimal_specs, series_raw, &act3, 3000);
         check(&got3, &v3);
         assert_eq!(got3.state, "");
@@ -2163,14 +2152,27 @@ mod tests {
             ..presence::Action::default()
         };
         let previews = std::cell::Cell::new(0);
-        let mut record = |_: config::CardKind,
-                          _: String,
-                          _: Option<presence::Action>,
-                          _: presence::Resolved| {
-            previews.set(previews.get() + 1);
-        };
-        push_activity(&log, &dc, &mut gate, config::CardSpecs::default(), &mut record, raw_a, Some(&act), 1000, TOTAL, NOW, true, false);
-        let first = frx.recv_timeout(Duration::from_secs(2)).expect("first card");
+        let mut record =
+            |_: config::CardKind, _: String, _: Option<presence::Action>, _: presence::Resolved| {
+                previews.set(previews.get() + 1);
+            };
+        push_activity(
+            &log,
+            &dc,
+            &mut gate,
+            config::CardSpecs::default(),
+            &mut record,
+            raw_a,
+            Some(&act),
+            1000,
+            TOTAL,
+            NOW,
+            true,
+            false,
+        );
+        let first = frx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("first card");
         let (d1, s1) = wire_lines(&first);
         let act2 = presence::Action {
             running: true,
@@ -2179,16 +2181,38 @@ mod tests {
             ct: 1250,
             ..presence::Action::default()
         };
-        push_activity(&log, &dc, &mut gate, config::CardSpecs::default(), &mut record, raw_b, Some(&act2), 1250, TOTAL, NOW + 250, true, false);
-        let second = frx.recv_timeout(Duration::from_secs(2)).expect("correction must send immediately");
+        push_activity(
+            &log,
+            &dc,
+            &mut gate,
+            config::CardSpecs::default(),
+            &mut record,
+            raw_b,
+            Some(&act2),
+            1250,
+            TOTAL,
+            NOW + 250,
+            true,
+            false,
+        );
+        let second = frx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("correction must send immediately");
         let (d2, s2) = wire_lines(&second);
         assert_ne!(
             (d1, s1),
             (d2, s2),
             "the wire must carry the corrected lines"
         );
-        assert_eq!(previews.get(), 2, "preview records after each successful send");
-        assert!(frx.recv_timeout(Duration::from_millis(250)).is_err(), "no duplicate frame");
+        assert_eq!(
+            previews.get(),
+            2,
+            "preview records after each successful send"
+        );
+        assert!(
+            frx.recv_timeout(Duration::from_millis(250)).is_err(),
+            "no duplicate frame"
+        );
         let _ = dc.close();
         let _ = reader.join();
         let _ = std::fs::remove_dir_all(&dir);
@@ -2206,12 +2230,10 @@ mod tests {
         const NOW: i64 = 1_000_000_000_000;
         let mut gate = Gate::new();
         let previews = std::cell::Cell::new(0);
-        let mut record = |_: config::CardKind,
-                          _: String,
-                          _: Option<presence::Action>,
-                          _: presence::Resolved| {
-            previews.set(previews.get() + 1);
-        };
+        let mut record =
+            |_: config::CardKind, _: String, _: Option<presence::Action>, _: presence::Resolved| {
+                previews.set(previews.get() + 1);
+            };
         let raws = [
             "Rate.Burst.S01E01.A.1080p.mkv - PotPlayer",
             "Rate.Burst.S01E02.B.1080p.mkv - PotPlayer",
@@ -2230,14 +2252,32 @@ mod tests {
                 ct,
                 ..presence::Action::default()
             };
-            push_activity(&log, &dc, &mut gate, config::CardSpecs::default(), &mut record, raw, Some(&act), ct, TOTAL, now, true, false);
+            push_activity(
+                &log,
+                &dc,
+                &mut gate,
+                config::CardSpecs::default(),
+                &mut record,
+                raw,
+                Some(&act),
+                ct,
+                TOTAL,
+                now,
+                true,
+                false,
+            );
         }
         let mut got_details = Vec::new();
         for _ in 0..5 {
-            let frame = frx.recv_timeout(Duration::from_secs(2)).expect("burst frame");
+            let frame = frx
+                .recv_timeout(Duration::from_secs(2))
+                .expect("burst frame");
             got_details.push(wire_lines(&frame).0);
         }
-        assert!(frx.recv_timeout(Duration::from_millis(250)).is_err(), "6th change must hold, not send a 6th frame");
+        assert!(
+            frx.recv_timeout(Duration::from_millis(250)).is_err(),
+            "6th change must hold, not send a 6th frame"
+        );
         assert_eq!(previews.get(), 5, "held poll records no preview");
         let flush_now = NOW + 20_000 + 250;
         let flush_ct = 1000 + 250 * 5 + 20_000;
@@ -2248,14 +2288,35 @@ mod tests {
             ct: flush_ct,
             ..presence::Action::default()
         };
-        push_activity(&log, &dc, &mut gate, config::CardSpecs::default(), &mut record, raws[5], Some(&flush_act), flush_ct, TOTAL, flush_now, false, false);
-        let flushed = frx.recv_timeout(Duration::from_secs(2)).expect("newest must flush after the window");
+        push_activity(
+            &log,
+            &dc,
+            &mut gate,
+            config::CardSpecs::default(),
+            &mut record,
+            raws[5],
+            Some(&flush_act),
+            flush_ct,
+            TOTAL,
+            flush_now,
+            false,
+            false,
+        );
+        let flushed = frx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("newest must flush after the window");
         let (fd, _) = wire_lines(&flushed);
         let (want_d, _) = expect_lines(raws[5], &flush_act, &config::CardSpecs::default());
         assert_eq!(fd, want_d, "flush carries the newest lines");
         assert_eq!(previews.get(), 6, "flush records the preview");
-        assert!(!got_details.contains(&fd) || got_details.len() == 5, "flush is the coalesced newest");
-        assert!(frx.recv_timeout(Duration::from_millis(250)).is_err(), "no duplicate after flush");
+        assert!(
+            !got_details.contains(&fd) || got_details.len() == 5,
+            "flush is the coalesced newest"
+        );
+        assert!(
+            frx.recv_timeout(Duration::from_millis(250)).is_err(),
+            "no duplicate after flush"
+        );
         let _ = dc.close();
         let _ = reader.join();
         let _ = std::fs::remove_dir_all(&dir);
@@ -2296,23 +2357,52 @@ mod tests {
                                   _: presence::Resolved| {
                     previews.set(previews.get() + 1);
                 };
-                push_activity(&log, &dc, &mut gate, live_card_specs(), &mut record, RAW, Some(&cur), ct, TOTAL, now, action.is_some(), tracker.pending_debounce());
+                push_activity(
+                    &log,
+                    &dc,
+                    &mut gate,
+                    live_card_specs(),
+                    &mut record,
+                    RAW,
+                    Some(&cur),
+                    ct,
+                    TOTAL,
+                    now,
+                    action.is_some(),
+                    tracker.pending_debounce(),
+                );
             }
         };
         drive(PlayStatus::RUNNING, 1000, NOW);
         drive(PlayStatus::RUNNING, 1250, NOW + 250);
         drive(PlayStatus::STOPPED, 1250, NOW + 500);
         drive(PlayStatus::STOPPED, 1250, NOW + 750);
-        let _ = frx.recv_timeout(Duration::from_secs(2)).expect("running card");
+        let _ = frx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("running card");
         let _ = frx.recv_timeout(Duration::from_secs(2)).expect("stop card");
         drive(PlayStatus::STOPPED, 1250, NOW + 16_000);
-        let cleared: serde_json::Value = serde_json::from_slice(&frx.recv_timeout(Duration::from_secs(2)).expect("clear")).expect("decode clear");
-        assert!(cleared["args"]["activity"].is_null(), "sustained stop clears");
+        let cleared: serde_json::Value =
+            serde_json::from_slice(&frx.recv_timeout(Duration::from_secs(2)).expect("clear"))
+                .expect("decode clear");
+        assert!(
+            cleared["args"]["activity"].is_null(),
+            "sustained stop clears"
+        );
         drive(PlayStatus::RUNNING, 1300, NOW + 16_250);
-        let resume = frx.recv_timeout(Duration::from_secs(2)).expect("resume sends under the rate guard");
+        let resume = frx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("resume sends under the rate guard");
         let resume: serde_json::Value = serde_json::from_slice(&resume).expect("decode resume");
-        assert_eq!(resume["args"]["activity"]["timestamps"]["start"].as_i64(), Some(NOW + 16_250 - 1300));
-        assert!(previews.get() >= 3, "running, stop and resume previews recorded, got {}", previews.get());
+        assert_eq!(
+            resume["args"]["activity"]["timestamps"]["start"].as_i64(),
+            Some(NOW + 16_250 - 1300)
+        );
+        assert!(
+            previews.get() >= 3,
+            "running, stop and resume previews recorded, got {}",
+            previews.get()
+        );
         let _ = dc.close();
         let _ = reader.join();
         let _ = std::fs::remove_dir_all(&dir);
@@ -2385,9 +2475,7 @@ mod tests {
         let a = &v["args"]["activity"];
         (
             a["details"].as_str().unwrap_or("").to_string(),
-            a.get("state")
-                .and_then(|s| s.as_str())
-                .map(str::to_string),
+            a.get("state").and_then(|s| s.as_str()).map(str::to_string),
         )
     }
 
@@ -2428,10 +2516,8 @@ mod tests {
         let log = Logger::new(dir.join("live-specs.log"), 0, 1);
         const TOTAL: i64 = 2_832_979;
         const NOW: i64 = 1_000_000_000_000;
-        let mut noop = |_: config::CardKind,
-                        _: String,
-                        _: Option<presence::Action>,
-                        _: presence::Resolved| {};
+        let mut noop =
+            |_: config::CardKind, _: String, _: Option<presence::Action>, _: presence::Resolved| {};
         let mut gate = Gate::new();
         let series_raw = "Show.S01E02.Pilot.1080p.mkv - PotPlayer";
         let act = presence::Action {
@@ -2484,9 +2570,9 @@ mod tests {
             false,
             false,
         );
-        let second = frx.recv_timeout(Duration::from_secs(2)).expect(
-            "a spec change must send on the next poll with no event",
-        );
+        let second = frx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("a spec change must send on the next poll with no event");
         let (d2, s2) = wire_lines(&second);
         let (ed2, es2) = expect_lines(series_raw, &act, &specs_b);
         assert_eq!(d2, ed2);
@@ -2527,9 +2613,7 @@ mod tests {
         assert!(specs_c.set_line(config::CardKind::Movie, config::CardLine::Details, "title"));
         config::set_live_card_specs(specs_c.clone());
         assert_eq!(
-            live_card_specs()
-                .for_kind(config::CardKind::Movie)
-                .details,
+            live_card_specs().for_kind(config::CardKind::Movie).details,
             "title",
             "the published movie spec is visible to the composer"
         );
@@ -2579,10 +2663,8 @@ mod tests {
         let log = Logger::new(dir.join("live-paused.log"), 0, 1);
         const TOTAL: i64 = 2_832_979;
         const NOW: i64 = 1_000_000_000_000;
-        let mut noop = |_: config::CardKind,
-                        _: String,
-                        _: Option<presence::Action>,
-                        _: presence::Resolved| {};
+        let mut noop =
+            |_: config::CardKind, _: String, _: Option<presence::Action>, _: presence::Resolved| {};
         let mut gate = Gate::new();
         let raw = "Show.S01E02.Pilot.1080p.mkv - PotPlayer";
         let paused = presence::Action {
@@ -2630,9 +2712,9 @@ mod tests {
             false,
             false,
         );
-        let second = frx.recv_timeout(Duration::from_secs(2)).expect(
-            "a paused spec change must still go out with no event",
-        );
+        let second = frx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("a paused spec change must still go out with no event");
         let (d2, s2) = wire_lines(&second);
         let (ed2, es2) = expect_lines(raw, &paused, &specs);
         assert_eq!(d2, ed2);
@@ -2734,7 +2816,10 @@ mod tests {
                 }
                 if let Some(cur) = cur {
                     let mut record =
-                        |kind, raw: String, act: Option<presence::Action>, res: presence::Resolved| {
+                        |kind,
+                         raw: String,
+                         act: Option<presence::Action>,
+                         res: presence::Resolved| {
                             window::ui().record_preview(kind, raw, act, res);
                         };
                     push_activity(
@@ -2794,7 +2879,8 @@ mod tests {
             let resume = frx
                 .recv_timeout(Duration::from_secs(2))
                 .expect("the resume must send a live card");
-            let resume: serde_json::Value = serde_json::from_slice(&resume).expect("decode frame 4");
+            let resume: serde_json::Value =
+                serde_json::from_slice(&resume).expect("decode frame 4");
             assert_eq!(
                 resume["args"]["activity"]["timestamps"]["start"].as_i64(),
                 Some(NOW + 16_250 - 1300),
@@ -2936,10 +3022,8 @@ mod tests {
             ..presence::Action::default()
         };
         let mut gate = Gate::new();
-        let mut noop = |_: config::CardKind,
-                        _: String,
-                        _: Option<presence::Action>,
-                        _: presence::Resolved| {};
+        let mut noop =
+            |_: config::CardKind, _: String, _: Option<presence::Action>, _: presence::Resolved| {};
         push_activity(
             &log,
             &dc,
@@ -3049,10 +3133,8 @@ mod tests {
             ..presence::Action::default()
         };
         let mut gate = Gate::new();
-        let mut noop = |_: config::CardKind,
-                        _: String,
-                        _: Option<presence::Action>,
-                        _: presence::Resolved| {};
+        let mut noop =
+            |_: config::CardKind, _: String, _: Option<presence::Action>, _: presence::Resolved| {};
         push_activity(
             &log,
             &dc,
@@ -3131,7 +3213,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&root);
     }
-
 
     /// The scripted player the poll-loop tests drive: one window whose identity,
     /// aliveness, title, status and times the test mutates between steps. The
@@ -3217,7 +3298,11 @@ mod tests {
     /// Accepts the next connection on `srv`, consumes the handshake, completes
     /// Discord's READY dispatch, and waits for the client's generation to reach
     /// `want`.
-    fn accept_ready(srv: &discord::FakeServer, dc: &discord::Client, want: i64) -> discord::FakeConn {
+    fn accept_ready(
+        srv: &discord::FakeServer,
+        dc: &discord::Client,
+        want: i64,
+    ) -> discord::FakeConn {
         let sc = srv.accept().expect("client connects to the fake pipe");
         let (op, _) = sc.read_frame().expect("handshake frame");
         assert_eq!(op, discord::OP_HANDSHAKE, "first frame is the handshake");
@@ -3368,7 +3453,10 @@ mod tests {
         assert!(frames[1].clear, "frame 2 is the clear");
         assert_eq!(frames[1].conn, 1, "the clear goes out on the live session");
         let v: serde_json::Value = serde_json::from_slice(&frames[1].raw).expect("decode clear");
-        assert_eq!(v["cmd"], "SET_ACTIVITY", "the clear is a SET_ACTIVITY command");
+        assert_eq!(
+            v["cmd"], "SET_ACTIVITY",
+            "the clear is a SET_ACTIVITY command"
+        );
         assert!(
             v["args"]["activity"].is_null(),
             "the clear carries a null activity: {v}"
@@ -3518,7 +3606,8 @@ mod tests {
         {
             // T5-C: real media carries a current file, so the grace (not the
             // no-file path) decides this clear.
-            let query = seed_playing_file(RAW, r"Q:\Media\Dune.Part.Two.2024.1080p.BluRay.x264.mkv");
+            let query =
+                seed_playing_file(RAW, r"Q:\Media\Dune.Part.Two.2024.1080p.BluRay.x264.mkv");
             assert_eq!(query.kind, metadata::Kind::MOVIE, "movie fixture kind");
             let srv = discord::FakeServer::new(0);
             let dc = poll_test_client(srv.base.clone());
@@ -3597,7 +3686,8 @@ mod tests {
         }
 
         {
-            let query = seed_playing_file(RAW, r"Q:\Media\Dune.Part.Two.2024.1080p.BluRay.x264.mkv");
+            let query =
+                seed_playing_file(RAW, r"Q:\Media\Dune.Part.Two.2024.1080p.BluRay.x264.mkv");
             assert_eq!(query.kind, metadata::Kind::MOVIE, "movie fixture kind");
             let srv = discord::FakeServer::new(0);
             let dc = poll_test_client(srv.base.clone());
@@ -3867,7 +3957,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-
     /// T5-C: the idle-title predicate covers the app names and the empty
     /// cases (suffix-stripped, trimmed).
     #[test]
@@ -3944,8 +4033,7 @@ mod tests {
                 frames.push(payload);
             }
             for payload in &frames {
-                let v: serde_json::Value =
-                    serde_json::from_slice(payload).expect("decode frame");
+                let v: serde_json::Value = serde_json::from_slice(payload).expect("decode frame");
                 assert_eq!(v["cmd"], "SET_ACTIVITY", "raw {raw:?}: {v}");
                 let activity = &v["args"]["activity"];
                 if activity.is_null() {
@@ -3984,12 +4072,10 @@ mod tests {
         let log = Logger::new(dir.join("t5c-real-push.log"), 0, 1);
         let mut gate = Gate::new();
         let previews = std::cell::Cell::new(0);
-        let mut record = |_: config::CardKind,
-                          _: String,
-                          _: Option<presence::Action>,
-                          _: presence::Resolved| {
-            previews.set(previews.get() + 1);
-        };
+        let mut record =
+            |_: config::CardKind, _: String, _: Option<presence::Action>, _: presence::Resolved| {
+                previews.set(previews.get() + 1);
+            };
         const RAW: &str = "Dune.Part.Two.2024.1080p.BluRay.x264.mkv - PotPlayer";
         let act = presence::Action {
             running: true,
@@ -4060,8 +4146,7 @@ mod tests {
             "idle window must clear (no frames at all)"
         );
         for f in &frames {
-            let v: serde_json::Value =
-                serde_json::from_slice(&f.raw).expect("decode frame");
+            let v: serde_json::Value = serde_json::from_slice(&f.raw).expect("decode frame");
             if v["args"]["activity"].is_null() {
                 continue;
             }
@@ -4169,7 +4254,10 @@ mod tests {
         let first = frx
             .recv_timeout(Duration::from_secs(2))
             .expect("phase 1: the first idle must clear");
-        assert!(first.clear && first.conn == 1, "phase 1: want the null clear");
+        assert!(
+            first.clear && first.conn == 1,
+            "phase 1: want the null clear"
+        );
         for i in 1..=2i64 {
             now_clock.set(NOW + 250 * i);
             poll_steps(&log, &dc, &player, &clock, &mut state, &sleep, 1);
@@ -4191,7 +4279,10 @@ mod tests {
         let card = frx
             .recv_timeout(Duration::from_secs(2))
             .expect("phase 2: real media must send a card");
-        assert!(!card.clear, "phase 2: real media must send a card, got a clear");
+        assert!(
+            !card.clear,
+            "phase 2: real media must send a card, got a clear"
+        );
         let v: serde_json::Value =
             serde_json::from_slice(&card.raw).expect("decode the media card");
         assert!(
@@ -4240,8 +4331,8 @@ mod tests {
     /// port 17843 is never bound by a test.
     #[test]
     fn single_instance_probe_distinguishes_live_from_foreign() {
-        let live = app_support::instance::acquire_instance_lock_on(0)
-            .expect("ephemeral live holder");
+        let live =
+            app_support::instance::acquire_instance_lock_on(0).expect("ephemeral live holder");
         let live_port = live.local_addr().expect("live port").port();
         assert_ne!(
             live_port,
@@ -4256,8 +4347,8 @@ mod tests {
             "live responder must probe Live"
         );
 
-        let foreign = app_support::instance::acquire_instance_lock_on(0)
-            .expect("ephemeral foreign holder");
+        let foreign =
+            app_support::instance::acquire_instance_lock_on(0).expect("ephemeral foreign holder");
         let foreign_port = foreign.local_addr().expect("foreign port").port();
         assert_ne!(
             foreign_port,

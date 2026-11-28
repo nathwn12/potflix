@@ -1,4 +1,3 @@
-
 use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
@@ -957,7 +956,11 @@ mod tests {
             "temp litter after a failed save"
         );
         assert_eq!(store.entries().len(), 1);
-        assert!(store.lookup_series(&win('M', r"\2SERIES\Zentaro\01.mkv")).is_none());
+        assert!(
+            store
+                .lookup_series(&win('M', r"\2SERIES\Zentaro\01.mkv"))
+                .is_none()
+        );
 
         // Clearing the attribute lets the next save through.
         let mut perms = std::fs::metadata(&path).expect("stat store").permissions();
@@ -1052,7 +1055,9 @@ mod tests {
         std::fs::write(&future, tolerant_seed).expect("seed tolerant store");
         let tolerant = load_from(&future).expect("unknown fields are ignored");
         assert_eq!(tolerant.entries().len(), 1);
-        let entry = tolerant.lookup_movie(&win('d', "/films/x.MKV")).expect("entry");
+        let entry = tolerant
+            .lookup_movie(&win('d', "/films/x.MKV"))
+            .expect("entry");
         assert_eq!(entry.year, 0);
         assert!(entry.media.is_none());
 
@@ -1073,7 +1078,9 @@ mod tests {
         // An entry missing its scope is malformed too (scope is required).
         let missing = base.join("missing.json");
         let missing_key = ["d:", r"\films", r"\x.mkv"].concat();
-        let missing_seed = serde_json::to_vec(&serde_json::json!({"version":1,"entries":[{"key":missing_key}]})).expect("seed json");
+        let missing_seed =
+            serde_json::to_vec(&serde_json::json!({"version":1,"entries":[{"key":missing_key}]}))
+                .expect("seed json");
         std::fs::write(&missing, missing_seed).expect("seed missing field");
         assert!(
             load_from(&missing).is_err(),
@@ -1093,8 +1100,16 @@ mod tests {
             .expect("latch the movie");
 
         // Case and separator differences still hit.
-        assert!(store.lookup_series(&win('m', "/2series/ZENTARO/ep.mkv")).is_some());
-        assert!(store.lookup_movie(&win('d', r"\films\dune part two.MKV")).is_some());
+        assert!(
+            store
+                .lookup_series(&win('m', "/2series/ZENTARO/ep.mkv"))
+                .is_some()
+        );
+        assert!(
+            store
+                .lookup_movie(&win('d', r"\films\dune part two.MKV"))
+                .is_some()
+        );
         // The rescan case: the episode is re-indexed under a Season folder
         // below the latched show folder.
         assert!(
@@ -1186,7 +1201,9 @@ mod tests {
             .put(movie_override(&win('D', r"\Shows\Show\Special.mkv")))
             .expect("movie latch");
 
-        let resolved = store.resolve_for(&win('d', "/shows/show/SPECIAL.mkv")).expect("a latch wins");
+        let resolved = store
+            .resolve_for(&win('d', "/shows/show/SPECIAL.mkv"))
+            .expect("a latch wins");
         assert_eq!(resolved.scope, Scope::Movie, "the exact-file movie latch");
         let hinted = store
             .resolve_for(&win('D', r"\Shows\Show\Special.mkv"))
@@ -1231,7 +1248,10 @@ mod tests {
         );
         assert_eq!(series_key_for("01.mkv"), None);
         assert_eq!(series_key_for(""), None);
-        assert_eq!(movie_key(&win('D', r"\Films\Dune.MKV")), win('d', r"\films\dune.mkv"));
+        assert_eq!(
+            movie_key(&win('D', r"\Films\Dune.MKV")),
+            win('d', r"\films\dune.mkv")
+        );
         assert_eq!(
             normalize_key(&[r"\\", r"SERVER\Share\Show\"].concat()),
             r"\server\share\show"
@@ -1309,7 +1329,10 @@ mod tests {
         // The explicit season latch first, the show latch after it: the order
         // of the user's actions must not change the answer.
         store
-            .put(season_override(&win('M', r"\2SERIES\Attack on Titan\Season 2")))
+            .put(season_override(&win(
+                'M',
+                r"\2SERIES\Attack on Titan\Season 2",
+            )))
             .expect("season latch");
         store
             .put(series_override(&win('M', r"\2SERIES\Attack on Titan")))
@@ -1331,27 +1354,26 @@ mod tests {
         let other_file = win('M', r"\2SERIES\Attack on Titan\Season 3\S03E01.mkv");
         let show = store.resolve_for(&other_file).expect("show latch");
         assert_eq!(show.scope, Scope::Series);
-        assert_eq!(show.key, normalize_key(&win('M', r"\2SERIES\Attack on Titan")));
+        assert_eq!(
+            show.key,
+            normalize_key(&win('M', r"\2SERIES\Attack on Titan"))
+        );
 
         // A file already classified as a movie still consults the latches: an
         // explicit season or series correction wins over the filename, while
         // the exact-file movie latch (pinned below) still beats both.
         assert_eq!(
-            store
-                .resolve_for(&season_file)
-                .expect("season latch")
-                .scope,
+            store.resolve_for(&season_file).expect("season latch").scope,
             Scope::Season,
             "a movie-classified filename keeps the season latch"
         );
 
         // The exact-file movie latch beats both.
-        store.put(movie_override(&season_file)).expect("movie latch");
+        store
+            .put(movie_override(&season_file))
+            .expect("movie latch");
         assert_eq!(
-            store
-                .resolve_for(&season_file)
-                .expect("movie latch")
-                .scope,
+            store.resolve_for(&season_file).expect("movie latch").scope,
             Scope::Movie
         );
     }
@@ -1394,7 +1416,10 @@ mod tests {
         let path = PathBuf::from(dir.child(STORE_FILE_NAME));
         let mut store = Store::empty_at(path.clone());
         store
-            .put(season_override(&win('M', r"\2SERIES\Attack on Titan\Season 2")))
+            .put(season_override(&win(
+                'M',
+                r"\2SERIES\Attack on Titan\Season 2",
+            )))
             .expect("season latch");
 
         let reloaded = load_from(&path).expect("load");
@@ -1460,7 +1485,10 @@ mod tests {
         );
         let other = store.season_exceptions(&win('M', r"\2SERIES\Zentaro"));
         assert_eq!(other.len(), 1, "the other show keeps its own exception");
-        assert_eq!(other[0].key, normalize_key(&win('M', r"\2SERIES\Zentaro\S01")));
+        assert_eq!(
+            other[0].key,
+            normalize_key(&win('M', r"\2SERIES\Zentaro\S01"))
+        );
         assert!(
             store
                 .season_exceptions(&win('M', r"\2SERIES\Some Other Show"))

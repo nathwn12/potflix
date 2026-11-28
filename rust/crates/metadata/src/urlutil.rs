@@ -1,4 +1,3 @@
-
 /// `url.QueryEscape`.
 pub fn query_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());

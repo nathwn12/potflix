@@ -1,4 +1,3 @@
-
 use crate::types::{
     Episode, Kind, Media, join_genres, millis_length, normalize_url, runtime_length,
 };
@@ -148,7 +147,8 @@ fn every_optional_tag_verbatim() {
 
 #[test]
 fn media_without_an_episode_count_loads_zero() {
-    let media: Media = serde_json::from_str(r#"{"source":"tvmaze","title":"Show"}"#).expect("decode");
+    let media: Media =
+        serde_json::from_str(r#"{"source":"tvmaze","title":"Show"}"#).expect("decode");
     assert_eq!(
         media.episode_count, 0,
         "an old cache record has no episodeCount key"

@@ -1,4 +1,3 @@
-
 use serde::{Deserialize, Deserializer};
 
 /// Go's null-into-zero-value behaviour: `null` becomes `T::default()`, any

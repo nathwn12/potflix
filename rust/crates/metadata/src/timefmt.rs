@@ -1,4 +1,3 @@
-
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// The oldest instant `SystemTime` represents on every supported platform:

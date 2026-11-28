@@ -1,4 +1,3 @@
-
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -7,14 +6,13 @@ use std::time::{Duration, Instant};
 use metadata::{Kind, Media, Query, Resolution};
 use metadata_http::cancel::Cancel;
 
-use crate::catchup::{start_catch_up, stop_catch_up, CatchUpConfig};
+use crate::catchup::{CatchUpConfig, start_catch_up, stop_catch_up};
 use crate::pathutil::{join as path_join, normalize_scan_dir};
 use crate::{
-    collect_files, collect_files_with_context, collect_indexed_public,
-    collect_indexed_with_context, fetch_all, load_scan_index, record_scan, scan, scan_with_options,
-    FilePlan, Options, Progress, ProgressFn, WalkCb, WalkEntry, WalkFn, WalkResult,
+    FilePlan, Options, Progress, ProgressFn, WalkCb, WalkEntry, WalkFn, WalkResult, collect_files,
+    collect_files_with_context, collect_indexed_public, collect_indexed_with_context, fetch_all,
+    load_scan_index, record_scan, scan, scan_with_options,
 };
-
 
 static TEST_LOCK: Mutex<()> = Mutex::new(());
 
@@ -91,7 +89,6 @@ impl Drop for ParseScope {
     }
 }
 
-
 static TEMP_SEQ: AtomicI32 = AtomicI32::new(0);
 
 /// A unique temp directory removed (and its cache handles closed) on drop.
@@ -125,7 +122,6 @@ pub(crate) fn temp_dir(tag: &str) -> TempDir {
 pub(crate) fn meta_cache_dir() -> TempDir {
     temp_dir("meta")
 }
-
 
 fn now_fetched_at() -> String {
     repair::time::Time::now().rfc3339_nanos()
@@ -340,7 +336,6 @@ pub(crate) fn resolver_with(source: Arc<dyn metadata::Source>, dir: &str) -> met
     })
 }
 
-
 fn write_file(path: &str, content: &str) {
     if let Some(parent) = std::path::Path::new(path).parent() {
         std::fs::create_dir_all(parent).unwrap();
@@ -413,7 +408,6 @@ pub(crate) fn pad3(i: i32) -> String {
 pub(crate) fn index_path_in(dir: &TempDir) -> String {
     path_join(&[&dir.path, "scanindex.json"])
 }
-
 
 #[test]
 fn build_plan_skips_unknown_and_dedupes() {
@@ -885,11 +879,13 @@ fn index_missing_or_corrupt_is_full_walk() {
     .unwrap();
     let st2 = scan_with_options(&ctx, index_scan_opts(&dirs, &cache.path, &index, false)).unwrap();
     assert_eq!((st2.folders_scanned, st2.folders_skipped), (3, 0));
-    assert!(std::fs::metadata(format!(
-        "{}.corrupt",
-        crate::index::index_store_path(&index)
-    ))
-    .is_ok());
+    assert!(
+        std::fs::metadata(format!(
+            "{}.corrupt",
+            crate::index::index_store_path(&index)
+        ))
+        .is_ok()
+    );
 }
 
 #[test]

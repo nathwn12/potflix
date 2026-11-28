@@ -1,4 +1,3 @@
-
 use std::sync::{LazyLock, Mutex};
 
 use crate::Activity;

@@ -1,4 +1,3 @@
-
 #![allow(clippy::collapsible_if, clippy::collapsible_match)]
 
 use std::io::{Write, stderr, stdout};

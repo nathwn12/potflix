@@ -1,4 +1,3 @@
-
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -141,7 +140,6 @@ pub fn folder_names_hash(dir: &str) -> std::io::Result<String> {
     Ok(hash_names(mtime_nanos(&md), names.len(), &names))
 }
 
-
 const MAX_SCAN_INDEX_BYTES: u64 = 8 << 20;
 
 /// `LegacyCounts` is the inventory of a legacy scanindex.json.
@@ -235,7 +233,6 @@ pub(crate) fn read_legacy_scan_index(
 pub fn legacy_scan_index_counts(path: &str) -> Result<LegacyCounts, Error> {
     read_legacy_scan_index(path).map(|(_, counts)| counts)
 }
-
 
 /// The folder tier of the store-backed library index.
 #[derive(Clone)]

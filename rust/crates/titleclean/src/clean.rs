@@ -1,4 +1,3 @@
-
 use std::sync::LazyLock;
 
 use crate::javacompat::{
@@ -352,7 +351,10 @@ pub fn clean(raw: &str) -> Cleaned {
         rest = group(&gs, 4).to_string();
         got = true;
     }
-    if !got && !yr && let Some(gs) = CHAPTER_RE.captures(&s) {
+    if !got
+        && !yr
+        && let Some(gs) = CHAPTER_RE.captures(&s)
+    {
         head = group(&gs, 1).to_string();
         ep_tag = format!("E{}", atoi(group(&gs, 2)));
         rest = group(&gs, 3).to_string();
@@ -408,7 +410,10 @@ pub fn clean(raw: &str) -> Cleaned {
         rest = group(&gs, 4).to_string();
         got = true;
     }
-    if !got && !yr && let Some(gs) = TRAIL_RE.captures(&s) {
+    if !got
+        && !yr
+        && let Some(gs) = TRAIL_RE.captures(&s)
+    {
         head = group(&gs, 1).to_string();
         ep_tag = format!("E{}", atoi(group(&gs, 2)));
         rest = String::new();

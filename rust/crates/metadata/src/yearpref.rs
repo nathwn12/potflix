@@ -1,4 +1,3 @@
-
 use metadata_core::match_::{ShowCand, pick_best_show};
 
 /// Lowercase alphanumeric tokens (punctuation folds to spaces, like the
@@ -73,5 +72,8 @@ pub(crate) fn prefer_year_match(
     let Some(alt) = pick_best_show(query, &sub) else {
         return winner;
     };
-    sub.iter().position(|c| *c == alt).map(|at| back[at]).unwrap_or(winner)
+    sub.iter()
+        .position(|c| *c == alt)
+        .map(|at| back[at])
+        .unwrap_or(winner)
 }

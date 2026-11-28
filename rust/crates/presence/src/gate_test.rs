@@ -1,4 +1,3 @@
-
 use crate::gate::{
     DIVERGENCE_MS, DIVERGENCE_THROTTLE_MS, Gate, HEARTBEAT_MS, RATE_MAX_SENDS, RATE_WINDOW_MS,
     REASON_DEBOUNCE, REASON_HEARTBEAT_NOT_DUE, REASON_PAUSED, REASON_RATE_LIMITED,
@@ -670,7 +669,14 @@ fn gate_timing_constants() {
 #[test]
 fn gate_rate_single_correction_sends_immediately() {
     let mut g = Gate::default();
-    let (_, v) = g.decide(running_card("Show", "S1 E1"), 1000, 60000, 100000, false, false);
+    let (_, v) = g.decide(
+        running_card("Show", "S1 E1"),
+        1000,
+        60000,
+        100000,
+        false,
+        false,
+    );
     assert!(v.send, "first card should send, got {v}");
     let (_, v) = g.decide(
         running_card("Other", "S1 E1"),
@@ -713,7 +719,10 @@ fn gate_rate_burst_coalesces_to_latest() {
         false,
         false,
     );
-    assert!(v.send, "newest held card must flush after the window, got {v}");
+    assert!(
+        v.send,
+        "newest held card must flush after the window, got {v}"
+    );
     let (_, v) = g.decide(
         running_card("Show5", "S1 E1"),
         2500,
@@ -722,10 +731,7 @@ fn gate_rate_burst_coalesces_to_latest() {
         false,
         false,
     );
-    assert!(
-        !v.send,
-        "flushed card repeat must not duplicate, got {v}"
-    );
+    assert!(!v.send, "flushed card repeat must not duplicate, got {v}");
 }
 
 /// T2-B: an identical payload is never sent from the hold -- a revert to the
@@ -734,7 +740,14 @@ fn gate_rate_burst_coalesces_to_latest() {
 fn gate_rate_revert_drops_hold_without_duplicate() {
     let mut g = Gate::default();
     const NOW0: i64 = 2_000_000;
-    let (_, v) = g.decide(running_card("Show", "S1 E1"), 1000, 60000, NOW0, false, false);
+    let (_, v) = g.decide(
+        running_card("Show", "S1 E1"),
+        1000,
+        60000,
+        NOW0,
+        false,
+        false,
+    );
     assert!(v.send);
     for i in 1..5 {
         let (_, v) = g.decide(
@@ -776,7 +789,14 @@ fn gate_rate_revert_drops_hold_without_duplicate() {
 fn gate_rate_paused_flush_parks() {
     let mut g = Gate::default();
     const NOW0: i64 = 3_000_000;
-    let (_, v) = g.decide(running_card("Show", "S1 E1"), 1000, 60000, NOW0, false, false);
+    let (_, v) = g.decide(
+        running_card("Show", "S1 E1"),
+        1000,
+        60000,
+        NOW0,
+        false,
+        false,
+    );
     assert!(v.send);
     for i in 1..5 {
         let (_, v) = g.decide(
@@ -798,9 +818,26 @@ fn gate_rate_paused_flush_parks() {
     };
     let (_, v) = g.decide(paused.clone(), 2250, 60000, NOW0 + 1250, true, false);
     assert_eq!(v.reason, REASON_RATE_LIMITED, "paused hold, got {v}");
-    let (out, v) = g.decide(paused.clone(), 2250, 60000, NOW0 + RATE_WINDOW_MS + 1500, false, false);
+    let (out, v) = g.decide(
+        paused.clone(),
+        2250,
+        60000,
+        NOW0 + RATE_WINDOW_MS + 1500,
+        false,
+        false,
+    );
     assert!(v.send, "paused flush must send, got {v}");
-    assert!(!out.has_start && out.start == 0 && out.end == 0, "parked pause carries no timestamps");
-    let (_, v) = g.decide(paused, 2250, 60000, NOW0 + RATE_WINDOW_MS + 1750, false, false);
+    assert!(
+        !out.has_start && out.start == 0 && out.end == 0,
+        "parked pause carries no timestamps"
+    );
+    let (_, v) = g.decide(
+        paused,
+        2250,
+        60000,
+        NOW0 + RATE_WINDOW_MS + 1750,
+        false,
+        false,
+    );
     assert_eq!(v.reason, REASON_PAUSED, "parked repeat, got {v}");
 }

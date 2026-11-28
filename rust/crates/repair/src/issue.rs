@@ -1,8 +1,7 @@
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::report::{issue_body, issue_title, Report};
+use crate::report::{Report, issue_body, issue_title};
 use crate::sanitize::one_line;
 use crate::{Error, Result};
 
@@ -381,20 +380,19 @@ mod tests {
         assert!(err.is_none(), "CreateIssue: {err:?}");
         assert_eq!(got, "https://github.com/nathwn12/potflix/issues/12");
 
-        let mut want = strings(&[
-            "issue",
-            "create",
-            "--repo",
-            "nathwn12/potflix",
-            "--title",
-        ]);
+        let mut want = strings(&["issue", "create", "--repo", "nathwn12/potflix", "--title"]);
         want.push(issue_title(&r));
         want.push("--body".to_string());
         want.push(issue_body(&r));
         want.extend(strings(&["--label", "needs-repair", "--label", "bug"]));
 
         let calls = capture.calls();
-        assert_eq!(calls.len(), 1, "runner called {} times, want 1", calls.len());
+        assert_eq!(
+            calls.len(),
+            1,
+            "runner called {} times, want 1",
+            calls.len()
+        );
         assert_eq!(calls[0], want, "argv");
     }
 
@@ -440,8 +438,14 @@ mod tests {
 
         let (base, q) = parse_query(&got);
         assert_eq!(base, "https://github.com/nathwn12/potflix/issues/new");
-        assert_eq!(q.get("title").map(String::as_str), Some(issue_title(&r).as_str()));
-        assert_eq!(q.get("body").map(String::as_str), Some(issue_body(&r).as_str()));
+        assert_eq!(
+            q.get("title").map(String::as_str),
+            Some(issue_title(&r).as_str())
+        );
+        assert_eq!(
+            q.get("body").map(String::as_str),
+            Some(issue_body(&r).as_str())
+        );
         let body = q.get("body").map(String::as_str).unwrap_or_default();
         assert!(
             !body.contains('\\'),
@@ -632,7 +636,10 @@ mod tests {
     fn TestCreateIssueRealGHBranchDegradesWhenGHIsMissing() {
         let opts = Options {
             repo: "o/r".to_string(),
-            gh: gh(true, "potflix-no-such-gh-binary-TestCreateIssueRealGHBranch"),
+            gh: gh(
+                true,
+                "potflix-no-such-gh-binary-TestCreateIssueRealGHBranch",
+            ),
             ..Default::default()
         };
         let (got, err) = create_issue(&sample_report(), &opts);

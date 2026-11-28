@@ -1,4 +1,3 @@
-
 use std::time::Duration;
 
 use metadata_core::match_::{ShowCand, pick_best_show};
@@ -104,7 +103,11 @@ struct CinemetaMetaResp {
 /// `releaseYear`: the leading year of a catalog `releaseInfo` (`"2010"` or
 /// `"2008-2013"`) or a meta `year` (`"2010"`); 0 when unknown.
 fn release_year(s: &str) -> i32 {
-    let digits: String = s.trim().chars().take_while(|c| c.is_ascii_digit()).collect();
+    let digits: String = s
+        .trim()
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
     if digits.len() >= 4 {
         digits[..4].parse().unwrap_or(0)
     } else {

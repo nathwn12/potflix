@@ -1,4 +1,3 @@
-
 use std::ffi::c_void;
 
 use windows_sys::Win32::Foundation::{HWND, RECT};
@@ -9,7 +8,7 @@ use windows_sys::Win32::System::StationsAndDesktops::{
 };
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, PeekMessageW, TranslateMessage, MSG, PM_REMOVE,
+    DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, TranslateMessage,
 };
 
 use crate::window::{self, View};
@@ -119,17 +118,20 @@ impl ArtSummary {
 /// against the OS hash of the cache file it wrote.
 fn sha256_hex(data: &[u8]) -> String {
     const K: [u32; 64] = [
-        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-        0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-        0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
+        0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
+        0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
+        0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
+        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
+        0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+        0xc67178f2,
     ];
     let mut h: [u32; 8] = [
-        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+        0x5be0cd19,
     ];
     let bit_len = (data.len() as u64).wrapping_mul(8);
     let mut msg = data.to_vec();
@@ -192,8 +194,7 @@ fn sha256_hex(data: &[u8]) -> String {
 
 /// Download one poster's bytes through the real artwork transport.
 fn fetch_poster_bytes(url: &str) -> Result<Vec<u8>, String> {
-    let cancel =
-        metadata_http::Cancel::with_deadline(std::time::Duration::from_secs(10));
+    let cancel = metadata_http::Cancel::with_deadline(std::time::Duration::from_secs(10));
     let client = metadata_http::HttpClient::new(std::time::Duration::from_secs(8));
     let response = client
         .get_with_accept(&cancel, url, "image/*")
@@ -221,22 +222,17 @@ fn fetch_poster_bytes(url: &str) -> Result<Vec<u8>, String> {
 /// to its own year's record and can never borrow a same-named newer film's
 /// poster. Falls back to the first row carrying any poster.
 fn pick_poster(rows: Vec<metadata::Candidate>, year: i32) -> Option<String> {
-    if let Some(hit) = rows
-        .iter()
-        .find(|c| c.year == year && !c.poster.is_empty())
-    {
+    if let Some(hit) = rows.iter().find(|c| c.year == year && !c.poster.is_empty()) {
         return Some(hit.poster.clone());
     }
-    rows
-        .into_iter()
+    rows.into_iter()
         .find(|c| !c.poster.is_empty())
         .map(|c| c.poster)
 }
 
 /// The real poster URL for one fixture title, through the real metadata path.
 fn real_poster_for(title: &str, year: i32, kind: metadata::Kind) -> Option<String> {
-    let cancel =
-        metadata_http::Cancel::with_deadline(std::time::Duration::from_secs(15));
+    let cancel = metadata_http::Cancel::with_deadline(std::time::Duration::from_secs(15));
     pick_poster(metadata::search(&cancel, title, year, kind), year)
 }
 
@@ -457,7 +453,7 @@ fn measure(px: &[u8]) -> (u8, u8, f64, bool) {
 /// Create a 32bpp top-down DIB section; returns `(dc, bitmap, bits_ptr)`.
 fn create_dib(w: i32, h: i32) -> Result<(isize, isize, *const u8), String> {
     use windows_sys::Win32::Graphics::Gdi::{
-        CreateCompatibleDC, CreateDIBSection, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
+        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS,
     };
     // SAFETY: DC/bitmap/DIB created here, released by the caller.
     unsafe {
@@ -596,10 +592,7 @@ fn show_hidden_window() {
     }
     // SAFETY: ShowWindow/UpdateWindow only affect `hwnd` on this hidden desktop.
     unsafe {
-        windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(
-            hwnd,
-            crate::win32::SW_SHOW,
-        );
+        windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(hwnd, crate::win32::SW_SHOW);
         windows_sys::Win32::Graphics::Gdi::UpdateWindow(hwnd);
     }
 }
@@ -730,8 +723,12 @@ fn capture_one(
     if let Some(parent) = std::path::Path::new(out).parent()
         && !parent.as_os_str().is_empty()
     {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| format!("snapshot {tag}: cannot create out dir {}: {e}", parent.display()))?;
+        std::fs::create_dir_all(parent).map_err(|e| {
+            format!(
+                "snapshot {tag}: cannot create out dir {}: {e}",
+                parent.display()
+            )
+        })?;
     }
     let _guard = DesktopGuard::enter(tag).map_err(|e| {
         let msg = format!("snapshot {tag}: {e}");
@@ -808,27 +805,21 @@ fn capture_card(out: &str, art_real: bool) -> Result<ArtSummary, String> {
         || {
             let (raw, res, action, kind) = populated_movie();
             // A live title is playing, so the hero ghost exists in this frame.
-            app_support::config::set_live_now_playing(Some(
-                app_support::config::NowPlaying {
-                    raw_title: raw.clone(),
-                    path: r"C:\Media\Dune.Part.Two.2024.1080p.mkv".to_string(),
-                },
-            ));
+            app_support::config::set_live_now_playing(Some(app_support::config::NowPlaying {
+                raw_title: raw.clone(),
+                path: r"C:\Media\Dune.Part.Two.2024.1080p.mkv".to_string(),
+            }));
             let mut st = window::ui();
             st.cur_view = View::Card;
             st.record_preview(kind, raw, Some(action), res);
             // Same three rows the picker frame uses: the screen shows a
             // populated list like the mock, not an empty panel.
             st.picker.set_query("Dune".to_string());
-            st.picker
-                .set_filter(crate::search::KindFilter::All);
+            st.picker.set_filter(crate::search::KindFilter::All);
             let generation = match st.picker.begin_search() {
                 Some((generation, _, _, _)) => generation,
                 None => {
-                    return Err(format!(
-                        "card: query refused: {}",
-                        st.picker.status
-                    ));
+                    return Err(format!("card: query refused: {}", st.picker.status));
                 }
             };
             if !st.picker.finish_search(generation, picker_rows()) {
@@ -843,7 +834,10 @@ fn capture_card(out: &str, art_real: bool) -> Result<ArtSummary, String> {
             st.preview_surface = window::PreviewSurface::Profile;
             st.refresh_dir_list();
             st.picker.open = true;
-            st.picker.selected = st.picker.selected.min(st.picker.candidates.len().saturating_sub(1));
+            st.picker.selected = st
+                .picker
+                .selected
+                .min(st.picker.candidates.len().saturating_sub(1));
             st.picker.top = 0;
             st.invalidate();
             Ok(())
@@ -863,8 +857,7 @@ fn capture_card_empty(out: &str) -> Result<(), String> {
             let mut st = window::ui();
             st.cur_view = View::Card;
             st.picker.set_query(String::new());
-            st.picker
-                .set_filter(crate::search::KindFilter::All);
+            st.picker.set_filter(crate::search::KindFilter::All);
             st.focus_id = 0;
             st.synopsis_pinned = false;
             st.advanced_open = false;
@@ -912,15 +905,11 @@ fn capture_picker(out: &str) -> Result<(), String> {
                 // way the paint path expects. Direct field pokes can leave a
                 // stale generation that a later pump disagrees with.
                 st.picker.set_query("Dune".to_string());
-                st.picker
-                    .set_filter(crate::search::KindFilter::All);
+                st.picker.set_filter(crate::search::KindFilter::All);
                 let generation = match st.picker.begin_search() {
                     Some((generation, _, _, _)) => generation,
                     None => {
-                        return Err(format!(
-                            "picker: query refused: {}",
-                            st.picker.status
-                        ));
+                        return Err(format!("picker: query refused: {}", st.picker.status));
                     }
                 };
                 if !st.picker.finish_search(generation, picker_rows()) {
@@ -946,7 +935,10 @@ fn capture_picker(out: &str) -> Result<(), String> {
                 if st.picker.candidates.is_empty() {
                     return Err("picker: overlay lost rows after dir refresh".into());
                 }
-                st.picker.selected = st.picker.selected.min(st.picker.candidates.len().saturating_sub(1));
+                st.picker.selected = st
+                    .picker
+                    .selected
+                    .min(st.picker.candidates.len().saturating_sub(1));
                 st.picker.top = 0;
                 st.invalidate();
             }
@@ -976,15 +968,11 @@ fn capture_picker_empty(out: &str) -> Result<(), String> {
                 // rows owns the exact "No matches ..." status, `open=false`
                 // and `searched=true`. No manual status string to drift.
                 st.picker.set_query("zzzz-no-match".to_string());
-                st.picker
-                    .set_filter(crate::search::KindFilter::All);
+                st.picker.set_filter(crate::search::KindFilter::All);
                 let generation = match st.picker.begin_search() {
                     Some((generation, _, _, _)) => generation,
                     None => {
-                        return Err(format!(
-                            "picker-empty: query refused: {}",
-                            st.picker.status
-                        ));
+                        return Err(format!("picker-empty: query refused: {}", st.picker.status));
                     }
                 };
                 if !st.picker.finish_search(generation, Vec::new()) {
@@ -1026,10 +1014,8 @@ fn capture_wide(out: &str) -> Result<(), String> {
             let mut st = window::ui();
             st.cur_view = View::Card;
             st.record_preview(kind, raw, Some(action), res);
-            st.picker
-                .set_query("Dune: Part Two".to_string());
-            st.picker
-                .set_filter(crate::search::KindFilter::All);
+            st.picker.set_query("Dune: Part Two".to_string());
+            st.picker.set_filter(crate::search::KindFilter::All);
             st.focus_id = 0;
             st.synopsis_pinned = false;
             st.advanced_open = false;
@@ -1116,9 +1102,19 @@ mod tests {
     #[test]
     fn art_flag_is_opt_in_real_only() {
         let argv = |words: &[&str]| words.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert!(want_real_art(&argv(&["--snapshot", "card", "--art", "real"])));
+        assert!(want_real_art(&argv(&[
+            "--snapshot",
+            "card",
+            "--art",
+            "real"
+        ])));
         assert!(!want_real_art(&argv(&["--snapshot", "card"])));
-        assert!(!want_real_art(&argv(&["--snapshot", "card", "--art", "seeded"])));
+        assert!(!want_real_art(&argv(&[
+            "--snapshot",
+            "card",
+            "--art",
+            "seeded"
+        ])));
         assert!(!want_real_art(&argv(&["--snapshot", "card", "--art"])));
     }
 
@@ -1180,8 +1176,7 @@ mod tests {
         // keep all three rows: regressions here are the blank-picker class.
         let rows = picker_rows();
         assert_eq!(rows.len(), 3, "fixture holds three rows");
-        let merged =
-            crate::search::merge_candidates("Dune", vec![rows.clone()]);
+        let merged = crate::search::merge_candidates("Dune", vec![rows.clone()]);
         assert_eq!(
             merged.len(),
             3,
@@ -1206,11 +1201,18 @@ mod tests {
             res.number,
             res.absolute,
         );
-        assert_eq!(meta, "2024 · Film · 2h 46m", "movie hero derives runtime: {meta:?}");
+        assert_eq!(
+            meta, "2024 · Film · 2h 46m",
+            "movie hero derives runtime: {meta:?}"
+        );
         assert!(!meta.contains('S'), "no episode marker on a Film: {meta:?}");
         for c in picker_rows() {
             if c.kind == metadata::Kind::MOVIE {
-                assert_eq!(c.episode_count, 0, "Film row carries episodes: {:?}", c.title);
+                assert_eq!(
+                    c.episode_count, 0,
+                    "Film row carries episodes: {:?}",
+                    c.title
+                );
             }
         }
     }
@@ -1218,8 +1220,14 @@ mod tests {
     #[test]
     fn series_hero_derives_the_episode_code() {
         let meta = crate::window::hero_meta_for(2024, false, true, "60 min", 2, 1, 0);
-        assert_eq!(meta, "2024 · Anime series · S02E01", "series hero: {meta:?}");
+        assert_eq!(
+            meta, "2024 · Anime series · S02E01",
+            "series hero: {meta:?}"
+        );
         let plain = crate::window::hero_meta_for(2024, false, false, "60 min", 2, 1, 0);
-        assert_eq!(plain, "2024 · Series · S02E01", "non-anime series: {plain:?}");
+        assert_eq!(
+            plain, "2024 · Series · S02E01",
+            "non-anime series: {plain:?}"
+        );
     }
 }

@@ -1,4 +1,3 @@
-
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -102,7 +101,11 @@ fn tenrai_rejects_wrong_title_without_episode_fetch() {
         .expect("Find");
     assert!(found.is_none(), "a wrong title must miss, got {found:?}");
     assert!(
-        !paths.lock().unwrap().iter().any(|p| p.contains("/episodes")),
+        !paths
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|p| p.contains("/episodes")),
         "no episode fetch for a rejected title: {paths:?}"
     );
 }
@@ -122,7 +125,11 @@ fn tenrai_year_mismatch_still_answers() {
     assert_eq!(media.title, "Naruto");
     assert_eq!(media.year, 2002, "the pick's year rides along: {media:?}");
     assert!(
-        paths.lock().unwrap().iter().any(|p| p.contains("/episodes")),
+        paths
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|p| p.contains("/episodes")),
         "the episode leg must be fetched despite the mismatch: {paths:?}"
     );
 }
@@ -170,7 +177,10 @@ fn tenrai_year_prefers_beerus_over_2015_series() {
     });
     let source = TenraiSource::new(server.url(), http_client());
     let media = source
-        .find(&Cancel::background(), &anime_query("dragon ball super", 2026, 1))
+        .find(
+            &Cancel::background(),
+            &anime_query("dragon ball super", 2026, 1),
+        )
         .expect("Find")
         .expect("the 2026 query must answer, got nil");
     assert_eq!(media.source_id, "63367", "media = {media:?}");
@@ -238,6 +248,9 @@ fn tenrai_romaji_query_selects_main_series() {
         )
         .expect("Find")
         .expect("the romaji query must answer, got nil");
-    assert_eq!(media.source_id, "16498", "a special must not win: {media:?}");
+    assert_eq!(
+        media.source_id, "16498",
+        "a special must not win: {media:?}"
+    );
     assert_eq!(media.title, "Attack on Titan", "media = {media:?}");
 }

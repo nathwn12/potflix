@@ -1,10 +1,9 @@
-
 mod common;
 
 use std::time::Duration;
 
 use common::{Reply, TestServer};
-use metadata_http::{decode_capped, Cancel, HttpClient};
+use metadata_http::{Cancel, HttpClient, decode_capped};
 
 #[derive(serde::Deserialize)]
 struct Meta {

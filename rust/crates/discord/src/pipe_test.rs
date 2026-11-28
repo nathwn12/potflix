@@ -1,8 +1,7 @@
-
 use std::io;
 use std::ops::Deref;
-use std::sync::mpsc;
 use std::sync::Arc;
+use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -11,8 +10,8 @@ use serde_json::Value;
 use crate::activity::Activity;
 use crate::fakepipe::{FakeConn, FakeServer};
 use crate::{
-    BACKOFF_MAX, Client, Config, Error, READY_GRACE, Reply, RetryEvent, OP_FRAME, OP_HANDSHAKE,
-    OP_PING, OP_PONG, backoff_delay,
+    BACKOFF_MAX, Client, Config, Error, OP_FRAME, OP_HANDSHAKE, OP_PING, OP_PONG, READY_GRACE,
+    Reply, RetryEvent, backoff_delay,
 };
 
 /// Discord's READY dispatch: the client refuses to send commands before it.
@@ -560,7 +559,9 @@ fn test_ack_timeout_drops_connection_and_reconnects() {
     // The peer reads the command and never answers it.
     c.clear_activity()
         .unwrap_or_else(|e| panic!("clear_activity: {e}"));
-    let (op, frame) = sc.read_frame().unwrap_or_else(|e| panic!("read the clear: {e}"));
+    let (op, frame) = sc
+        .read_frame()
+        .unwrap_or_else(|e| panic!("read the clear: {e}"));
     assert_eq!(op, OP_FRAME, "clear opcode");
     let unacked = nonce_of(&frame);
 

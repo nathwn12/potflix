@@ -1,4 +1,3 @@
-
 use std::time::Duration;
 
 use metadata_core::types::{Kind, Query};
@@ -33,7 +32,10 @@ fn bangumi_finds_series_by_validated_title() {
     });
     let source = BangumiSource::new(server.url(), http_client());
     let media = source
-        .find(&Cancel::background(), &tv_query("Better Call Saul", 2015, 1, 1))
+        .find(
+            &Cancel::background(),
+            &tv_query("Better Call Saul", 2015, 1, 1),
+        )
         .expect("Find")
         .expect("expected media, got nil");
     assert_eq!(media.title, "Better Call Saul Season 1");
@@ -51,7 +53,10 @@ fn bangumi_finds_series_by_validated_title() {
     );
     assert_eq!(media.episodes.len(), 10, "one stub per counted episode");
     assert!(
-        media.episodes.iter().all(|ep| ep.season == 1 && ep.title.is_empty()),
+        media
+            .episodes
+            .iter()
+            .all(|ep| ep.season == 1 && ep.title.is_empty()),
         "stubs carry numbers only, never fabricated titles"
     );
 }
@@ -73,7 +78,10 @@ fn bangumi_empty_list_is_miss() {
     let server = FakeServer::start(|_: &Request| Response::json(BGM_EMPTY));
     let source = BangumiSource::new(server.url(), http_client());
     let got = source
-        .find(&Cancel::background(), &tv_query("Better Call Saul", 0, 1, 1))
+        .find(
+            &Cancel::background(),
+            &tv_query("Better Call Saul", 0, 1, 1),
+        )
         .expect("Find");
     assert!(got.is_none(), "got = {got:?}");
 }
@@ -95,7 +103,10 @@ fn bangumi_live_bcs_round_trip() {
         .find(&cancel, &tv_query("better call saul", 2015, 1, 1))
         .expect("live Find")
         .expect("the live endpoint must answer better call saul");
-    assert_eq!(media.title, "Better Call Saul Season 1", "media = {media:?}");
+    assert_eq!(
+        media.title, "Better Call Saul Season 1",
+        "media = {media:?}"
+    );
     assert_eq!(media.year, 2015, "media = {media:?}");
     assert!(
         media.artwork.starts_with("http"),

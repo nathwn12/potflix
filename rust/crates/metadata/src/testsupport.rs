@@ -1,4 +1,3 @@
-
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -14,7 +13,6 @@ use metadata_http::http::HttpClient;
 use crate::Error;
 use crate::resolver::{Done, Options, Resolver, Source};
 use crate::wikipedia::WikiClient;
-
 
 /// One parsed request.
 pub(crate) struct Request {
@@ -283,7 +281,10 @@ where
         };
         let mut head = format!(
             "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\n",
-            response.status, reason, response.content_type, response.body.len()
+            response.status,
+            reason,
+            response.content_type,
+            response.body.len()
         );
         for (name, value) in &response.headers {
             head.push_str(&format!("{name}: {value}\r\n"));
@@ -303,7 +304,6 @@ where
         }
     }
 }
-
 
 static TEMP_SEQ: AtomicUsize = AtomicUsize::new(0);
 
@@ -342,7 +342,6 @@ impl Drop for TempDir {
         let _ = std::fs::remove_file(index);
     }
 }
-
 
 /// The shared test client (`srv.Client()`).
 pub(crate) fn http_client() -> HttpClient {

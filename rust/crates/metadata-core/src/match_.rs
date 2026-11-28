@@ -1,4 +1,3 @@
-
 use std::collections::HashSet;
 
 use titleclean::javacompat::jdk_is_mn;

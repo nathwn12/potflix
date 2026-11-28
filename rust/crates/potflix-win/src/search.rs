@@ -1,4 +1,3 @@
-
 use metadata::{Candidate, Kind, Media, Override, Scope};
 
 /// The most Unicode scalar values the one query field accepts. Past this the
@@ -422,10 +421,7 @@ impl MediaPicker {
         self.status = if self.candidates.is_empty() {
             format!("No matches for \"{asked}\". Try a shorter title or add the year.")
         } else {
-            format!(
-                "{} for \"{asked}\"",
-                match_count(self.candidates.len())
-            )
+            format!("{} for \"{asked}\"", match_count(self.candidates.len()))
         };
         true
     }
@@ -587,9 +583,9 @@ fn has_episode_pattern(file_name: &str) -> bool {
         .filter(|token| !token.is_empty())
         .collect();
     for (i, token) in tokens.iter().enumerate() {
-        let next_is_number = tokens.get(i + 1).is_some_and(|next| {
-            !next.is_empty() && next.bytes().all(|b| b.is_ascii_digit())
-        });
+        let next_is_number = tokens
+            .get(i + 1)
+            .is_some_and(|next| !next.is_empty() && next.bytes().all(|b| b.is_ascii_digit()));
         if (*token == "season" || *token == "episode" || *token == "ep") && next_is_number {
             return true;
         }
@@ -846,10 +842,7 @@ fn sibling_prefix(path: &str) -> String {
         }
         let cleaned = titleclean::clean(name).title;
         let normalized = metadata_core::match_::normalize_title(&cleaned);
-        let tokens: Vec<String> = normalized
-            .split_whitespace()
-            .map(str::to_string)
-            .collect();
+        let tokens: Vec<String> = normalized.split_whitespace().map(str::to_string).collect();
         if !tokens.is_empty() {
             titles.push(tokens);
         }
@@ -946,7 +939,9 @@ fn digits(bytes: &[u8], mut at: usize) -> Option<(i32, usize)> {
     let start = at;
     let mut value: i64 = 0;
     while at < bytes.len() && bytes[at].is_ascii_digit() {
-        value = value.saturating_mul(10).saturating_add(i64::from(bytes[at] - b'0'));
+        value = value
+            .saturating_mul(10)
+            .saturating_add(i64::from(bytes[at] - b'0'));
         at += 1;
         if value > 10_000 {
             break;
@@ -1191,12 +1186,7 @@ mod tests {
             );
             assert_eq!(merged[0].provider_id, "tt4154796");
         }
-        let merged = merge_candidates_for(
-            "avengers - endgame",
-            2019,
-            None,
-            vec![vec![riff, real]],
-        );
+        let merged = merge_candidates_for("avengers - endgame", 2019, None, vec![vec![riff, real]]);
         assert_eq!(merged[0].year, 2019);
     }
 
@@ -1227,10 +1217,15 @@ mod tests {
             vec![vec![film.clone(), show.clone()]],
         );
         assert_eq!(with_prior.len(), 2, "no kind is filtered out");
-        assert_eq!(with_prior[0].kind, Kind::SERIES, "the shape prior lifts the show");
+        assert_eq!(
+            with_prior[0].kind,
+            Kind::SERIES,
+            "the shape prior lifts the show"
+        );
         let no_prior = merge_candidates_for("Dune", 0, None, vec![vec![film, show]]);
         assert_eq!(
-            no_prior[0].kind, Kind::MOVIE,
+            no_prior[0].kind,
+            Kind::MOVIE,
             "without a prior, arrival order holds"
         );
     }
@@ -1266,13 +1261,19 @@ mod tests {
             "the main search defaults to All types, never to a stale kind"
         );
         let (generation, title, year, want) = picker.begin_search().expect("search starts");
-        assert_eq!((title.as_str(), year, want), ("Dune", 2021, super::KindFilter::All));
+        assert_eq!(
+            (title.as_str(), year, want),
+            ("Dune", 2021, super::KindFilter::All)
+        );
         assert!(picker.busy);
         assert!(
             !picker.finish_search(generation + 1, Vec::new()),
             "stale result rejected"
         );
-        assert!(picker.busy, "a stale result must not clear the running state");
+        assert!(
+            picker.busy,
+            "a stale result must not clear the running state"
+        );
         let cand = Candidate {
             kind: Kind::MOVIE,
             title: "Dune".to_string(),
@@ -1319,7 +1320,10 @@ mod tests {
         );
         let (next, _, _, want) = picker.begin_search().expect("search starts again");
         assert_eq!(want, KindFilter::Movies, "the new scope is what is asked");
-        assert!(next > generation, "the generation moved past the abandoned job");
+        assert!(
+            next > generation,
+            "the generation moved past the abandoned job"
+        );
         assert!(picker.finish_search(next, vec![movie_candidate()]));
         assert_eq!(picker.candidates.len(), 1);
         let (stale, ..) = picker.begin_search().expect("search starts");
@@ -1363,7 +1367,8 @@ mod tests {
     }
 
     #[test]
-    fn query_issue_names_empty_year_only_long_and_malformed_queries() {        use super::{KindFilter, MediaPicker, QueryIssue, query_issue};
+    fn query_issue_names_empty_year_only_long_and_malformed_queries() {
+        use super::{KindFilter, MediaPicker, QueryIssue, query_issue};
 
         assert_eq!(query_issue(""), Some(QueryIssue::Empty));
         assert_eq!(query_issue("   "), Some(QueryIssue::Empty));
@@ -1589,9 +1594,21 @@ mod tests {
         let count = |f: KindFilter| rows.iter().filter(|c| f.includes_candidate(c)).count();
         assert_eq!(count(KindFilter::All), 4, "All shows every answer");
         assert_eq!(count(KindFilter::Series), 1, "TV is regular series only");
-        assert_eq!(count(KindFilter::Movies), 1, "Movies is regular movies only");
-        assert_eq!(count(KindFilter::AnimeSeries), 1, "Anime TV is the anime leg's series");
-        assert_eq!(count(KindFilter::AnimeMovies), 1, "Anime Movies is the anime leg's movie");
+        assert_eq!(
+            count(KindFilter::Movies),
+            1,
+            "Movies is regular movies only"
+        );
+        assert_eq!(
+            count(KindFilter::AnimeSeries),
+            1,
+            "Anime TV is the anime leg's series"
+        );
+        assert_eq!(
+            count(KindFilter::AnimeMovies),
+            1,
+            "Anime Movies is the anime leg's movie"
+        );
         let mut tenrai = anime_series;
         tenrai.provider = "tenrai".to_string();
         assert!(KindFilter::AnimeSeries.includes_candidate(&tenrai));
@@ -1599,11 +1616,16 @@ mod tests {
         let mut spaced = anime_movie;
         spaced.provider = " AniList ".to_string();
         assert!(KindFilter::AnimeMovies.includes_candidate(&spaced));
-        let keys: std::collections::HashSet<&str> =
-            [KindFilter::All, KindFilter::Series, KindFilter::Movies, KindFilter::AnimeSeries, KindFilter::AnimeMovies]
-                .iter()
-                .map(|f| f.cache_key())
-                .collect();
+        let keys: std::collections::HashSet<&str> = [
+            KindFilter::All,
+            KindFilter::Series,
+            KindFilter::Movies,
+            KindFilter::AnimeSeries,
+            KindFilter::AnimeMovies,
+        ]
+        .iter()
+        .map(|f| f.cache_key())
+        .collect();
         assert_eq!(keys.len(), 5, "the preload cache keys the scopes apart");
         assert_eq!(KindFilter::All.cache_key(), "all");
         assert_eq!(KindFilter::Series.cache_key(), "tv");
@@ -1655,12 +1677,30 @@ mod tests {
     fn auto_filter_crosses_the_folder_class_with_the_file_shape() {
         use super::{ClassHint, KindFilter, MediaShape, auto_filter, detect_class};
 
-        assert_eq!(auto_filter(MediaShape::Series, ClassHint::Anime), KindFilter::AnimeSeries);
-        assert_eq!(auto_filter(MediaShape::Movie, ClassHint::Anime), KindFilter::AnimeMovies);
-        assert_eq!(auto_filter(MediaShape::Series, ClassHint::Regular), KindFilter::Series);
-        assert_eq!(auto_filter(MediaShape::Movie, ClassHint::Regular), KindFilter::Movies);
-        assert_eq!(auto_filter(MediaShape::Series, ClassHint::Unknown), KindFilter::All);
-        assert_eq!(auto_filter(MediaShape::Movie, ClassHint::Unknown), KindFilter::All);
+        assert_eq!(
+            auto_filter(MediaShape::Series, ClassHint::Anime),
+            KindFilter::AnimeSeries
+        );
+        assert_eq!(
+            auto_filter(MediaShape::Movie, ClassHint::Anime),
+            KindFilter::AnimeMovies
+        );
+        assert_eq!(
+            auto_filter(MediaShape::Series, ClassHint::Regular),
+            KindFilter::Series
+        );
+        assert_eq!(
+            auto_filter(MediaShape::Movie, ClassHint::Regular),
+            KindFilter::Movies
+        );
+        assert_eq!(
+            auto_filter(MediaShape::Series, ClassHint::Unknown),
+            KindFilter::All
+        );
+        assert_eq!(
+            auto_filter(MediaShape::Movie, ClassHint::Unknown),
+            KindFilter::All
+        );
 
         assert_eq!(detect_class("M:\\Anime\\Show S01E01.mkv"), ClassHint::Anime);
         assert_eq!(detect_class("M:\\ANIMES\\Akira.mkv"), ClassHint::Anime);
@@ -1670,11 +1710,23 @@ mod tests {
         );
         assert_eq!(detect_class("M:\\Movies\\Dune.mkv"), ClassHint::Regular);
         assert_eq!(detect_class("M:\\Films\\Dune.mkv"), ClassHint::Regular);
-        assert_eq!(detect_class("M:\\TV Shows\\Show S01E01.mkv"), ClassHint::Unknown);
+        assert_eq!(
+            detect_class("M:\\TV Shows\\Show S01E01.mkv"),
+            ClassHint::Unknown
+        );
         assert_eq!(detect_class("M:\\TV\\Show S01E01.mkv"), ClassHint::Regular);
-        assert_eq!(detect_class("M:\\Series\\Show S01E01.mkv"), ClassHint::Regular);
-        assert_eq!(detect_class("M:\\Downloads\\Show S01E01.mkv"), ClassHint::Unknown);
-        assert_eq!(detect_class("M:\\TV\\Anime\\Show S01E01.mkv"), ClassHint::Anime);
+        assert_eq!(
+            detect_class("M:\\Series\\Show S01E01.mkv"),
+            ClassHint::Regular
+        );
+        assert_eq!(
+            detect_class("M:\\Downloads\\Show S01E01.mkv"),
+            ClassHint::Unknown
+        );
+        assert_eq!(
+            detect_class("M:\\TV\\Anime\\Show S01E01.mkv"),
+            ClassHint::Anime
+        );
     }
 
     /// A mixed-and-matched result: one work is one row, and the ranked row's
@@ -1695,7 +1747,10 @@ mod tests {
         cinemeta.genres = "Sci-Fi".to_string();
         let merged = merge_candidates("Dune: Part Two", vec![vec![tvdb], vec![cinemeta]]);
         assert_eq!(merged.len(), 1, "one work is one row");
-        assert_eq!(merged[0].provider, "cinemeta", "the ranked row keeps its identity");
+        assert_eq!(
+            merged[0].provider, "cinemeta",
+            "the ranked row keeps its identity"
+        );
         assert_eq!(merged[0].provider_id, "tt15239678");
         assert_eq!(merged[0].synopsis, "Spliced synopsis.");
         assert_eq!(merged[0].genres, "Sci-Fi");
@@ -1721,7 +1776,11 @@ mod tests {
         let duplicate = movie_candidate();
         let series = series_candidate();
         assert!(picker.push_search(generation, vec![duplicate, series.clone()]));
-        assert_eq!(picker.candidates.len(), 2, "dedupe on provider + provider id");
+        assert_eq!(
+            picker.candidates.len(),
+            2,
+            "dedupe on provider + provider id"
+        );
         assert_eq!(picker.status, "2 matches so far\u{2026}");
         assert!(picker.busy, "still running");
         let show_key = crate::window::picked_row_key(&picker.candidates[1]);
@@ -1824,10 +1883,7 @@ mod tests {
             "the 1x02 form is an episode pattern"
         );
         assert_eq!(
-            classify_siblings(
-                "Show.mkv",
-                &siblings(&["Show.mkv", "Show S01E01.mkv"])
-            ),
+            classify_siblings("Show.mkv", &siblings(&["Show.mkv", "Show S01E01.mkv"])),
             MediaShape::Series,
             "the episode sibling tags the folder as a series"
         );
@@ -1864,7 +1920,11 @@ mod tests {
                 MediaShape::Movie
             );
             assert_eq!(
-                detect_shape(&dir.join("missing").join("Show S01E01.mkv").to_string_lossy()),
+                detect_shape(
+                    &dir.join("missing")
+                        .join("Show S01E01.mkv")
+                        .to_string_lossy()
+                ),
                 MediaShape::Series,
                 "an unreadable folder still reads the file's own episode tag"
             );
@@ -1900,15 +1960,20 @@ mod tests {
             assert_eq!(over.key, key);
             assert!(over.media.is_some(), "the candidate snapshot rides");
             assert!(over.episodes.is_empty(), "provisional: no episode table");
-            let mut store = metadata::overrides::load()
-                .unwrap_or_else(|_| metadata::overrides::Store::empty());
-            store.put_correction(&path, over.clone()).expect("caller save");
+            let mut store =
+                metadata::overrides::load().unwrap_or_else(|_| metadata::overrides::Store::empty());
+            store
+                .put_correction(&path, over.clone())
+                .expect("caller save");
             let reloaded = metadata::overrides::load().expect("reload");
             let got = reloaded.resolve_for(&path).expect("persisted latch");
             assert_eq!(got.title, "Show");
             assert_eq!(got.provider_id, "169");
             assert_eq!(got.poster, "https://art/show-picked.jpg");
-            let got_media = got.media.as_ref().expect("the snapshot survives the reload");
+            let got_media = got
+                .media
+                .as_ref()
+                .expect("the snapshot survives the reload");
             assert_eq!(got_media.synopsis, "A show about a show.");
             assert!(got.episodes.is_empty());
         });
@@ -1916,7 +1981,7 @@ mod tests {
 
     #[test]
     fn regular_scope_calls_zero_anime_legs_and_anime_scope_zero_regular() {
-        use super::{ANIME_LEG_PROVIDERS, ANIME_PROVIDERS, REGULAR_PROVIDERS, KindFilter};
+        use super::{ANIME_LEG_PROVIDERS, ANIME_PROVIDERS, KindFilter, REGULAR_PROVIDERS};
 
         assert_eq!(REGULAR_PROVIDERS.len(), 3, "regular path source count");
         assert_eq!(ANIME_LEG_PROVIDERS.len(), 4, "anime path source count");
@@ -1979,10 +2044,7 @@ mod tests {
 
         let key = search_cache_key("Show", 2008, KindFilter::Series);
         let mut cache: HashMap<String, (Vec<String>, Vec<String>)> = HashMap::new();
-        cache.insert(
-            key.clone(),
-            (vec!["tvmaze:169".to_string()], Vec::new()),
-        );
+        cache.insert(key.clone(), (vec!["tvmaze:169".to_string()], Vec::new()));
         let mut leg_attempts: HashSet<String> = HashSet::new();
         let mut log_lines: Vec<String> = Vec::new();
         let hit = cache.get(&key).cloned();
@@ -2117,7 +2179,9 @@ mod tests {
             );
             assert!(
                 ranked[0].title.contains("Starting Life in Another World")
-                    || ranked[0].title.contains("Re:Zero kara Hajimeru Isekai Seikatsu"),
+                    || ranked[0]
+                        .title
+                        .contains("Re:Zero kara Hajimeru Isekai Seikatsu"),
                 "main first, got {:?}",
                 ranked[0].title
             );
@@ -2137,7 +2201,10 @@ mod tests {
             std::fs::write(folder.join("Dune Part Two.mkv"), "x").unwrap();
             std::fs::write(folder.join("Dune Part Two - Feature.mkv"), "x").unwrap();
             std::fs::write(folder.join("Dune Part Two - Trailer.mkv"), "x").unwrap();
-            let path = folder.join("Dune Part Two.mkv").to_string_lossy().into_owned();
+            let path = folder
+                .join("Dune Part Two.mkv")
+                .to_string_lossy()
+                .into_owned();
             let evidence = LocalEvidence::from_path(&path);
             assert!(!evidence.applies(), "a movie path never applies local rank");
             let mut first = row("Dune", "cinemeta", "tt1", 2021, 0);
@@ -2167,11 +2234,7 @@ mod tests {
             (r"D:\TV\Show\S01\ep.mkv", 1),
             (r"D:\TV\Show S01-S04\ep.mkv", 4),
         ] {
-            assert_eq!(
-                LocalEvidence::from_path(path).season_extent,
-                want,
-                "{path}"
-            );
+            assert_eq!(LocalEvidence::from_path(path).season_extent, want, "{path}");
         }
     }
 

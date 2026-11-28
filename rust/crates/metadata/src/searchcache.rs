@@ -1,4 +1,3 @@
-
 use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
@@ -231,12 +230,7 @@ impl SearchCache {
     /// The unlocked core of [`put`]: insert plus save. Callers hold
     /// [`CACHE_LOCK`] across the load/merge/save so the file never loses a
     /// concurrent key.
-    fn put_inner(
-        &mut self,
-        key: &str,
-        rows: &[Candidate],
-        failed: &[String],
-    ) -> Result<(), Error> {
+    fn put_inner(&mut self, key: &str, rows: &[Candidate], failed: &[String]) -> Result<(), Error> {
         let key = cache_key(key);
         let rows = kept_rows(rows);
         let failed = kept_failed(failed);
@@ -460,7 +454,10 @@ mod tests {
         let dir = TempDir::new();
         let path = cache_path(&dir);
         let mut cache = SearchCache::load_from(&path);
-        assert!(cache.get("Show|2008|series").is_none(), "a fresh cache is empty");
+        assert!(
+            cache.get("Show|2008|series").is_none(),
+            "a fresh cache is empty"
+        );
 
         let rows = vec![cand("tvmaze", "169", "Show")];
         cache.put("Show|2008|series", &rows, &[]).expect("put");
@@ -478,8 +475,7 @@ mod tests {
         assert_eq!(value["version"], SEARCH_CACHE_VERSION);
         assert_eq!(value["entries"][0]["key"], "show|2008|series");
         assert_eq!(
-            value["entries"][0]["rows"][0]["provider_id"],
-            "169",
+            value["entries"][0]["rows"][0]["provider_id"], "169",
             "the row travels whole"
         );
         assert_eq!(
@@ -544,7 +540,11 @@ mod tests {
         );
 
         std::fs::write(&path, r#"{"version":99,"entries":[]}"#).expect("write v99");
-        assert!(SearchCache::load_from(&path).get("Show|2009|series").is_none());
+        assert!(
+            SearchCache::load_from(&path)
+                .get("Show|2009|series")
+                .is_none()
+        );
     }
 
     #[test]
@@ -554,7 +554,10 @@ mod tests {
         let mut cache = SearchCache::load_from(&path);
 
         cache.put("Show|2008|series", &[], &[]).expect("put empty");
-        assert!(cache.get("Show|2008|series").is_none(), "a miss is not an answer");
+        assert!(
+            cache.get("Show|2008|series").is_none(),
+            "a miss is not an answer"
+        );
         assert!(!path.exists(), "an empty result writes no file");
 
         let blank = Candidate {
@@ -594,9 +597,13 @@ mod tests {
         );
         assert_eq!(stored.rows[0].provider_id, "169");
 
-        cache.put("Show|2008|series", &[], &[]).expect("put empty again");
+        cache
+            .put("Show|2008|series", &[], &[])
+            .expect("put empty again");
         assert_eq!(
-            cache.get("Show|2008|series").map(|answer| answer.rows.len()),
+            cache
+                .get("Show|2008|series")
+                .map(|answer| answer.rows.len()),
             Some(1),
             "an empty result never clears a stored answer"
         );
@@ -616,7 +623,9 @@ mod tests {
                 &["kitsu".to_string(), " kitsu ".to_string(), String::new()],
             )
             .expect("put partial");
-        let stored = cache.get("Show|2008|series").expect("a partial answer is stored");
+        let stored = cache
+            .get("Show|2008|series")
+            .expect("a partial answer is stored");
         assert_eq!(stored.rows, rows);
         assert_eq!(
             stored.failed,
@@ -634,13 +643,15 @@ mod tests {
         assert_eq!(value["entries"][0]["failed"], serde_json::json!(["kitsu"]));
 
         let retried = vec![cand("tvmaze", "169", "Show"), cand("kitsu", "k1", "Show")];
-        cache
-            .put("Show|2008|series", &retried, &[])
-            .expect("retry");
+        cache.put("Show|2008|series", &retried, &[]).expect("retry");
         let stored = SearchCache::load_from(&path)
             .get("Show|2008|series")
             .expect("the retry is stored");
-        assert_eq!(stored.failed, Vec::<String>::new(), "a clean retry clears failed");
+        assert_eq!(
+            stored.failed,
+            Vec::<String>::new(),
+            "a clean retry clears failed"
+        );
         assert_eq!(stored.rows, retried);
     }
 
@@ -664,7 +675,9 @@ mod tests {
             Some(vec!["tvmaze".to_string()])
         );
 
-        cache.put("Show|2009|series", &[], &[]).expect("put nothing");
+        cache
+            .put("Show|2009|series", &[], &[])
+            .expect("put nothing");
         assert!(cache.get("Show|2009|series").is_none());
     }
 

@@ -1,4 +1,3 @@
-
 use std::time::Duration;
 
 use metadata_core::types::{Kind, Query};
@@ -45,7 +44,10 @@ fn livechart_finds_anime_by_validated_title() {
     );
     assert_eq!(media.episodes.len(), 14, "one stub per counted episode");
     assert!(
-        media.episodes.iter().all(|ep| ep.season == 0 && ep.title.is_empty()),
+        media
+            .episodes
+            .iter()
+            .all(|ep| ep.season == 0 && ep.title.is_empty()),
         "stubs carry numbers only, never fabricated titles"
     );
 }

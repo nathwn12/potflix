@@ -26,7 +26,7 @@ jobs:
         id: scope
         shell: bash
         env:
-          BASE_REF: $BASE_REF
+          BASE_REF: ${{ github.base_ref }}
         run: |
           docs='^(.*\.md|docs/.*|LICEN[CS]E(\.md)?)$'
           if [ "${{ github.event_name }}" = "pull_request" ]; then

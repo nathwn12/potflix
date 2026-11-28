@@ -1,4 +1,3 @@
-
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -144,18 +143,22 @@ impl CardSpecs {
     /// nothing changed.
     pub fn set_line(&mut self, kind: CardKind, line: CardLine, id: &str) -> bool {
         let normalized_id = match line {
-            CardLine::Details => CardSpec {
-                details: id.to_string(),
-                state: CARD_STATE_DEFAULT.to_string(),
+            CardLine::Details => {
+                CardSpec {
+                    details: id.to_string(),
+                    state: CARD_STATE_DEFAULT.to_string(),
+                }
+                .normalized()
+                .details
             }
-            .normalized()
-            .details,
-            CardLine::State => CardSpec {
-                details: CARD_DETAILS_DEFAULT.to_string(),
-                state: id.to_string(),
+            CardLine::State => {
+                CardSpec {
+                    details: CARD_DETAILS_DEFAULT.to_string(),
+                    state: id.to_string(),
+                }
+                .normalized()
+                .state
             }
-            .normalized()
-            .state,
         };
         let target = match kind {
             CardKind::Series => &mut self.series,
@@ -244,9 +247,7 @@ mod de {
     /// Parses one nested kind value: `null` is the zero spec, an object is the
     /// [`CardSpec`] shape (unknown keys ignored), anything else errors like the
     /// old flat shape did on a wrong type.
-    fn nested_spec(
-        value: &serde_json::Value,
-    ) -> Result<CardSpec, serde_json::Error> {
+    fn nested_spec(value: &serde_json::Value) -> Result<CardSpec, serde_json::Error> {
         if value.is_null() {
             return Ok(CardSpec::default());
         }
@@ -291,8 +292,7 @@ mod de {
             });
         }
         if map.contains_key("details") || map.contains_key("state") {
-            let flat: CardSpec =
-                serde_json::from_value(value).map_err(D::Error::custom)?;
+            let flat: CardSpec = serde_json::from_value(value).map_err(D::Error::custom)?;
             return Ok(CardSpecs {
                 series: flat.normalized().migrated(),
                 movie: default_card_spec(),
@@ -432,8 +432,7 @@ impl Config {
 
 /// The process-wide live card specs: the sender composes with these at its next
 /// poll, so a Card-view save takes effect with no restart and no re-push.
-static LIVE_CARD_SPECS: LazyLock<Mutex<Option<CardSpecs>>> =
-    LazyLock::new(|| Mutex::new(None));
+static LIVE_CARD_SPECS: LazyLock<Mutex<Option<CardSpecs>>> = LazyLock::new(|| Mutex::new(None));
 
 /// Publish the effective card specs to the running process: the sender composes
 /// with them at its next poll. No push, no restart -- it mirrors the
@@ -484,8 +483,7 @@ pub struct NowPlaying {
 /// The process-wide now-playing mirror: `None` while nothing plays. Same
 /// live-apply pattern as [`LIVE_CARD_SPECS`]: the poll loop publishes on its
 /// next poll, the UI reads at will, no push and no restart.
-static LIVE_NOW_PLAYING: LazyLock<Mutex<Option<NowPlaying>>> =
-    LazyLock::new(|| Mutex::new(None));
+static LIVE_NOW_PLAYING: LazyLock<Mutex<Option<NowPlaying>>> = LazyLock::new(|| Mutex::new(None));
 
 /// Publishes what is playing (`None` clears it).
 pub fn set_live_now_playing(now: Option<NowPlaying>) {
@@ -609,10 +607,7 @@ pub fn save_config_to(path: &Path, config: &Config) -> io::Result<()> {
                     let _ = quarantine_corrupt_file(path);
                     return Err(io::Error::new(
                         io::ErrorKind::InvalidData,
-                        format!(
-                            "refusing to overwrite corrupt store: {}",
-                            path.display()
-                        ),
+                        format!("refusing to overwrite corrupt store: {}", path.display()),
                     ));
                 }
             }
@@ -796,7 +791,10 @@ mod tests {
         let scratch = Scratch::new("config-round-trip");
         let path = store_path(&scratch);
         let want = Config {
-            dirs: vec![format!("{}:{}", 'C', r"\Media\Movies"), format!("{}:{}", 'D', r"\Shows")],
+            dirs: vec![
+                format!("{}:{}", 'C', r"\Media\Movies"),
+                format!("{}:{}", 'D', r"\Shows"),
+            ],
             scan_speed: SCAN_SPEED_BALANCED.to_string(),
             ..Config::default()
         };
@@ -853,7 +851,11 @@ mod tests {
                     })
                 })
                 .collect();
-            assert_eq!(backups.len(), 1, "one quarantine, never stacked: {backups:?}");
+            assert_eq!(
+                backups.len(),
+                1,
+                "one quarantine, never stacked: {backups:?}"
+            );
 
             let err = save_config_to(
                 &path,
@@ -911,8 +913,15 @@ mod tests {
                     .into_owned()
             })
             .collect();
-        assert_eq!(names.iter().filter(|n| n.starts_with(".tmp-")).count(), 0, "temp litter: {names:?}");
-        assert!(names.contains(&CONFIG_FILE_NAME.to_string()), "store written: {names:?}");
+        assert_eq!(
+            names.iter().filter(|n| n.starts_with(".tmp-")).count(),
+            0,
+            "temp litter: {names:?}"
+        );
+        assert!(
+            names.contains(&CONFIG_FILE_NAME.to_string()),
+            "store written: {names:?}"
+        );
         assert_eq!(load_config_from(&path).expect("reload"), want);
     }
 

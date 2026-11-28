@@ -1,4 +1,3 @@
-
 pub mod issue;
 pub mod report;
 pub mod sanitize;

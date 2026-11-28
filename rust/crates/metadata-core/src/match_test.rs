@@ -1,4 +1,3 @@
-
 use crate::match_::{ShowCand, normalize_title, pick_best_show, title_similarity};
 
 fn cand(name: &str, weight: i32) -> ShowCand {
@@ -199,10 +198,7 @@ fn sequel_numerals_fold_and_unspaced_cjk_scores() {
     .expect("Rocky II must find Rocky 2");
     assert_eq!(best.name, "Rocky 2");
     let sim = title_similarity("你好，李焕英", "你好李焕英");
-    assert!(
-        sim > 0.5,
-        "unspaced CJK must clear the floor, got {sim}"
-    );
+    assert!(sim > 0.5, "unspaced CJK must clear the floor, got {sim}");
     let best = pick_best_show(
         "你好李焕英",
         &[cand("你好，李焕英", 0), cand("Breaking Bad", 0)],

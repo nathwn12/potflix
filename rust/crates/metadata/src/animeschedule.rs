@@ -1,4 +1,3 @@
-
 use std::time::Duration;
 
 use metadata_core::match_::{ShowCand, pick_best_show};
@@ -203,7 +202,14 @@ fn year_field(value: &serde_json::Value) -> i32 {
     if direct > 0 {
         return direct;
     }
-    for key in ["premier", "premiere", "aired", "startDate", "releaseDate", "date"] {
+    for key in [
+        "premier",
+        "premiere",
+        "aired",
+        "startDate",
+        "releaseDate",
+        "date",
+    ] {
         if let Some(found) = value.get(key) {
             if let Some(n) = found.as_i64()
                 && n > 1900
@@ -452,8 +458,7 @@ impl AnimescheduleSource {
         let Some(winner_idx) = winner_idx else {
             return Ok(None);
         };
-        let take =
-            crate::yearpref::prefer_year_match(&q.title, q.year, &cands, &years, winner_idx);
+        let take = crate::yearpref::prefer_year_match(&q.title, q.year, &cands, &years, winner_idx);
         Ok(rows.get(take).cloned())
     }
 }
@@ -554,9 +559,7 @@ mod tests {
         assert!(media.artwork.contains("one-piece.jpg"));
         assert!(media.genres.contains("Action"));
         assert_eq!(source.path(), SearchPath::Anime);
-        let rows = source
-            .find_all(&cancel, &q)
-            .expect("find_all");
+        let rows = source.find_all(&cancel, &q).expect("find_all");
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].source_id, "21");
         let other = source
@@ -571,7 +574,8 @@ mod tests {
             .expect("find_all brotherhood");
         assert_eq!(other.len(), 1);
         assert_eq!(
-            other[0].artwork, "https://cdn.animeschedule.net/images/fma.jpg"
+            other[0].artwork,
+            "https://cdn.animeschedule.net/images/fma.jpg"
         );
     }
 

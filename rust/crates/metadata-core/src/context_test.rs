@@ -1,4 +1,3 @@
-
 use crate::context::{context_from_path, resolve_query, under_extras_folder};
 use crate::types::{Kind, Query};
 

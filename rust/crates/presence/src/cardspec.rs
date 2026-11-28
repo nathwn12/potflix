@@ -1,4 +1,3 @@
-
 use player::window::{APP_NAME, SUFFIX};
 use serde::{Deserialize, Serialize};
 
@@ -157,10 +156,7 @@ impl CardSpec {
         let spec = self.normalized();
         let mut details = compose_details_for(raw_title, r, is_movie, &spec.details);
         let mut state = compose_state_for(raw_title, a, r, is_movie, &spec.state);
-        if a.is_some_and(|x| x.paused)
-            && spec.state == CARD_STATE_DEFAULT
-            && state.is_empty()
-        {
+        if a.is_some_and(|x| x.paused) && spec.state == CARD_STATE_DEFAULT && state.is_empty() {
             if details.is_empty() {
                 state = with_state_time("", PAUSED_MARKER);
             } else {
@@ -184,12 +180,10 @@ impl CardSpec {
 /// Labels stay short so the owner-drawn preset buttons ellipsize cleanly at
 /// any DPI.
 pub fn card_presets() -> (Vec<CardPreset>, Vec<CardPreset>) {
-    let details = vec![
-        CardPreset {
-            id: CARD_DETAILS_DEFAULT.to_string(),
-            label: "Default".to_string(),
-        },
-    ];
+    let details = vec![CardPreset {
+        id: CARD_DETAILS_DEFAULT.to_string(),
+        label: "Default".to_string(),
+    }];
     let states = vec![
         CardPreset {
             id: CARD_STATE_DEFAULT.to_string(),

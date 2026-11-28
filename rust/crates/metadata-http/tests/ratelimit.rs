@@ -1,10 +1,9 @@
-
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use metadata_http::{
-    rate_interval_for_host, reset_rate_limiter, set_host_interval, set_rate_limiting_enabled,
-    wait_for_host, Cancel,
+    Cancel, rate_interval_for_host, reset_rate_limiter, set_host_interval,
+    set_rate_limiting_enabled, wait_for_host,
 };
 
 static SERIAL: Mutex<()> = Mutex::new(());

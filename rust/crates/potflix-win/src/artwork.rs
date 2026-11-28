@@ -1,4 +1,3 @@
-
 use std::collections::HashSet;
 use std::io::Read;
 use std::path::PathBuf;
@@ -158,7 +157,11 @@ pub fn ensure_async(url: &str) {
 /// `src` is in image pixels, `dst` is `slot` itself. `None` on a degenerate
 /// image or slot (nothing to draw).
 #[must_use]
-pub fn cover_rects(img_w: u32, img_h: u32, slot: win32::Rect) -> Option<(win32::Rect, win32::Rect)> {
+pub fn cover_rects(
+    img_w: u32,
+    img_h: u32,
+    slot: win32::Rect,
+) -> Option<(win32::Rect, win32::Rect)> {
     let slot_w = i64::from(slot.right - slot.left);
     let slot_h = i64::from(slot.bottom - slot.top);
     if img_w == 0 || img_h == 0 || slot_w <= 0 || slot_h <= 0 {
@@ -241,9 +244,9 @@ impl Cover {
     /// portrait tile instead of letterboxing inside it.
     pub(crate) fn draw(&self, graphics: *mut gp::GpGraphics, rc: win32::Rect, radius: i32) {
         use gp::{
-            CombineModeReplace, GdipAddPathArcI, GdipClosePathFigure, GdipCreatePath,
-            GdipDeletePath, GdipDrawImageRectRectI, GdipResetClip, GdipSetClipPath,
-            FillModeAlternate, UnitPixel,
+            CombineModeReplace, FillModeAlternate, GdipAddPathArcI, GdipClosePathFigure,
+            GdipCreatePath, GdipDeletePath, GdipDrawImageRectRectI, GdipResetClip, GdipSetClipPath,
+            UnitPixel,
         };
         if graphics.is_null() {
             return;
@@ -310,7 +313,10 @@ mod tests {
         assert!(!is_http_url(""));
         assert!(!is_http_url("file:///cover.png"));
         assert!(!is_http_url("https://"));
-        assert!(!is_http_url(&format!("https://example.com/{}", "x".repeat(300))));
+        assert!(!is_http_url(&format!(
+            "https://example.com/{}",
+            "x".repeat(300)
+        )));
     }
 
     /// A cover must COVER its slot: the destination is the slot edge to edge
@@ -373,7 +379,11 @@ mod tests {
         }
 
         let (src, _) = cover_rects(1000, 1000, slot).expect("square cover has rects");
-        assert_eq!((src.top, src.bottom), (0, 1000), "a square keeps its height");
+        assert_eq!(
+            (src.top, src.bottom),
+            (0, 1000),
+            "a square keeps its height"
+        );
         assert!(
             (src.left - (1000 - src.right)).abs() <= 1,
             "the crop is centre-biased: {}..{} of 1000",

@@ -23,7 +23,6 @@ use metadata::{Candidate, Kind, Override, Scope};
 #[path = "narrow.rs"]
 mod narrow;
 
-
 /// Main view "Add folder".
 pub const BTN_ADD: i32 = 1;
 /// Main view "Remove".
@@ -113,7 +112,6 @@ pub const BTN_PICKER_CLOSE: i32 = 89;
 /// query field, one Search and this one control.
 pub const BTN_ADVANCED: i32 = 84;
 
-
 pub const WM_APP_SCAN_PROGRESS: u32 = crate::win32::WM_APP + 3;
 pub const WM_APP_SCAN_DONE: u32 = crate::win32::WM_APP + 4;
 pub const WM_APP_REPORT_DONE: u32 = crate::win32::WM_APP + 5;
@@ -138,7 +136,6 @@ pub const SCAN_TIMER_ID: usize = 7;
 /// Live repaints are capped at ~10/s (`go\window.go:92`).
 pub const SCAN_PAINT_INTERVAL: Duration = Duration::from_millis(100);
 
-
 pub const WM_CHAR: u32 = 0x0102;
 pub const WM_KEYDOWN: u32 = 0x0100;
 pub const WM_SETFOCUS: u32 = 0x0007;
@@ -161,13 +158,11 @@ pub const VK_DOWN: u32 = 0x28;
 pub const SW_SHOW_NORMAL: i32 = 1;
 pub const DT_WORD_BREAK: u32 = 0x0010;
 
-
 /// `rgb(r, g, b)` (`go\window.go:3487`).
 #[must_use]
 pub const fn rgb(r: u32, g: u32, b: u32) -> u32 {
     r | (g << 8) | (b << 16)
 }
-
 
 /// The canvas `#0F1012`. Also the window's own background brush, so
 /// the DWM caption and the client area meet with no seam.
@@ -185,7 +180,6 @@ pub const COL_BORDER: u32 = brand::HAIRLINE_V2;
 /// Strong divider `#565A63` (selected underline weight lives here).
 pub const COL_BORDER_STRONG: u32 = brand::STRONG_V2;
 
-
 /// Body text `#F2F3F5`.
 pub const COL_TEXT: u32 = brand::CARD_HDR;
 /// Text ON an accent fill: brand `WHITE`.
@@ -194,7 +188,6 @@ pub const COL_ON_ACCENT: u32 = brand::WHITE;
 pub const COL_MUTED: u32 = brand::MUTED_V2;
 /// Disabled text `#8A8F99`.
 pub const COL_MUTED_DIM: u32 = brand::DIM_V2;
-
 
 pub const COL_ACCENT: u32 = brand::ACCENT_V2;
 pub const COL_ACCENT_HOV: u32 = brand::ACCENT_HOV_V2;
@@ -207,7 +200,6 @@ pub const COL_ACCENT_WASH: u32 = rgb(0x3A, 0x1C, 0x21);
 /// lifted until it clears the body gate on every surface it lands on
 /// (`4.97:1` on the card surface, `6.31:1` on the canvas).
 pub const COL_DANGER: u32 = brand::DANGER_TEXT;
-
 
 /// AMOLED canvas `#000000` (Dark `#0F1012`).
 pub const COL_BG_AMOLED: u32 = rgb(0x00, 0x00, 0x00);
@@ -227,7 +219,9 @@ static LIVE_THEME: std::sync::LazyLock<Mutex<String>> =
 /// Publish the live theme id (normalised; unknown becomes AMOLED).
 pub fn set_live_theme(theme: &str) {
     let normalized = app_support::config::normalize_theme(theme).to_string();
-    *LIVE_THEME.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = normalized;
+    *LIVE_THEME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = normalized;
 }
 
 /// The live theme id.
@@ -265,7 +259,6 @@ pub fn themed(color: u32) -> u32 {
     }
 }
 
-
 /// Control, default.
 pub const STATE_BG: u32 = COL_ROW;
 /// Control, hover.
@@ -283,7 +276,6 @@ pub const STATE_TEXT_DISABLED: u32 = COL_MUTED_DIM;
 /// The keyboard focus ring: muted `#A7ABB4`, never accent red. The selection
 /// bar keeps the accent; focus must never read as selection.
 pub const STATE_FOCUS: u32 = COL_MUTED;
-
 
 /// Spacing grid, logical px at 96 DPI. Every layout number is one of these.
 pub const SP_1: i32 = 4;
@@ -333,7 +325,6 @@ pub const SCROLLBAR_W: i32 = 5;
 pub const SCROLLBAR_INSET: i32 = 6;
 pub const SCROLLBAR_MIN_THUMB: i32 = 24;
 
-
 /// The wordmark (`POTFLIX`), in Archivo Black, tracked.
 pub const FS_WORDMARK: i32 = brand::FS_WORDMARK;
 /// A view's own heading.
@@ -378,7 +369,6 @@ pub const BTN_TOGGLE: i32 = 7;
 /// designer can have several fields on at once, so this state deliberately
 /// avoids the red selection indicator (minimal dark workspace, white controls).
 pub const BTN_TOGGLE_ON: i32 = 8;
-
 
 /// The visible view (`go\window.go:141-150`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -580,7 +570,6 @@ pub const CARD_MIN_H: i32 = 270;
 pub const APP_MIN_W: i32 = 420;
 pub const APP_MIN_H: i32 = 680;
 
-
 /// The chrome header band: mark, wordmark, subtitle.
 pub const HEADER_H_L: i32 = 64;
 /// The tab strip's top edge and height.
@@ -603,7 +592,6 @@ pub const STATUS_H_L: i32 = 20;
 pub const BOTTOM_L: i32 = 14;
 /// The header mark tile's side.
 pub const MARK_TILE_L: i32 = 32;
-
 
 /// `scalePx` (`go\window.go:3467`): scale a 96-DPI logical px to `dpi`.
 #[must_use]
@@ -652,10 +640,7 @@ pub fn clip_rect_above_status(rc: Rect, status_top: i32) -> Option<Rect> {
     if bottom <= rc.top {
         return None;
     }
-    Some(Rect {
-        bottom,
-        ..rc
-    })
+    Some(Rect { bottom, ..rc })
 }
 
 /// `button_at_point` that never hits inside the status bar: a point at/below
@@ -692,7 +677,6 @@ pub fn row_at_point_above_status(rows: &[Rect], status_top: i32, x: i32, y: i32)
 pub fn rects_intersect(a: Rect, b: Rect) -> bool {
     a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
 }
-
 
 /// Build the main-view hit-test table for `dirs`, client size and DPI, with the
 /// list viewport at its top (`list_top = 0`).
@@ -1020,10 +1004,7 @@ pub fn compute_settings_layout(
             right: margin + content_w,
             bottom: *y + cap_h,
         };
-        l.labels.push(NamedTextRect {
-            id: id.into(),
-            rc,
-        });
+        l.labels.push(NamedTextRect { id: id.into(), rc });
         *y += cap_h + sc(SP_2);
     };
     let push_row = |l: &mut SettingsLayout, id: i32, label: String, style: i32, y: &mut i32| {
@@ -1033,7 +1014,12 @@ pub fn compute_settings_layout(
             right: margin + content_w,
             bottom: *y + row_h,
         };
-        l.btns.push(UiButton { id, label, style, rc });
+        l.btns.push(UiButton {
+            id,
+            label,
+            style,
+            rc,
+        });
         *y += row_h;
     };
 
@@ -1048,8 +1034,20 @@ pub fn compute_settings_layout(
     });
 
     push_label(&mut l, "settings.behaviour", &mut y);
-    push_row(&mut l, BTN_DISCORD, "Discord connection".into(), BTN_OUTLINE, &mut y);
-    push_row(&mut l, BTN_CLOSE, "Close to tray".into(), BTN_OUTLINE, &mut y);
+    push_row(
+        &mut l,
+        BTN_DISCORD,
+        "Discord connection".into(),
+        BTN_OUTLINE,
+        &mut y,
+    );
+    push_row(
+        &mut l,
+        BTN_CLOSE,
+        "Close to tray".into(),
+        BTN_OUTLINE,
+        &mut y,
+    );
     push_row(&mut l, BTN_STARTUP, spec.into(), BTN_OUTLINE, &mut y);
     {
         let theme_top = y;
@@ -1078,10 +1076,7 @@ pub fn compute_settings_layout(
         l.btns.push(UiButton {
             id: BTN_THEME_DARK,
             label: "Dark".into(),
-            style: crate::settings::theme_segment_style(
-                app_support::config::THEME_DARK,
-                cur_theme,
-            ),
+            style: crate::settings::theme_segment_style(app_support::config::THEME_DARK, cur_theme),
             rc: Rect {
                 left: control_left + seg_w + seg_gap,
                 top: seg_top,
@@ -1107,7 +1102,13 @@ pub fn compute_settings_layout(
     y += gap;
 
     push_label(&mut l, "settings.lib", &mut y);
-    push_row(&mut l, BTN_CLEAR_CACHE, "Clear metadata".into(), BTN_DANGER, &mut y);
+    push_row(
+        &mut l,
+        BTN_CLEAR_CACHE,
+        "Clear metadata".into(),
+        BTN_DANGER,
+        &mut y,
+    );
 
     l.btns.push(UiButton {
         id: BTN_CARD,
@@ -1178,7 +1179,12 @@ pub fn settings_max_scroll(l: &SettingsLayout, ch: i32, dpi: i32) -> i32 {
 /// focus order all read this one table, so a painted row and a clickable row
 /// cannot drift.
 #[must_use]
-pub fn apply_settings_scroll(mut l: SettingsLayout, scroll: i32, ch: i32, dpi: i32) -> SettingsLayout {
+pub fn apply_settings_scroll(
+    mut l: SettingsLayout,
+    scroll: i32,
+    ch: i32,
+    dpi: i32,
+) -> SettingsLayout {
     let max = settings_max_scroll(&l, ch, dpi);
     let scroll = scroll.clamp(0, max);
     if scroll == 0 {
@@ -1225,7 +1231,6 @@ pub fn settings_layout_scrolled(
     let l = compute_settings_layout(cw, ch, dpi, startup, scan_speed, theme);
     apply_settings_scroll(l, scroll, ch, dpi)
 }
-
 
 /// `mainTextRects` (`go\window.go:674`): the stable audit id for every string
 /// the main view paints, in the same rect the paint path draws it in.
@@ -1351,7 +1356,6 @@ pub fn settings_text_rects(cw: i32, ch: i32, dpi: i32, l: &SettingsLayout) -> Ve
     out
 }
 
-
 /// `mainFocusOrder` (`go\window.go:1244`), in visual order: the tab strip first
 /// (it is the topmost control row), then the action grid row by row.
 #[must_use]
@@ -1454,7 +1458,6 @@ pub fn move_focus(cur: i32, dir: i32, order: &[i32]) -> i32 {
 pub fn main_focus_rect(l: &UiLayout, id: i32) -> Option<Rect> {
     l.btns.iter().find(|b| b.id == id).map(|b| b.rc)
 }
-
 
 /// `cardPresetForButton` (`go\window.go:1463`). Only the State row offers
 /// presets: the Details row is removed (line 1 is fixed by the shipped
@@ -1600,7 +1603,12 @@ pub fn compute_card_narrow(
     let gap = sc(BAND_GAP_L);
     let status_h = sc(STATUS_BAR_H_L);
     let status_top = (ch - status_h).max(topbar_h);
-    l.header = Rect { left: 0, top: 0, right: cw, bottom: topbar_h };
+    l.header = Rect {
+        left: 0,
+        top: 0,
+        right: cw,
+        bottom: topbar_h,
+    };
     l.tab_strip = Rect::default();
     l.card_link = Rect::default();
     let gear_side = sc(GEAR_SIDE_L);
@@ -1774,7 +1782,11 @@ pub fn compute_card_narrow(
     l.btns.push(UiButton {
         id: BTN_PICKER_APPLY,
         label: "Apply to playing title".into(),
-        style: if state.can_apply { BTN_ACCENT } else { BTN_OUTLINE },
+        style: if state.can_apply {
+            BTN_ACCENT
+        } else {
+            BTN_OUTLINE
+        },
         rc: Rect {
             left: panel.left + sc(SP_3),
             top: apply_top,
@@ -1821,7 +1833,8 @@ pub fn compute_card_layout_state(
         return compute_card_narrow(cw, ch, dpi, specs, kind, surface, state);
     }
     let advanced = state.advanced;
-    let has_selection = state.has_selection;    let sc = |v: i32| scale_px(dpi, v);
+    let has_selection = state.has_selection;
+    let sc = |v: i32| scale_px(dpi, v);
     let spec = specs.for_kind(kind);
     let compact = ch < sc(480);
     let header_h = if compact { 0 } else { sc(HEADER_H_L) };
@@ -1859,40 +1872,40 @@ pub fn compute_card_layout_state(
     l.card_link = card_tab;
     l.settings = settings_tab;
 
-    let segments = |left: i32,
-                    right: i32,
-                    top: i32,
-                    h: i32,
-                    items: &[(i32, String, i32)]|
-     -> Vec<UiButton> {
-        let n = items.len() as i32;
-        if n == 0 {
-            return Vec::new();
-        }
-        let w = ((right - left) - seg_gap * (n - 1)) / n;
-        items
-            .iter()
-            .enumerate()
-            .map(|(i, (id, label, style))| {
-                let i = i as i32;
-                let x = left + i * (w + seg_gap);
-                UiButton {
-                    id: *id,
-                    label: label.clone(),
-                    style: *style,
-                    rc: Rect {
-                        left: x,
-                        top,
-                        right: if i == n - 1 { right } else { x + w },
-                        bottom: top + h,
-                    },
-                }
-            })
-            .collect()
-    };
+    let segments =
+        |left: i32, right: i32, top: i32, h: i32, items: &[(i32, String, i32)]| -> Vec<UiButton> {
+            let n = items.len() as i32;
+            if n == 0 {
+                return Vec::new();
+            }
+            let w = ((right - left) - seg_gap * (n - 1)) / n;
+            items
+                .iter()
+                .enumerate()
+                .map(|(i, (id, label, style))| {
+                    let i = i as i32;
+                    let x = left + i * (w + seg_gap);
+                    UiButton {
+                        id: *id,
+                        label: label.clone(),
+                        style: *style,
+                        rc: Rect {
+                            left: x,
+                            top,
+                            right: if i == n - 1 { right } else { x + w },
+                            bottom: top + h,
+                        },
+                    }
+                })
+                .collect()
+        };
 
     let (margin, content_w) = content_span(cw, dpi);
-    let rail_w = if wide { sc(400).min(content_w / 2) } else { content_w };
+    let rail_w = if wide {
+        sc(400).min(content_w / 2)
+    } else {
+        content_w
+    };
     let col_left = margin;
     let col_right = col_left + rail_w;
     let stage_left = if wide { col_right + sc(SP_6) } else { margin };
@@ -2004,7 +2017,10 @@ pub fn compute_card_layout_state(
         left: stage_left,
         top: stage_top,
         right: stage_right,
-        bottom: stage_bottom.max(stage_top + sc(60)).min(ch - sc(SP_1)).max(stage_top),
+        bottom: stage_bottom
+            .max(stage_top + sc(60))
+            .min(ch - sc(SP_1))
+            .max(stage_top),
     };
     l.stage = stage;
     l.tooltip = Rect::default();
@@ -2137,7 +2153,12 @@ pub fn compute_card_layout_state(
         },
         UiButton {
             id: BTN_ADVANCED,
-            label: if advanced { "Advanced \u{25be}" } else { "Advanced \u{25b8}" }.into(),
+            label: if advanced {
+                "Advanced \u{25be}"
+            } else {
+                "Advanced \u{25b8}"
+            }
+            .into(),
             style: BTN_TEXT,
             rc: advanced_rc,
         },
@@ -2147,22 +2168,38 @@ pub fn compute_card_layout_state(
             (
                 BTN_FIELD_DETAILS,
                 "Details".to_string(),
-                if designer.details { BTN_TOGGLE_ON } else { BTN_TOGGLE },
+                if designer.details {
+                    BTN_TOGGLE_ON
+                } else {
+                    BTN_TOGGLE
+                },
             ),
             (
                 BTN_FIELD_STATE,
                 "State".to_string(),
-                if designer.state { BTN_TOGGLE_ON } else { BTN_TOGGLE },
+                if designer.state {
+                    BTN_TOGGLE_ON
+                } else {
+                    BTN_TOGGLE
+                },
             ),
             (
                 BTN_FIELD_SYNOPSIS,
                 "Synopsis".to_string(),
-                if designer.synopsis { BTN_TOGGLE_ON } else { BTN_TOGGLE },
+                if designer.synopsis {
+                    BTN_TOGGLE_ON
+                } else {
+                    BTN_TOGGLE
+                },
             ),
             (
                 BTN_FIELD_TIMERS,
                 "Timers".to_string(),
-                if designer.timers { BTN_TOGGLE_ON } else { BTN_TOGGLE },
+                if designer.timers {
+                    BTN_TOGGLE_ON
+                } else {
+                    BTN_TOGGLE
+                },
             ),
         ];
         l.btns.extend(segments(
@@ -2321,37 +2358,33 @@ pub fn compute_card_layout_shipped_v1(
     l.card_link = card_tab;
     l.settings = settings_tab;
 
-    let segments = |left: i32,
-                    right: i32,
-                    top: i32,
-                    h: i32,
-                    items: &[(i32, String, i32)]|
-     -> Vec<UiButton> {
-        let n = items.len() as i32;
-        if n == 0 {
-            return Vec::new();
-        }
-        let w = ((right - left) - seg_gap * (n - 1)) / n;
-        items
-            .iter()
-            .enumerate()
-            .map(|(i, (id, label, style))| {
-                let i = i as i32;
-                let x = left + i * (w + seg_gap);
-                UiButton {
-                    id: *id,
-                    label: label.clone(),
-                    style: *style,
-                    rc: Rect {
-                        left: x,
-                        top,
-                        right: if i == n - 1 { right } else { x + w },
-                        bottom: top + h,
-                    },
-                }
-            })
-            .collect()
-    };
+    let segments =
+        |left: i32, right: i32, top: i32, h: i32, items: &[(i32, String, i32)]| -> Vec<UiButton> {
+            let n = items.len() as i32;
+            if n == 0 {
+                return Vec::new();
+            }
+            let w = ((right - left) - seg_gap * (n - 1)) / n;
+            items
+                .iter()
+                .enumerate()
+                .map(|(i, (id, label, style))| {
+                    let i = i as i32;
+                    let x = left + i * (w + seg_gap);
+                    UiButton {
+                        id: *id,
+                        label: label.clone(),
+                        style: *style,
+                        rc: Rect {
+                            left: x,
+                            top,
+                            right: if i == n - 1 { right } else { x + w },
+                            bottom: top + h,
+                        },
+                    }
+                })
+                .collect()
+        };
     let surface_items = |sel: PreviewSurface| -> Vec<(i32, String, i32)> {
         [
             (BTN_SURFACE_MEMBER, "Members", PreviewSurface::Member),
@@ -2593,11 +2626,8 @@ pub fn compute_card_layout_shipped_v1(
                 rc: l.settings,
             },
         ];
-        let (pf, _pm, _pt, ps, pstat) = picker_items(
-            l.picker_bar.left,
-            l.picker_bar.right,
-            l.picker_bar.top,
-        );
+        let (pf, _pm, _pt, ps, pstat) =
+            picker_items(l.picker_bar.left, l.picker_bar.right, l.picker_bar.top);
         l.picker_status = pstat;
         l.btns.push(UiButton {
             id: BTN_PICKER_FIELD,
@@ -2742,8 +2772,7 @@ pub fn compute_card_layout_shipped_v1(
         let pad = sc(if compact { SP_2 } else { SP_3 });
         let art_w = if compact { sc(48) } else { sc(72) };
         let art_h = if compact { sc(64) } else { sc(112) };
-        let art_top = preview.top
-            + ((preview.bottom - preview.top - art_h).max(0) / 2).max(pad);
+        let art_top = preview.top + ((preview.bottom - preview.top - art_h).max(0) / 2).max(pad);
         l.art = Rect {
             left: preview.left + pad,
             top: art_top,
@@ -2824,11 +2853,8 @@ pub fn compute_card_layout_shipped_v1(
                 rc: l.settings,
             },
         ];
-        let (pf, _pm, _pt, ps, pstat) = picker_items(
-            l.picker_bar.left,
-            l.picker_bar.right,
-            l.picker_bar.top,
-        );
+        let (pf, _pm, _pt, ps, pstat) =
+            picker_items(l.picker_bar.left, l.picker_bar.right, l.picker_bar.top);
         l.picker_status = pstat;
         l.btns.push(UiButton {
             id: BTN_PICKER_FIELD,
@@ -3010,7 +3036,6 @@ pub fn preview_tooltip(act: &Activity, have: bool) -> String {
     format!("Tooltip: {}", act.large_text)
 }
 
-
 /// Which Discord surface the narrow Card view shows. The wide workspace shows
 /// all three at once; the narrow composition keeps one at a time so no panel
 /// is clipped.
@@ -3113,7 +3138,10 @@ pub fn parse_length_ms(length: &str) -> i64 {
     if s.is_empty() {
         return 0;
     }
-    let s = s.replace(" min", "min").replace(" h", "h").replace(" m", "m");
+    let s = s
+        .replace(" min", "min")
+        .replace(" h", "h")
+        .replace(" m", "m");
     if s.contains(':') {
         let parts: Vec<&str> = s.split(':').collect();
         let mut nums = Vec::new();
@@ -3243,7 +3271,6 @@ pub fn surface_lines(p: &SurfacePreview, surface: PreviewSurface) -> Vec<String>
     out.retain(|s| !s.is_empty());
     out
 }
-
 
 /// `maxScanStatusLen` (`go\window.go:1809`).
 pub const MAX_SCAN_STATUS_LEN: usize = 160;
@@ -3527,7 +3554,6 @@ pub fn scan_terminal_text(force: bool, s: &Stats, err: Option<&UiScanError>) -> 
     let kind = if force { "Refresh" } else { "Scan" };
     scan_result_text(kind, s, err)
 }
-
 
 /// `scanKeyFraction` (`go\window.go:2041`).
 #[must_use]
@@ -3858,7 +3884,6 @@ pub fn scan_bar_progress(p: &Progress, active: bool) -> (bool, bool, f64) {
     scan_bar_model(active, p.resolved, p.keys_total)
 }
 
-
 /// Client rect of `hwnd` (`go\window.go:2818`).
 #[must_use]
 pub fn get_client_rect(hwnd: HWND) -> Rect {
@@ -4049,7 +4074,6 @@ pub fn scan_live_status_text(
     ))
 }
 
-
 /// `reportButtonLabel` (`go\window.go:1034`).
 pub const REPORT_BUTTON_LABEL: &str = "Report";
 /// `reportRepo` (`go\window.go:1036`).
@@ -4183,7 +4207,6 @@ fn report_failed_text(reason: &str, url: &str, opened: bool) -> String {
     }
 }
 
-
 static APP_LOG: std::sync::OnceLock<&'static app_support::debuglog::Logger> =
     std::sync::OnceLock::new();
 
@@ -4204,7 +4227,6 @@ pub fn app_logf(message: &str) {
         l.log(message);
     }
 }
-
 
 /// One recorded preview input: what a preview needs (the composer inputs), not
 /// the finished payload. The preview composes on demand through the same
@@ -4379,11 +4401,7 @@ fn picker_search_run(
     use_cache: bool,
 ) -> Result<PickerReport, String> {
     let key = crate::search::search_cache_key(title, year, filter);
-    let cached = if use_cache {
-        cached_search(&key)
-    } else {
-        None
-    };
+    let cached = if use_cache { cached_search(&key) } else { None };
     if only.is_empty()
         && let Some(cached) = &cached
         && !cached.rows.is_empty()
@@ -4447,13 +4465,7 @@ fn picker_search_run(
             let outcomes = &outcomes;
             scope.spawn(move || {
                 let out = metadata::search_stream_only_with_log(
-                    cancel,
-                    title,
-                    year,
-                    *kind,
-                    providers,
-                    emit,
-                    &app_logf,
+                    cancel, title, year, *kind, providers, emit, &app_logf,
                 );
                 outcomes
                     .lock()
@@ -4479,7 +4491,7 @@ fn picker_search_run(
         }
     }
     rows.retain(|cand| filter.includes_candidate(cand));
-        let rows = crate::search::merge_candidates_for(title, year, None, vec![rows]);
+    let rows = crate::search::merge_candidates_for(title, year, None, vec![rows]);
     let rows: Vec<Candidate> = rows
         .into_iter()
         .take(metadata::search::SEARCH_LIMIT)
@@ -4771,7 +4783,6 @@ pub fn open_external_url(url: &str) -> bool {
     ret as isize > 32
 }
 
-
 /// The Card hero's ghost repair verb. Approved copy drops the ellipsis.
 pub const FIX_MATCH_LABEL: &str = "Fix match";
 /// The dialog's title line. Frozen copy.
@@ -5052,7 +5063,9 @@ fn same_work_name(a: &str, b: &str) -> bool {
 fn movie_search_title(title: &str, year: i32) -> String {
     let mut words: Vec<&str> = title.split_whitespace().collect();
     if year > 0
-        && let Some(at) = words.iter().position(|w| w.parse::<i32>().ok() == Some(year))
+        && let Some(at) = words
+            .iter()
+            .position(|w| w.parse::<i32>().ok() == Some(year))
         && at + 1 < words.len()
     {
         words.truncate(at);
@@ -5264,10 +5277,7 @@ pub fn parse_title_year(input: &str) -> (String, i32) {
         let inner = text[open + 1..text.len() - 1].trim();
         if is_year(inner) {
             let head = text[..open].trim_end().to_string();
-            let head = head
-                .trim_end_matches([',', ':'])
-                .trim_end()
-                .to_string();
+            let head = head.trim_end_matches([',', ':']).trim_end().to_string();
             let year = inner.parse::<i32>().unwrap_or(0);
             return (head, year);
         }
@@ -5293,7 +5303,9 @@ pub fn parse_title_year(input: &str) -> (String, i32) {
     }
     let mut parts = t.rsplitn(2, char::is_whitespace);
     let last = parts.next().unwrap_or("");
-    let last_clean = last.trim_end_matches([',', ':', ')']).trim_start_matches('(');
+    let last_clean = last
+        .trim_end_matches([',', ':', ')'])
+        .trim_start_matches('(');
     if !is_year(last_clean) {
         return (t, 0);
     }
@@ -5402,7 +5414,9 @@ pub fn fix_match_refreshed_status(title: &str) -> String {
 /// `Nothing was saved` promise, which would lie.
 #[must_use]
 pub fn fix_match_episodes_pending_status(title: &str) -> String {
-    format!("Matched to {title}; episode details unavailable \u{2014} the card keeps the corrected title.")
+    format!(
+        "Matched to {title}; episode details unavailable \u{2014} the card keeps the corrected title."
+    )
 }
 
 /// One scope radio: the store target it writes plus the frozen-copy label.
@@ -6056,18 +6070,15 @@ fn fix_match_worker(job: FixJob) -> FixOutcome {
             scope,
             key,
             path,
-        } => {
-            match metadata::pin_from_candidate(&cancel, &cand, scope, &key) {
-                Ok(over) => match fix_match_put(&path, &over) {
-                    Ok(()) => FixOutcome::Latched(fix_match_matched_status(
-                        &over.title,
-                        over.episodes.len(),
-                    )),
-                    Err(_) => fix_match_latch_failure(true, &over.title),
-                },
-                Err(_) => fix_match_latch_failure(true, &cand.title),
-            }
-        }
+        } => match metadata::pin_from_candidate(&cancel, &cand, scope, &key) {
+            Ok(over) => match fix_match_put(&path, &over) {
+                Ok(()) => {
+                    FixOutcome::Latched(fix_match_matched_status(&over.title, over.episodes.len()))
+                }
+                Err(_) => fix_match_latch_failure(true, &over.title),
+            },
+            Err(_) => fix_match_latch_failure(true, &cand.title),
+        },
         FixJob::Refresh { over, path } => match metadata::refresh(&cancel, &over) {
             Ok(fresh) => match fix_match_put(&path, &fresh) {
                 Ok(()) => FixOutcome::Latched(fix_match_refreshed_status(&fresh.title)),
@@ -6411,8 +6422,8 @@ fn ensure_fix_match_class(hinst: windows_sys::Win32::Foundation::HINSTANCE) -> b
         wc.lpfnWndProc = Some(fix_match_wnd_proc);
         wc.hInstance = hinst;
         wc.hCursor = cursor;
-        wc.hbrBackground =
-            unsafe { crate::win32::CreateSolidBrush(themed(COL_BG)) } as usize as *mut core::ffi::c_void;
+        wc.hbrBackground = unsafe { crate::win32::CreateSolidBrush(themed(COL_BG)) } as usize
+            as *mut core::ffi::c_void;
         wc.lpszClassName = class.as_ptr();
         let atom = unsafe { RegisterClassExW(&wc) };
         atom != 0
@@ -6639,9 +6650,7 @@ impl FixMatchState {
                 FM_ID_TITLE => title_font,
                 FM_ID_NAME | FM_ID_KIND_MOVIE | FM_ID_KIND_TV | FM_ID_LIST | FM_ID_SEARCH
                 | FM_ID_MATCH | FM_ID_CANCEL | FM_ID_USE_TEXT | FM_ID_REFRESH | FM_ID_CHANGE
-                | FM_ID_AUTO => {
-                    body_font
-                }
+                | FM_ID_AUTO => body_font,
                 _ => hint_font,
             };
             // SAFETY: `font` lives in `self.fonts` for the dialog's whole life.
@@ -6664,7 +6673,11 @@ impl FixMatchState {
         for id in [FM_ID_RULE, FM_ID_EMPTY, FM_ID_PROGRESS] {
             add(id, CLASS_STATIC, base | crate::win32::SS_OWNERDRAW)?;
         }
-        add(FM_ID_NAME_FRAME, CLASS_STATIC, base | crate::win32::SS_OWNERDRAW)?;
+        add(
+            FM_ID_NAME_FRAME,
+            CLASS_STATIC,
+            base | crate::win32::SS_OWNERDRAW,
+        )?;
         add(FM_ID_NAME, CLASS_EDIT, base | tab | ES_AUTOHSCROLL)?;
         add(
             FM_ID_KIND_MOVIE,
@@ -7593,7 +7606,8 @@ impl FixMatchState {
     /// Check the default radio (the season when there are two), uncheck the
     /// other. Runs after every `apply_screen` on the search screen, so the
     /// default the scope table declares and the checked radio cannot drift.
-    fn reset_radio_state(&self) {        for (i, id) in [FM_ID_RADIO_A, FM_ID_RADIO_B].iter().enumerate() {
+    fn reset_radio_state(&self) {
+        for (i, id) in [FM_ID_RADIO_A, FM_ID_RADIO_B].iter().enumerate() {
             let on = self.choices.get(i).is_some_and(|c| c.default);
             // SAFETY: async check-set on this dialog's own radio.
             unsafe {
@@ -7810,9 +7824,7 @@ impl FixMatchState {
                 let sel = self
                     .picked
                     .as_deref()
-                    .and_then(|key| {
-                        self.candidates.iter().position(|c| fix_pick_key(c) == key)
-                    })
+                    .and_then(|key| self.candidates.iter().position(|c| fix_pick_key(c) == key))
                     .unwrap_or(0);
                 crate::win32::SendMessageW(h, LB_SETCURSEL_W, sel, 0);
             }
@@ -8101,8 +8113,7 @@ impl FixMatchState {
                 self.repopulate_list();
                 self.apply_screen();
             }
-            FixOutcome::SearchDone => {
-            }
+            FixOutcome::SearchDone => {}
             FixOutcome::Latched(status) => {
                 self.status = Some(status);
                 // SAFETY: destroys this dialog; returns without touching `self`
@@ -8938,7 +8949,9 @@ impl UiState {
         let Some(l) = self.layout_card(hwnd) else {
             let capacity = 1usize;
             let max = picker_max_top(self.picker.candidates.len(), capacity);
-            let want = (self.picker.top as i32).saturating_add(rows).clamp(0, max as i32);
+            let want = (self.picker.top as i32)
+                .saturating_add(rows)
+                .clamp(0, max as i32);
             if want as usize == self.picker.top {
                 return false;
             }
@@ -8951,7 +8964,9 @@ impl UiState {
             return false;
         }
         let max = picker_max_top(self.picker.candidates.len(), capacity);
-        let want = (self.picker.top as i32).saturating_add(rows).clamp(0, max as i32);
+        let want = (self.picker.top as i32)
+            .saturating_add(rows)
+            .clamp(0, max as i32);
         if want as usize == self.picker.top {
             return false;
         }
@@ -9069,7 +9084,12 @@ impl UiState {
             &self.scan_speed_state,
             &self.theme_state,
         );
-        let Some(rc) = raw.btns.iter().find(|b| b.id == self.focus_id).map(|b| b.rc) else {
+        let Some(rc) = raw
+            .btns
+            .iter()
+            .find(|b| b.id == self.focus_id)
+            .map(|b| b.rc)
+        else {
             return;
         };
         if rc.bottom <= rc.top || rc.top < origin {
@@ -9099,7 +9119,10 @@ impl UiState {
         }
         let max = picker_max_top(self.picker.candidates.len(), capacity);
         let top = self.picker.top.min(max);
-        let sel = self.picker.selected.min(self.picker.candidates.len().saturating_sub(1));
+        let sel = self
+            .picker
+            .selected
+            .min(self.picker.candidates.len().saturating_sub(1));
         let next = if sel < top {
             sel
         } else if sel >= top + capacity {
@@ -9244,10 +9267,10 @@ impl UiState {
             &self.card_layout_state(),
         );
         if self.picker.open {
-            let top = self
-                .picker
-                .top
-                .min(picker_max_top(self.picker.candidates.len(), picker_capacity(&l, dpi)));
+            let top = self.picker.top.min(picker_max_top(
+                self.picker.candidates.len(),
+                picker_capacity(&l, dpi),
+            ));
             for (pos, rc) in picker_row_rects(&l, self.picker.candidates.len(), top, dpi)
                 .into_iter()
                 .enumerate()
@@ -9294,10 +9317,10 @@ impl UiState {
             &self.card_layout_state(),
         );
         if self.picker.open {
-            let top = self
-                .picker
-                .top
-                .min(picker_max_top(self.picker.candidates.len(), picker_capacity(&l, dpi)));
+            let top = self.picker.top.min(picker_max_top(
+                self.picker.candidates.len(),
+                picker_capacity(&l, dpi),
+            ));
             for (pos, rc) in picker_row_rects(&l, self.picker.candidates.len(), top, dpi)
                 .into_iter()
                 .enumerate()
@@ -9334,12 +9357,7 @@ impl UiState {
     /// but against an explicit layout (no HWND). Press arms the id under the
     /// point, release fires it iff the same id is still under the point —
     /// exactly what the wndproc does. Returns the blocking action, if any.
-    pub fn click_layout(
-        &mut self,
-        layout: &SettingsLayout,
-        x: i32,
-        y: i32,
-    ) -> Option<BlockingUi> {
+    pub fn click_layout(&mut self, layout: &SettingsLayout, x: i32, y: i32) -> Option<BlockingUi> {
         let pressed = button_at_point_above_status(&layout.btns, layout.status.top, x, y);
         if pressed == 0 {
             return None;
@@ -9356,12 +9374,7 @@ impl UiState {
     /// wndproc's `release_at` makes). Result rows select without applying;
     /// Apply only acts with a pick (see `card_picker_match`). Row hits resolve
     /// through [`picker_result_at`], the same table the paint reads.
-    pub fn click_card_layout(
-        &mut self,
-        layout: &CardLayout,
-        x: i32,
-        y: i32,
-    ) -> Option<BlockingUi> {
+    pub fn click_card_layout(&mut self, layout: &CardLayout, x: i32, y: i32) -> Option<BlockingUi> {
         self.click_card_layout_at(layout, x, y, 96)
     }
 
@@ -9743,11 +9756,9 @@ impl UiState {
                 }
                 i32::from(button_at_point_above_status(&l.btns, l.status.top, x, y) != 0)
             }),
-            View::Settings => self
-                .layout_settings(hwnd)
-                .map_or(0, |l| {
-                    i32::from(button_at_point_above_status(&l.btns, l.status.top, x, y) != 0)
-                }),
+            View::Settings => self.layout_settings(hwnd).map_or(0, |l| {
+                i32::from(button_at_point_above_status(&l.btns, l.status.top, x, y) != 0)
+            }),
             View::Main => {
                 let Some(l) = self.layout(hwnd) else {
                     return 0;
@@ -9970,7 +9981,8 @@ impl UiState {
 
     /// Focus the one title/year field. The field is the only text control on
     /// the Card workspace; clicks and Tab both land here.
-    pub fn focus_picker_field(&mut self) {        self.focus_id = BTN_PICKER_FIELD;
+    pub fn focus_picker_field(&mut self) {
+        self.focus_id = BTN_PICKER_FIELD;
         self.invalidate();
     }
 
@@ -9980,10 +9992,7 @@ impl UiState {
     /// [`crate::search::MAX_QUERY_CHARS`] scalar values: a refused character
     /// says why instead of being silently dropped.
     pub fn on_card_char(&mut self, ch: u32) -> bool {
-        if self.cur_view != View::Card
-            || self.focus_id != BTN_PICKER_FIELD
-            || self.picker.busy
-        {
+        if self.cur_view != View::Card || self.focus_id != BTN_PICKER_FIELD || self.picker.busy {
             return false;
         }
         if ch == 8 {
@@ -10200,7 +10209,10 @@ impl UiState {
         if !self.picker.open {
             return false;
         }
-        match (self.picker.selected_candidate(), self.picker.picked.as_deref()) {
+        match (
+            self.picker.selected_candidate(),
+            self.picker.picked.as_deref(),
+        ) {
             (Some(cand), Some(picked)) => picked_row_key(cand) == picked,
             _ => false,
         }
@@ -10464,8 +10476,7 @@ impl UiState {
             }
             VK_TAB => {
                 let dir = if shift { -1 } else { 1 };
-                self.focus_id =
-                    move_focus(self.focus_id, dir, &self.focus_order_now());
+                self.focus_id = move_focus(self.focus_id, dir, &self.focus_order_now());
                 if self.cur_view == View::Settings {
                     self.reveal_settings_focused(hwnd);
                     self.invalidate();
@@ -10759,9 +10770,7 @@ impl UiState {
     /// keyboard-focused, or pinned by Enter/click.
     #[must_use]
     pub fn synopsis_visible(&self) -> bool {
-        self.synopsis_pinned
-            || self.hover_btn == BTN_SYNOPSIS
-            || self.focus_id == BTN_SYNOPSIS
+        self.synopsis_pinned || self.hover_btn == BTN_SYNOPSIS || self.focus_id == BTN_SYNOPSIS
     }
 
     /// Probe-compat for the removed manual kind toggle: drives the derived
@@ -11198,7 +11207,6 @@ impl UiState {
         self.set_status_text(text);
     }
 
-
     /// `onClearMetadata` (`go\settings_sections.go:594`), post-confirm half only:
     /// the modal `confirm_clear` runs OUTSIDE the `UI` guard in `run_blocking_ui`.
     fn apply_clear_metadata(&mut self) {
@@ -11333,7 +11341,6 @@ pub fn build_scan_options(
     }
 }
 
-
 /// `wr` helper: `Rect` -> Win32 `RECT`.
 #[must_use]
 fn wr(rc: Rect) -> windows_sys::Win32::Foundation::RECT {
@@ -11359,7 +11366,6 @@ fn wr(rc: Rect) -> windows_sys::Win32::Foundation::RECT {
 pub fn create_ui_font(height: i32, weight: i32) -> Gdi::HFONT {
     brand::ui(height.abs(), weight)
 }
-
 
 thread_local! {
     /// The current frame's `GpGraphics*` as a raw address (0 = none).
@@ -12268,7 +12274,8 @@ fn paint_button_face(
                 fill_round_rect(hdc, ind, COL_TEXT, sc(R_BAR));
             }
         }
-        BTN_TAB | BTN_TAB_SEL => {            // A segment of a segmented control: one anatomy for the tab strip,
+        BTN_TAB | BTN_TAB_SEL => {
+            // A segment of a segmented control: one anatomy for the tab strip,
             let lit = b.style == BTN_TAB_SEL;
             if lit || (hovered && !disabled) {
                 fill_round_rect(hdc, b.rc, COL_ROW, r);
@@ -12350,14 +12357,12 @@ fn paint_button_face(
 fn paint_button(hdc: Gdi::HDC, b: &UiButton, dpi: i32, button_font: Gdi::HFONT, st: &UiState) {
     let hovered = st.hover_btn == b.id;
     let pressed = st.pressed_btn == b.id;
-    let picker_disabled = b.id == BTN_PICKER_SEARCH
-        && !st.picker.open
-        && !st.picker.search_allowed();
+    let picker_disabled =
+        b.id == BTN_PICKER_SEARCH && !st.picker.open && !st.picker.search_allowed();
     let disabled = !st.scan_blocked_reason(b.id).is_empty() || picker_disabled;
     let dim = disabled || (b.id == BTN_REMOVE && !st.remove_has_target());
     paint_button_face(hdc, b, dpi, button_font, hovered, pressed, disabled, dim);
 }
-
 
 /// `paintScanBar` (`go\window.go:2517`).
 fn paint_scan_bar(hdc: Gdi::HDC, status: Rect, dpi: i32, st: &UiState) {
@@ -12700,7 +12705,14 @@ fn paint_narrow_bar(
     gear_rc: Rect,
     gear_hovered: bool,
 ) {
-    narrow::bar(hdc, bar_rc, dpi, &discord_bar_text(st), gear_rc, gear_hovered);
+    narrow::bar(
+        hdc,
+        bar_rc,
+        dpi,
+        &discord_bar_text(st),
+        gear_rc,
+        gear_hovered,
+    );
 }
 
 /// Narrow Card: bar, hero, search, results panel to the 24px
@@ -12963,7 +12975,10 @@ fn paint_narrow_settings(hdc: Gdi::HDC, rc: Rect, dpi: i32, st: &UiState, l: &Se
             hdc,
             text,
             vis,
-            crate::win32::DT_LEFT | crate::win32::DT_SINGLE_LINE | crate::win32::DT_NO_PREFIX | crate::win32::DT_V_CENTER,
+            crate::win32::DT_LEFT
+                | crate::win32::DT_SINGLE_LINE
+                | crate::win32::DT_NO_PREFIX
+                | crate::win32::DT_V_CENTER,
             cap_font,
             COL_MUTED,
             tracked_px(sc(FS_SET_CAP), brand::TRACK_LABEL),
@@ -12973,11 +12988,31 @@ fn paint_narrow_settings(hdc: Gdi::HDC, rc: Rect, dpi: i32, st: &UiState, l: &Se
     let close_on = st.close_to_tray;
     let row_info = |id: i32| -> Option<(&'static str, &'static str, narrow::NarrowCtl)> {
         match id {
-            BTN_ADD => Some(("Add folder", "Choose a folder to watch for new titles", narrow::NarrowCtl::Chevron)),
-            BTN_SCAN => Some(("Scan now", "Look for new titles in your folders", narrow::NarrowCtl::Chevron)),
-            BTN_REFRESH => Some(("Refresh", "Check your folders for changed titles", narrow::NarrowCtl::Chevron)),
-            BTN_REMOVE => Some(("Remove", "Stop watching the selected folder", narrow::NarrowCtl::Chevron)),
-            BTN_REPORT => Some(("Report", "Save a report of the last scan", narrow::NarrowCtl::Chevron)),
+            BTN_ADD => Some((
+                "Add folder",
+                "Choose a folder to watch for new titles",
+                narrow::NarrowCtl::Chevron,
+            )),
+            BTN_SCAN => Some((
+                "Scan now",
+                "Look for new titles in your folders",
+                narrow::NarrowCtl::Chevron,
+            )),
+            BTN_REFRESH => Some((
+                "Refresh",
+                "Check your folders for changed titles",
+                narrow::NarrowCtl::Chevron,
+            )),
+            BTN_REMOVE => Some((
+                "Remove",
+                "Stop watching the selected folder",
+                narrow::NarrowCtl::Chevron,
+            )),
+            BTN_REPORT => Some((
+                "Report",
+                "Save a report of the last scan",
+                narrow::NarrowCtl::Chevron,
+            )),
             BTN_DISCORD => Some((
                 "Discord connection",
                 "Show what is playing on your profile",
@@ -12993,7 +13028,11 @@ fn paint_narrow_settings(hdc: Gdi::HDC, rc: Rect, dpi: i32, st: &UiState, l: &Se
                 "Launch Potflix when Windows starts",
                 narrow::NarrowCtl::Toggle(st.startup_state),
             )),
-            BTN_CLEAR_CACHE => Some(("Clear metadata", "Drop every saved match", narrow::NarrowCtl::Chevron)),
+            BTN_CLEAR_CACHE => Some((
+                "Clear metadata",
+                "Drop every saved match",
+                narrow::NarrowCtl::Chevron,
+            )),
             _ => None,
         }
     };
@@ -13017,7 +13056,10 @@ fn paint_narrow_settings(hdc: Gdi::HDC, rc: Rect, dpi: i32, st: &UiState, l: &Se
         }
     }
     if !theme_done
-        && let (Some(amoled), Some(dark)) = (l.settings_btn(BTN_THEME_AMOLED), l.settings_btn(BTN_THEME_DARK))
+        && let (Some(amoled), Some(dark)) = (
+            l.settings_btn(BTN_THEME_AMOLED),
+            l.settings_btn(BTN_THEME_DARK),
+        )
     {
         let top = amoled.top.min(dark.top);
         let band = Rect {
@@ -13039,7 +13081,16 @@ fn paint_narrow_settings(hdc: Gdi::HDC, rc: Rect, dpi: i32, st: &UiState, l: &Se
                 if (b.id == BTN_THEME_AMOLED || b.id == BTN_THEME_DARK)
                     && let Some(seg) = clip_rect_above_status(b.rc, status_top)
                 {
-                    paint_button(hdc, &UiButton { rc: seg, ..b.clone() }, dpi, button_font, st);
+                    paint_button(
+                        hdc,
+                        &UiButton {
+                            rc: seg,
+                            ..b.clone()
+                        },
+                        dpi,
+                        button_font,
+                        st,
+                    );
                 }
             }
             theme_done = true;
@@ -13114,14 +13165,7 @@ fn card_preview_model(st: &UiState) -> (SurfacePreview, bool) {
         String::new()
     };
     let duration = parse_length_ms(&st.preview_length());
-    let mut model = surface_preview(
-        &act,
-        have,
-        &synopsis,
-        preview_now_ms(),
-        duration,
-        true,
-    );
+    let mut model = surface_preview(&act, have, &synopsis, preview_now_ms(), duration, true);
     model.art &= crate::artwork::is_cached(&model.art_url);
     (model, have)
 }
@@ -13218,7 +13262,9 @@ fn picker_result_at(
         return None;
     }
     let capacity = picker_capacity(l, dpi);
-    let top = picker.top.min(picker_max_top(picker.candidates.len(), capacity));
+    let top = picker
+        .top
+        .min(picker_max_top(picker.candidates.len(), capacity));
     picker_row_rects(l, picker.candidates.len(), top, dpi)
         .into_iter()
         .position(|r| pt_in_rect(r, x, y))
@@ -13268,7 +13314,11 @@ fn paint_picker_field(
         },
         fmt,
         font,
-        if picker.query.is_empty() { COL_MUTED } else { COL_TEXT },
+        if picker.query.is_empty() {
+            COL_MUTED
+        } else {
+            COL_TEXT
+        },
     );
     if counter_w > 0 {
         let at_limit = picker.query_len() >= crate::search::MAX_QUERY_CHARS;
@@ -13328,12 +13378,21 @@ fn paint_picker_results(
     body: Gdi::HFONT,
     hint: Gdi::HFONT,
 ) {
-    if !picker.open || picker.candidates.is_empty() || l.picker_results.bottom <= l.picker_results.top {
+    if !picker.open
+        || picker.candidates.is_empty()
+        || l.picker_results.bottom <= l.picker_results.top
+    {
         return;
     }
     let sc = |v: i32| scale_px(dpi, v);
     fill_round_rect(hdc, l.picker_results, COL_CARD, sc(R_PANEL));
-    stroke_round_rect_w(hdc, l.picker_results, COL_BORDER, sc(R_PANEL), sc(STROKE_HAIR));
+    stroke_round_rect_w(
+        hdc,
+        l.picker_results,
+        COL_BORDER,
+        sc(R_PANEL),
+        sc(STROKE_HAIR),
+    );
     let head = Rect {
         left: l.picker_results.left + sc(SP_3),
         top: l.picker_results.top + sc(SP_2),
@@ -13348,8 +13407,19 @@ fn paint_picker_results(
         hint,
         COL_MUTED,
     );
-    let rows = picker_row_rects(l, picker.candidates.len(), picker.top.min(picker_max_top(picker.candidates.len(), picker_capacity(l, dpi))), dpi);
-    let top = picker.top.min(picker_max_top(picker.candidates.len(), picker_capacity(l, dpi)));
+    let rows = picker_row_rects(
+        l,
+        picker.candidates.len(),
+        picker.top.min(picker_max_top(
+            picker.candidates.len(),
+            picker_capacity(l, dpi),
+        )),
+        dpi,
+    );
+    let top = picker.top.min(picker_max_top(
+        picker.candidates.len(),
+        picker_capacity(l, dpi),
+    ));
     for (pos, rc) in rows.iter().enumerate() {
         let Some(c) = picker.candidates.get(top + pos) else {
             break;
@@ -13375,7 +13445,9 @@ fn paint_picker_results(
             left: l.picker_results.right - inset,
             top: l.picker_results.top + sc(SP_2),
             right: l.picker_results.right - inset + sb_w,
-            bottom: rows.last().map_or(l.picker_results.top + sc(SP_2), |r| r.bottom),
+            bottom: rows
+                .last()
+                .map_or(l.picker_results.top + sc(SP_2), |r| r.bottom),
         };
         let thumb = scrollbar_thumb(
             track,
@@ -13451,8 +13523,11 @@ fn paint_preview_timer(
         bottom: rect.bottom,
         ..rect
     };
-    let fmt = crate::win32::DT_LEFT | crate::win32::DT_SINGLE_LINE | crate::win32::DT_NO_PREFIX
-        | crate::win32::DT_V_CENTER | crate::win32::DT_END_ELLIPSIS;
+    let fmt = crate::win32::DT_LEFT
+        | crate::win32::DT_SINGLE_LINE
+        | crate::win32::DT_NO_PREFIX
+        | crate::win32::DT_V_CENTER
+        | crate::win32::DT_END_ELLIPSIS;
     draw_ui_text(hdc, &clock.left, labels, fmt, hint, COL_MUTED);
     let right = Rect {
         left: labels.left + (labels.right - labels.left) / 2,
@@ -13462,8 +13537,11 @@ fn paint_preview_timer(
         hdc,
         &clock.right,
         right,
-        crate::win32::DT_RIGHT | crate::win32::DT_SINGLE_LINE | crate::win32::DT_NO_PREFIX
-            | crate::win32::DT_V_CENTER | crate::win32::DT_END_ELLIPSIS,
+        crate::win32::DT_RIGHT
+            | crate::win32::DT_SINGLE_LINE
+            | crate::win32::DT_NO_PREFIX
+            | crate::win32::DT_V_CENTER
+            | crate::win32::DT_END_ELLIPSIS,
         hint,
         COL_MUTED,
     );
@@ -13496,7 +13574,14 @@ fn paint_member_surface(
         right: rc.right - pad,
         bottom: rc.top + sc(SP_2) + sc(16),
     };
-    draw_ui_text(hdc, "Members", head, crate::win32::DT_LEFT | crate::win32::DT_SINGLE_LINE, label, COL_MUTED);
+    draw_ui_text(
+        hdc,
+        "Members",
+        head,
+        crate::win32::DT_LEFT | crate::win32::DT_SINGLE_LINE,
+        label,
+        COL_MUTED,
+    );
     if preview_is_empty(have, p) {
         draw_ui_text(
             hdc,
@@ -13529,14 +13614,28 @@ fn paint_member_surface(
         right: rc.right - pad,
         bottom: row_top + sc(16),
     };
-    draw_ui_text(hdc, "You", name, crate::win32::DT_LEFT | crate::win32::DT_SINGLE_LINE, hint, COL_MUTED);
+    draw_ui_text(
+        hdc,
+        "You",
+        name,
+        crate::win32::DT_LEFT | crate::win32::DT_SINGLE_LINE,
+        hint,
+        COL_MUTED,
+    );
     let watching = Rect {
         left: text_left,
         top: name.bottom + sc(1),
         right: rc.right - pad,
         bottom: name.bottom + sc(1) + sc(18),
     };
-    draw_ui_text(hdc, &p.header, watching, crate::win32::DT_LEFT | crate::win32::DT_SINGLE_LINE | crate::win32::DT_END_ELLIPSIS, body, COL_TEXT);
+    draw_ui_text(
+        hdc,
+        &p.header,
+        watching,
+        crate::win32::DT_LEFT | crate::win32::DT_SINGLE_LINE | crate::win32::DT_END_ELLIPSIS,
+        body,
+        COL_TEXT,
+    );
     let mut echo = String::new();
     for line in [&p.details, &p.state] {
         if !line.is_empty() {
@@ -13553,7 +13652,14 @@ fn paint_member_surface(
             right: rc.right - pad,
             bottom: watching.bottom + sc(14),
         };
-        draw_ui_text(hdc, &echo, e, crate::win32::DT_LEFT | crate::win32::DT_SINGLE_LINE | crate::win32::DT_END_ELLIPSIS, hint, COL_MUTED);
+        draw_ui_text(
+            hdc,
+            &echo,
+            e,
+            crate::win32::DT_LEFT | crate::win32::DT_SINGLE_LINE | crate::win32::DT_END_ELLIPSIS,
+            hint,
+            COL_MUTED,
+        );
     }
     if p.clock.timer {
         let bar = Rect {
@@ -13609,7 +13715,8 @@ fn paint_profile_surface(
         );
         return;
     }
-    if identity {        let banner = Rect {
+    if identity {
+        let banner = Rect {
             left: rc.left,
             top: rc.top,
             right: rc.right,
@@ -13624,7 +13731,14 @@ fn paint_profile_surface(
         };
         fill_round_rect(hdc, avatar, COL_CARD, sc(R_CTRL));
         stroke_round_rect_w(hdc, avatar, COL_MUTED, sc(R_CTRL), sc(STROKE_HAIR));
-        draw_ui_text(hdc, "You", avatar, crate::win32::DT_CENTER | crate::win32::DT_SINGLE_LINE | crate::win32::DT_V_CENTER, hint, COL_MUTED);
+        draw_ui_text(
+            hdc,
+            "You",
+            avatar,
+            crate::win32::DT_CENTER | crate::win32::DT_SINGLE_LINE | crate::win32::DT_V_CENTER,
+            hint,
+            COL_MUTED,
+        );
         let name_top = avatar.bottom + sc(SP_1);
         let name = Rect {
             left: rc.left + pad,
@@ -13632,7 +13746,14 @@ fn paint_profile_surface(
             right: rc.right - pad,
             bottom: name_top + sc(18),
         };
-        draw_ui_text(hdc, "You", name, crate::win32::DT_LEFT | crate::win32::DT_SINGLE_LINE, label, COL_TEXT);
+        draw_ui_text(
+            hdc,
+            "You",
+            name,
+            crate::win32::DT_LEFT | crate::win32::DT_SINGLE_LINE,
+            label,
+            COL_TEXT,
+        );
         let handle = Rect {
             top: name.bottom,
             bottom: (name.bottom + sc(14)).min(rc.bottom),
@@ -13655,10 +13776,24 @@ fn paint_profile_surface(
     };
     paint_media_title(hdc, &p.header, header, dpi, COL_TEXT, title, false);
     if !p.details.is_empty() {
-        draw_ui_text(hdc, &p.details, details, crate::win32::DT_LEFT | crate::win32::DT_SINGLE_LINE | crate::win32::DT_END_ELLIPSIS, body, COL_MUTED);
+        draw_ui_text(
+            hdc,
+            &p.details,
+            details,
+            crate::win32::DT_LEFT | crate::win32::DT_SINGLE_LINE | crate::win32::DT_END_ELLIPSIS,
+            body,
+            COL_MUTED,
+        );
     }
     if !p.state.is_empty() {
-        draw_ui_text(hdc, &p.state, state, crate::win32::DT_LEFT | crate::win32::DT_SINGLE_LINE | crate::win32::DT_END_ELLIPSIS, body, COL_MUTED);
+        draw_ui_text(
+            hdc,
+            &p.state,
+            state,
+            crate::win32::DT_LEFT | crate::win32::DT_SINGLE_LINE | crate::win32::DT_END_ELLIPSIS,
+            body,
+            COL_MUTED,
+        );
     }
     if p.clock.timer {
         let bar = Rect {
@@ -13701,7 +13836,14 @@ fn paint_activity_surface(
         right: rc.right - pad,
         bottom: rc.top + sc(SP_3) + sc(18),
     };
-    draw_ui_text(hdc, "Activity", head, crate::win32::DT_LEFT | crate::win32::DT_SINGLE_LINE, label, COL_MUTED);
+    draw_ui_text(
+        hdc,
+        "Activity",
+        head,
+        crate::win32::DT_LEFT | crate::win32::DT_SINGLE_LINE,
+        label,
+        COL_MUTED,
+    );
     if preview_is_empty(have, p) {
         draw_ui_text(
             hdc,
@@ -13737,7 +13879,14 @@ fn paint_activity_surface(
         ..hdr
     };
     if !p.details.is_empty() {
-        draw_ui_text(hdc, &p.details, det, crate::win32::DT_LEFT | crate::win32::DT_SINGLE_LINE | crate::win32::DT_END_ELLIPSIS, body, COL_MUTED);
+        draw_ui_text(
+            hdc,
+            &p.details,
+            det,
+            crate::win32::DT_LEFT | crate::win32::DT_SINGLE_LINE | crate::win32::DT_END_ELLIPSIS,
+            body,
+            COL_MUTED,
+        );
     }
     let sta = Rect {
         top: det.bottom,
@@ -13745,7 +13894,14 @@ fn paint_activity_surface(
         ..hdr
     };
     if !p.state.is_empty() {
-        draw_ui_text(hdc, &p.state, sta, crate::win32::DT_LEFT | crate::win32::DT_SINGLE_LINE | crate::win32::DT_END_ELLIPSIS, body, COL_MUTED);
+        draw_ui_text(
+            hdc,
+            &p.state,
+            sta,
+            crate::win32::DT_LEFT | crate::win32::DT_SINGLE_LINE | crate::win32::DT_END_ELLIPSIS,
+            body,
+            COL_MUTED,
+        );
     }
     if p.clock.timer {
         let bar = Rect {
@@ -13770,7 +13926,14 @@ fn paint_activity_surface(
         right: rc.right - pad,
         bottom: (syn_top + sc(16)).min(rc.bottom),
     };
-    draw_ui_text(hdc, "Synopsis \u{b7} local only", syn_label, crate::win32::DT_LEFT | crate::win32::DT_SINGLE_LINE, hint, COL_MUTED);
+    draw_ui_text(
+        hdc,
+        "Synopsis \u{b7} local only",
+        syn_label,
+        crate::win32::DT_LEFT | crate::win32::DT_SINGLE_LINE,
+        hint,
+        COL_MUTED,
+    );
     let syn_body = Rect {
         left: rc.left + pad,
         top: syn_label.bottom + sc(SP_1),
@@ -13909,8 +14072,17 @@ fn paint_card_view(hdc: Gdi::HDC, rc: Rect, dpi: i32, st: &UiState) {
     }
     for lab in &l.labels {
         match lab.id.as_str() {
-            "card.preview-label" => draw_ui_text(hdc, "Discord preview", lab.rc, fmt_left, hint_font, COL_MUTED),
-            "card.designer" => draw_ui_text(hdc, "RPC designer", lab.rc, fmt_left, title_font, COL_TEXT),
+            "card.preview-label" => draw_ui_text(
+                hdc,
+                "Discord preview",
+                lab.rc,
+                fmt_left,
+                hint_font,
+                COL_MUTED,
+            ),
+            "card.designer" => {
+                draw_ui_text(hdc, "RPC designer", lab.rc, fmt_left, title_font, COL_TEXT)
+            }
             "card.context" => {
                 let context = if have {
                     let kind = if st.displayed_card_kind().is_movie() {
@@ -13918,7 +14090,11 @@ fn paint_card_view(hdc: Gdi::HDC, rc: Rect, dpi: i32, st: &UiState) {
                     } else {
                         "TV episode"
                     };
-                    format!("{} \u{b7} {}", model.header.trim_start_matches("Watching "), kind)
+                    format!(
+                        "{} \u{b7} {}",
+                        model.header.trim_start_matches("Watching "),
+                        kind
+                    )
                 } else {
                     "Nothing playing".to_string()
                 };
@@ -13933,7 +14109,9 @@ fn paint_card_view(hdc: Gdi::HDC, rc: Rect, dpi: i32, st: &UiState) {
 
     if l.wide {
         let [member, profile, activity] = l.surfaces;
-        paint_member_surface(hdc, member, dpi, &model, have, body_font, hint_font, label_font);
+        paint_member_surface(
+            hdc, member, dpi, &model, have, body_font, hint_font, label_font,
+        );
         paint_profile_surface(
             hdc,
             profile,
@@ -13984,8 +14162,16 @@ fn paint_card_view(hdc: Gdi::HDC, rc: Rect, dpi: i32, st: &UiState) {
             rows.push(format!("name: {}", act.name));
             rows.push(format!(
                 "details: {}  \u{b7}  state: {}",
-                if act.details.is_empty() { "-" } else { &act.details },
-                if act.state.is_empty() { "-" } else { &act.state }
+                if act.details.is_empty() {
+                    "-"
+                } else {
+                    &act.details
+                },
+                if act.state.is_empty() {
+                    "-"
+                } else {
+                    &act.state
+                }
             ));
             let art = if act.large_image.is_empty() {
                 "none"
@@ -14014,9 +14200,9 @@ fn paint_card_view(hdc: Gdi::HDC, rc: Rect, dpi: i32, st: &UiState) {
         }
     } else {
         match st.preview_surface {
-            PreviewSurface::Member => {
-                paint_member_surface(hdc, l.preview, dpi, &model, have, body_font, hint_font, label_font)
-            }
+            PreviewSurface::Member => paint_member_surface(
+                hdc, l.preview, dpi, &model, have, body_font, hint_font, label_font,
+            ),
             PreviewSurface::Profile => paint_profile_surface(
                 hdc,
                 l.preview,
@@ -14111,7 +14297,6 @@ fn paint_card_view(hdc: Gdi::HDC, rc: Rect, dpi: i32, st: &UiState) {
         Gdi::DeleteObject(label_font);
     }
 }
-
 
 /// `mainClassName` (`go\window.go:35`).
 pub const MAIN_CLASS_NAME: &str = "PotflixMainWnd";
@@ -14288,7 +14473,8 @@ fn min_track_size(view: View, dpi: i32) -> (i32, i32) {
 }
 
 /// `createMainWindow` (`go\window.go:284`).
-pub fn create_main_window() -> Result<(), String> {    use windows_sys::Win32::UI::WindowsAndMessaging::{
+pub fn create_main_window() -> Result<(), String> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
         AdjustWindowRectEx, CreateWindowExW, RegisterClassExW, WNDCLASSEXW,
     };
     set_live_theme(app_support::config::load_config().effective_theme());
@@ -14501,8 +14687,7 @@ pub unsafe extern "system" fn main_wnd_proc(
             if lparam != 0 {
                 #[allow(clippy::cast_ptr_alignment)]
                 let mmi = unsafe {
-                    &mut *(lparam
-                        as *mut windows_sys::Win32::UI::WindowsAndMessaging::MINMAXINFO)
+                    &mut *(lparam as *mut windows_sys::Win32::UI::WindowsAndMessaging::MINMAXINFO)
                 };
                 let (w, h) = min_track_size(ui().cur_view, window_dpi(hwnd));
                 mmi.ptMinTrackSize.x = w;
@@ -14662,7 +14847,6 @@ fn track_mouse_leave(hwnd: HWND) {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     #![allow(clippy::field_reassign_with_default)]
@@ -14713,8 +14897,6 @@ mod tests {
     }
 
     const NULL: HWND = std::ptr::null_mut();
-
-
 
     #[test]
     fn pt_in_rect_boundaries() {
@@ -15078,7 +15260,14 @@ mod tests {
 
     #[test]
     fn settings_hit_test() {
-        let l = compute_settings_layout(MAIN_CLIENT_W, MAIN_CLIENT_H, 96, false, "balanced", "amoled");
+        let l = compute_settings_layout(
+            MAIN_CLIENT_W,
+            MAIN_CLIENT_H,
+            96,
+            false,
+            "balanced",
+            "amoled",
+        );
         assert_eq!(l.btns.len(), 9);
         for id in [
             BTN_DISCORD,
@@ -15125,8 +15314,16 @@ mod tests {
                 );
             }
         }
-        let off = compute_settings_layout(MAIN_CLIENT_W, MAIN_CLIENT_H, 96, false, "balanced", "amoled");
-        let on = compute_settings_layout(MAIN_CLIENT_W, MAIN_CLIENT_H, 96, true, "balanced", "amoled");
+        let off = compute_settings_layout(
+            MAIN_CLIENT_W,
+            MAIN_CLIENT_H,
+            96,
+            false,
+            "balanced",
+            "amoled",
+        );
+        let on =
+            compute_settings_layout(MAIN_CLIENT_W, MAIN_CLIENT_H, 96, true, "balanced", "amoled");
         assert!(r_eq(
             off.settings_btn(BTN_STARTUP).unwrap(),
             on.settings_btn(BTN_STARTUP).unwrap()
@@ -15139,17 +15336,28 @@ mod tests {
             on.btns.iter().find(|b| b.id == BTN_STARTUP).unwrap().label,
             "[x] Start with Windows"
         );
-        let lib_idx = l.labels.iter().position(|x| x.id == "settings.lib").unwrap();
+        let lib_idx = l
+            .labels
+            .iter()
+            .position(|x| x.id == "settings.lib")
+            .unwrap();
         let lib_top = l.labels[lib_idx].rc.bottom;
         let rc = l.settings_btn(BTN_CLEAR_CACHE).unwrap();
-        assert!(rc.top >= lib_top, "Clear metadata left the LIBRARY group: {rc:?}");
+        assert!(
+            rc.top >= lib_top,
+            "Clear metadata left the LIBRARY group: {rc:?}"
+        );
         for id in [BTN_CLEAR_INDEX, BTN_EXPORT, BTN_IMPORT, BTN_OPEN_LOG] {
             assert!(
                 l.settings_btn(id).is_none(),
                 "library id {id} is gone from Settings"
             );
         }
-        let beh_idx = l.labels.iter().position(|x| x.id == "settings.behaviour").unwrap();
+        let beh_idx = l
+            .labels
+            .iter()
+            .position(|x| x.id == "settings.behaviour")
+            .unwrap();
         let rc = l.settings_btn(BTN_STARTUP).unwrap();
         assert_eq!(rc.left, l.labels[beh_idx].rc.left);
         assert_eq!(rc.right, l.labels[beh_idx].rc.right);
@@ -15208,9 +15416,7 @@ mod tests {
             }
             for (i, a) in srects.iter().enumerate() {
                 for b in srects.iter().skip(i + 1) {
-                    let chrome = |id: &str| {
-                        id == "settings.status" || id == "settings.title"
-                    };
+                    let chrome = |id: &str| id == "settings.status" || id == "settings.title";
                     if chrome(&a.id) || chrome(&b.id) {
                         continue;
                     }
@@ -15252,11 +15458,11 @@ mod tests {
     #[test]
     fn card_list_actions_are_tab_stops_with_advanced_closed() {
         let closed = card_focus_order_for(false, true, true);
-        for id in [
-            BTN_FIX_MATCH,
-            BTN_PICKER_APPLY,
-        ] {
-            assert!(closed.contains(&id), "a visible Card action {id} is a Tab stop");
+        for id in [BTN_FIX_MATCH, BTN_PICKER_APPLY] {
+            assert!(
+                closed.contains(&id),
+                "a visible Card action {id} is a Tab stop"
+            );
         }
         for id in [85, 81, 82, 87, 88] {
             assert!(
@@ -15285,7 +15491,11 @@ mod tests {
         assert!(no_player.contains(&BTN_PICKER_APPLY));
         let at_rest = card_focus_order_for(false, false, false);
         assert!(at_rest.contains(&BTN_FIX_MATCH) && at_rest.contains(&BTN_PICKER_APPLY));
-        assert_eq!(at_rest, card_focus_order(), "the at-rest order is unchanged");
+        assert_eq!(
+            at_rest,
+            card_focus_order(),
+            "the at-rest order is unchanged"
+        );
 
         let cand = Candidate {
             kind: Kind::MOVIE,
@@ -15312,7 +15522,10 @@ mod tests {
         st.picker.pick_row(picked_row_key(&st.picker.candidates[0]));
         let state = st.card_layout_state();
         assert!(state.has_selection && !state.advanced);
-        assert!(state.playing, "the walk needs a live title for the hero Fix");
+        assert!(
+            state.playing,
+            "the walk needs a live title for the hero Fix"
+        );
         let want = card_focus_order_for(state.advanced, state.has_selection, state.can_apply);
         let hwnd = std::ptr::null_mut();
         // Tab direction is stated, never sniffed: the plain `on_settings_key_down`
@@ -15343,7 +15556,10 @@ mod tests {
             want,
             "the Tab walk must be exactly the visible stop list"
         );
-        assert!(walk.contains(&BTN_FIX_MATCH), "the visible repair action is reachable");
+        assert!(
+            walk.contains(&BTN_FIX_MATCH),
+            "the visible repair action is reachable"
+        );
         app_support::config::set_live_now_playing(None);
     }
 
@@ -17197,11 +17413,7 @@ mod tests {
         assert!(metadata::cache::cache_has(&meta_s, key));
 
         seed_index();
-        crate::settings::clear_metadata_cache(
-            &meta_s,
-            &base.join("search-cache.json"),
-        )
-        .unwrap();
+        crate::settings::clear_metadata_cache(&meta_s, &base.join("search-cache.json")).unwrap();
         assert!(!metadata::cache::cache_has(&meta_s, key));
         assert_eq!(library::scanindex::load_scan_index(&idx_s).len(), 1);
     }
@@ -17243,7 +17455,6 @@ mod tests {
         );
         assert!(path.to_string_lossy().to_lowercase().contains("potflix"));
     }
-
 
     #[test]
     fn card_view_switch() {
@@ -17333,12 +17544,10 @@ mod tests {
                 true,
                 false,
             );
-            for id in [
-                BTN_PICKER_FIELD,
-                BTN_PICKER_SEARCH,
-                BTN_PICKER_APPLY,
-            ] {
-                let rc = open.card_btn(id).unwrap_or_else(|| panic!("id {id} missing"));
+            for id in [BTN_PICKER_FIELD, BTN_PICKER_SEARCH, BTN_PICKER_APPLY] {
+                let rc = open
+                    .card_btn(id)
+                    .unwrap_or_else(|| panic!("id {id} missing"));
                 assert!(
                     rc.right <= MAIN_CLIENT_W
                         && rc.bottom <= MAIN_CLIENT_H
@@ -17347,7 +17556,11 @@ mod tests {
                     "id {id} escapes: {rc:?}"
                 );
                 assert_eq!(
-                    button_at_point(&open.btns, (rc.left + rc.right) / 2, (rc.top + rc.bottom) / 2),
+                    button_at_point(
+                        &open.btns,
+                        (rc.left + rc.right) / 2,
+                        (rc.top + rc.bottom) / 2
+                    ),
                     id
                 );
             }
@@ -17379,7 +17592,12 @@ mod tests {
                 .collect();
             for (i, a) in visible.iter().enumerate() {
                 for b in visible.iter().skip(i + 1) {
-                    assert!(!rects_intersect(a.rc, b.rc), "{} and {} overlap", a.id, b.id);
+                    assert!(
+                        !rects_intersect(a.rc, b.rc),
+                        "{} and {} overlap",
+                        a.id,
+                        b.id
+                    );
                 }
             }
             assert_eq!(l.rows.len(), 2);
@@ -17392,10 +17610,7 @@ mod tests {
                     "hero row escapes the hero: {r:?}"
                 );
             }
-            assert!(
-                l.labels.is_empty(),
-                "narrow Card carries no section labels"
-            );
+            assert!(l.labels.is_empty(), "narrow Card carries no section labels");
             assert!(
                 l.header.bottom <= l.object.top
                     && l.object.bottom <= l.picker_bar.top
@@ -17662,8 +17877,7 @@ mod tests {
             card.large_text
         );
         assert!(
-            card.large_text.ends_with('\u{2026}')
-                && card.large_text.encode_utf16().count() <= 128,
+            card.large_text.ends_with('\u{2026}') && card.large_text.encode_utf16().count() <= 128,
             "snippet must be capped and explicitly ellipsized: {:?}",
             card.large_text
         );
@@ -17895,9 +18109,11 @@ mod tests {
                 );
             }
             let ns = states.len() as i32;
-            for b in l.btns.iter().filter(|b| {
-                (BTN_CARD_STATE_AT..BTN_CARD_STATE_AT + ns).contains(&b.id)
-            }) {
+            for b in l
+                .btns
+                .iter()
+                .filter(|b| (BTN_CARD_STATE_AT..BTN_CARD_STATE_AT + ns).contains(&b.id))
+            {
                 if let Some((line, id)) = card_preset_for_button(b.id) {
                     assert_eq!(b.style, card_preset_style(line, &id, &spec));
                 }
@@ -18031,7 +18247,14 @@ mod tests {
             l.btns.iter().all(|b| !(30..34).contains(&b.id)),
             "a Details button is still laid out on the Card"
         );
-        let s = compute_settings_layout(MAIN_CLIENT_W, MAIN_CLIENT_H, 96, false, "balanced", "amoled");
+        let s = compute_settings_layout(
+            MAIN_CLIENT_W,
+            MAIN_CLIENT_H,
+            96,
+            false,
+            "balanced",
+            "amoled",
+        );
         assert!(
             s.btns.iter().all(|b| !(30..34).contains(&b.id)),
             "a Details button is still laid out in Settings"
@@ -18072,7 +18295,9 @@ mod tests {
             "the State preset hides until the wide disclosure opens"
         );
         assert!(
-            !card_focus_order_with(true).iter().any(|id| (30..34).contains(id)),
+            !card_focus_order_with(true)
+                .iter()
+                .any(|id| (30..34).contains(id)),
             "a Details id is still a focus stop"
         );
     }
@@ -18331,7 +18556,6 @@ mod tests {
             0
         );
     }
-
 
     #[test]
     fn scan_progress_text_folders() {
@@ -18651,13 +18875,19 @@ mod tests {
         assert!(scan_refresh_enabled(false));
     }
 
-
     /// Owner order 2026-11-03: Scan speed has no Settings row. The layout
     /// carries no scan segment and no SCAN caption; the profile still
     /// persists through the settings core (covered in `settings::tests`).
     #[test]
     fn settings_scan_hit_test() {
-        let l = compute_settings_layout(MAIN_CLIENT_W, MAIN_CLIENT_H, 96, false, "balanced", "amoled");
+        let l = compute_settings_layout(
+            MAIN_CLIENT_W,
+            MAIN_CLIENT_H,
+            96,
+            false,
+            "balanced",
+            "amoled",
+        );
         assert_eq!(l.btns.len(), 9);
         for id in [BTN_SCAN_GENTLE, BTN_SCAN_BALANCED, BTN_SCAN_TURBO] {
             assert!(
@@ -18990,7 +19220,6 @@ mod tests {
         );
     }
 
-
     fn fix_candidate(
         title: &str,
         year: i32,
@@ -19269,8 +19498,6 @@ mod tests {
         );
     }
 
-
-
     fn fix_series_candidate() -> Candidate {
         Candidate {
             kind: Kind::SERIES,
@@ -19419,8 +19646,8 @@ mod tests {
             let path = fix_movie_path();
             let movie_key = metadata::overrides::movie_key(&path);
             assert!(!movie_key.is_empty());
-            let mut store = metadata::overrides::load()
-                .unwrap_or_else(|_| metadata::overrides::Store::empty());
+            let mut store =
+                metadata::overrides::load().unwrap_or_else(|_| metadata::overrides::Store::empty());
             store
                 .put(Override {
                     scope: Scope::Movie,
@@ -19472,8 +19699,8 @@ mod tests {
             let path = fix_series_path();
             let show_key = metadata::overrides::series_key_for(&path).unwrap();
             let season_key = metadata::overrides::season_key_for(&path).unwrap();
-            let mut store = metadata::overrides::load()
-                .unwrap_or_else(|_| metadata::overrides::Store::empty());
+            let mut store =
+                metadata::overrides::load().unwrap_or_else(|_| metadata::overrides::Store::empty());
             for (scope, key) in [(Scope::Series, show_key), (Scope::Season, season_key)] {
                 store
                     .put(Override {
@@ -19499,7 +19726,11 @@ mod tests {
                 "the Movie choice offers no Series/Season radios"
             );
             let (scope, key) = st.selected_target().expect("movie target");
-            assert_eq!(scope, Scope::Movie, "series file + Movie choice saves Movie");
+            assert_eq!(
+                scope,
+                Scope::Movie,
+                "series file + Movie choice saves Movie"
+            );
             fix_match_save_provisional(&fix_movie_candidate(), scope, &key, &path)
                 .expect("movie correction");
             let store = metadata::overrides::load().expect("reload");
@@ -19525,10 +19756,7 @@ mod tests {
                 .to_string_lossy()
                 .into_owned();
             assert_eq!(
-                store
-                    .resolve_for(&sibling)
-                    .expect("series latch")
-                    .scope,
+                store.resolve_for(&sibling).expect("series latch").scope,
                 Scope::Series,
                 "the show latch still serves the other episodes"
             );
@@ -19547,8 +19775,7 @@ mod tests {
         );
         let anilist = fix_candidate("Show", 2020, Kind::SERIES, "anilist", 0);
         assert!(!fix_candidate_is_movie(&anilist));
-        let mut unknown_table =
-            fix_candidate("Show", 2020, Kind::UNKNOWN, "cinemeta", 3);
+        let mut unknown_table = fix_candidate("Show", 2020, Kind::UNKNOWN, "cinemeta", 3);
         assert!(!fix_candidate_is_movie(&unknown_table));
         unknown_table.episode_count = 0;
         unknown_table.provider = "tvmaze".to_string();
@@ -19580,7 +19807,10 @@ mod tests {
         st.candidates.clear();
         st.searched = false;
         assert!(!st.sync_scope_to_selection(), "the TV table is stable");
-        assert!(!st.effective_is_movie(), "the TV choice survives an empty search");
+        assert!(
+            !st.effective_is_movie(),
+            "the TV choice survives an empty search"
+        );
         let (scope, _) = st.selected_target().expect("series-kind target");
         assert!(scope != Scope::Movie);
     }
@@ -19618,7 +19848,13 @@ mod tests {
         );
         let (scope, _) = st.selected_target().expect("series-kind target");
         assert!(scope != Scope::Movie);
-        st.candidates = vec![fix_candidate("Other Show", 2021, Kind::SERIES, "anilist", 5)];
+        st.candidates = vec![fix_candidate(
+            "Other Show",
+            2021,
+            Kind::SERIES,
+            "anilist",
+            5,
+        )];
         assert!(!st.effective_is_movie());
         assert!(!st.sync_scope_to_selection());
     }
@@ -19693,8 +19929,8 @@ mod tests {
         crate::test_env::EnvGuard::with_scratch("fix-put-correction", |_dir| {
             let path = fix_series_path();
             let movie_key = metadata::overrides::movie_key(&path);
-            let mut store = metadata::overrides::load()
-                .unwrap_or_else(|_| metadata::overrides::Store::empty());
+            let mut store =
+                metadata::overrides::load().unwrap_or_else(|_| metadata::overrides::Store::empty());
             store
                 .put(Override {
                     scope: Scope::Movie,
@@ -20095,10 +20331,7 @@ mod tests {
                 PreviewSurface::default(),
             );
             if l.wide {
-                assert!(
-                    l.preview.bottom > l.preview.top,
-                    "dpi {dpi}: empty preview"
-                );
+                assert!(l.preview.bottom > l.preview.top, "dpi {dpi}: empty preview");
                 assert_eq!(l.rows.len(), 3, "dpi {dpi}: media rows");
             } else {
                 assert_eq!(l.rows.len(), 2, "dpi {dpi}: hero rows");
@@ -20111,10 +20344,7 @@ mod tests {
                         "dpi {dpi}: hero row outside the hero: {r:?}"
                     );
                 }
-                assert!(
-                    l.title.bottom <= l.meta.top,
-                    "dpi {dpi}: hero rows overlap"
-                );
+                assert!(l.title.bottom <= l.meta.top, "dpi {dpi}: hero rows overlap");
                 assert!(
                     l.art.left >= l.object.left
                         && l.art.right <= l.object.right
@@ -20190,13 +20420,7 @@ mod tests {
                 }
             }
             for r in [
-                l.preview,
-                l.art,
-                l.title,
-                l.meta,
-                l.synopsis,
-                l.tooltip,
-                l.status,
+                l.preview, l.art, l.title, l.meta, l.synopsis, l.tooltip, l.status,
             ] {
                 if r.right <= r.left || r.bottom <= r.top {
                     continue;
@@ -20217,10 +20441,7 @@ mod tests {
                     && r.right <= l.object.right
                     && r.top >= l.object.top
                     && r.bottom <= l.object.bottom;
-                let inside_preview = (r.left == 0
-                    && r.top == 0
-                    && r.right == 0
-                    && r.bottom == 0)
+                let inside_preview = (r.left == 0 && r.top == 0 && r.right == 0 && r.bottom == 0)
                     || (r.left >= l.preview.left
                         && r.right <= l.preview.right
                         && r.top >= l.preview.top
@@ -20250,8 +20471,16 @@ mod tests {
                 }
             }
             if ch < 480 {
-                assert_eq!(l.header.bottom - l.header.top, scale_px(96, TOPBAR_H_L), "{cw}x{ch}: pinned top bar");
-                assert_eq!(l.status.bottom - l.status.top, scale_px(96, STATUS_BAR_H_L), "{cw}x{ch}: pinned status");
+                assert_eq!(
+                    l.header.bottom - l.header.top,
+                    scale_px(96, TOPBAR_H_L),
+                    "{cw}x{ch}: pinned top bar"
+                );
+                assert_eq!(
+                    l.status.bottom - l.status.top,
+                    scale_px(96, STATUS_BAR_H_L),
+                    "{cw}x{ch}: pinned status"
+                );
             }
         }
     }
@@ -20291,7 +20520,8 @@ mod tests {
             "narrow Card carries no Change-filters control"
         );
         assert_eq!(style_of(BTN_SETTINGS), BTN_TEXT);
-        let settings = compute_settings_layout(MAIN_CLIENT_W, MAIN_CLIENT_H, 96, false, "turbo", "amoled");
+        let settings =
+            compute_settings_layout(MAIN_CLIENT_W, MAIN_CLIENT_H, 96, false, "turbo", "amoled");
         let sstyle_of = |id: i32| {
             settings
                 .btns
@@ -20348,8 +20578,8 @@ mod tests {
     /// the caller passes the state, so the render is exactly `paint_view`.
     fn paint_offscreen(w: i32, h: i32, dpi: i32, st: &UiState) -> Vec<u8> {
         use windows_sys::Win32::Graphics::Gdi::{
-            CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, ReleaseDC,
-            SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
+            BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection,
+            DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, ReleaseDC, SelectObject,
         };
         // SAFETY: DC/bitmap created and released within this call; the pixels are
         // copied out before the bitmap is deleted.
@@ -20390,11 +20620,8 @@ mod tests {
                 )
             });
             Gdi::GdiFlush();
-            let px = std::slice::from_raw_parts(
-                bits as *const u8,
-                (w as usize) * (h as usize) * 4,
-            )
-            .to_vec();
+            let px = std::slice::from_raw_parts(bits as *const u8, (w as usize) * (h as usize) * 4)
+                .to_vec();
             SelectObject(mem, old);
             DeleteObject(bmp);
             DeleteDC(mem);
@@ -20489,11 +20716,7 @@ mod tests {
             ("Dune 2021", "Dune", 2021),
             ("Dune: Part Two 2024", "Dune: Part Two", 2024),
             ("  Breaking   Bad   2008  ", "Breaking   Bad", 2008),
-            (
-                "Blade Runner 2049",
-                "Blade Runner 2049",
-                0,
-            ),
+            ("Blade Runner 2049", "Blade Runner 2049", 0),
             ("Dune 2028", "Dune", 2028),
             ("Dune 2029", "Dune 2029", 0),
             ("1984", "", 1984),
@@ -20508,7 +20731,10 @@ mod tests {
                 "parse {input:?}"
             );
         }
-        assert!(search_query_allowed("Dune", false), "a title alone searches");
+        assert!(
+            search_query_allowed("Dune", false),
+            "a title alone searches"
+        );
         assert!(
             search_query_allowed("1984", false),
             "a bare year is a valid query"
@@ -20557,8 +20783,7 @@ mod tests {
                 );
             }
             assert!(
-                l.picker_bar.right > l.picker_bar.left
-                    && l.picker_bar.bottom > l.picker_bar.top,
+                l.picker_bar.right > l.picker_bar.left && l.picker_bar.bottom > l.picker_bar.top,
                 "{cw}x{ch}: the picker band is empty"
             );
             assert!(
@@ -20570,10 +20795,7 @@ mod tests {
                 l.picker_bar
             );
             assert_eq!(
-                l.btns
-                    .iter()
-                    .filter(|b| b.id == BTN_PICKER_FIELD)
-                    .count(),
+                l.btns.iter().filter(|b| b.id == BTN_PICKER_FIELD).count(),
                 1,
                 "{cw}x{ch}: exactly one query field"
             );
@@ -20792,8 +21014,7 @@ mod tests {
             );
             if cw < 1000 {
                 assert!(
-                    l.card_btn(BTN_PICKER_APPLY).is_some()
-                        && l.card_btn(BTN_FIX_MATCH).is_none(),
+                    l.card_btn(BTN_PICKER_APPLY).is_some() && l.card_btn(BTN_FIX_MATCH).is_none(),
                     "{cw}x{ch}: pinned Apply at rest, no hero Fix with nothing playing"
                 );
                 for id in [85, 81, 82, 87, 88] {
@@ -20841,7 +21062,11 @@ mod tests {
             model.synopsis.is_empty(),
             "no title: the synopsis body stays empty, so the boilerplate is not painted"
         );
-        for surface in [PreviewSurface::Member, PreviewSurface::Profile, PreviewSurface::Activity] {
+        for surface in [
+            PreviewSurface::Member,
+            PreviewSurface::Profile,
+            PreviewSurface::Activity,
+        ] {
             assert!(
                 surface_lines(&model, surface).is_empty(),
                 "{surface:?}: the empty model draws no lines at all"
@@ -20866,7 +21091,10 @@ mod tests {
         let (model, have) = card_preview_model(&st);
         assert!(have && !preview_is_empty(have, &model));
         assert_eq!(model.header, "Watching The Office");
-        assert!(model.synopsis.is_empty(), "this fixture carries no synopsis");
+        assert!(
+            model.synopsis.is_empty(),
+            "this fixture carries no synopsis"
+        );
     }
 
     /// The pick arming rule, end to end through the production transitions: an
@@ -20892,12 +21120,18 @@ mod tests {
         st.picker.candidates = vec![cand.clone()];
         st.picker.open = true;
         st.picker.selected = 0;
-        assert!(!st.has_picked_candidate(), "the seeded highlight is not a pick");
+        assert!(
+            !st.has_picked_candidate(),
+            "the seeded highlight is not a pick"
+        );
         assert!(st.select_candidate(0), "the row selects");
         assert!(st.has_picked_candidate(), "an explicit pick arms Apply");
 
         st.picker.set_query("Dune 2021".to_string());
-        assert!(!st.has_picked_candidate(), "the query edit dropped the pick");
+        assert!(
+            !st.has_picked_candidate(),
+            "the query edit dropped the pick"
+        );
         st.picker.candidates = vec![cand.clone()];
         st.picker.selected = 0;
         st.picker.open = true;
@@ -20910,16 +21144,25 @@ mod tests {
         st.picker.candidates = vec![cand.clone()];
         st.picker.selected = 0;
         st.picker.open = true;
-        assert!(!st.has_picked_candidate(), "the scope change dropped the pick");
+        assert!(
+            !st.has_picked_candidate(),
+            "the scope change dropped the pick"
+        );
         assert!(st.select_candidate(0));
         let (generation, ..) = st.picker.begin_search().expect("search starts");
         assert!(st.picker.finish_search(generation, vec![cand]));
         st.picker.selected = 0;
         st.picker.open = true;
-        assert!(!st.has_picked_candidate(), "the new search dropped the pick");
+        assert!(
+            !st.has_picked_candidate(),
+            "the new search dropped the pick"
+        );
         assert!(st.select_candidate(0));
         st.picker.close_results();
-        assert!(!st.has_picked_candidate(), "a closed list holds no pick on screen");
+        assert!(
+            !st.has_picked_candidate(),
+            "a closed list holds no pick on screen"
+        );
     }
 
     /// Blocker 1, red-capable, end to end through the production transitions:
@@ -20960,7 +21203,10 @@ mod tests {
             .expect("a series row");
         assert!(st.select_candidate(series_idx));
         let (title, year, is_movie) = st.preview_object().expect("a local preview object");
-        assert_eq!((title.as_str(), year, is_movie), ("The Office", 2005, false));
+        assert_eq!(
+            (title.as_str(), year, is_movie),
+            ("The Office", 2005, false)
+        );
         assert_eq!(st.displayed_card_kind(), CardKind::Series);
         let (act, have) = st.preview_activity();
         assert!(have, "the preview composes from the selected record");
@@ -21052,7 +21298,10 @@ mod tests {
                     .find(|b| b.id == BTN_PICKER_APPLY)
                     .unwrap()
                     .style;
-                assert_eq!(style, BTN_ACCENT, "{cw}x{ch}: Apply lights when it can apply");
+                assert_eq!(
+                    style, BTN_ACCENT,
+                    "{cw}x{ch}: Apply lights when it can apply"
+                );
                 let repair = playing
                     .card_btn(BTN_FIX_MATCH)
                     .unwrap_or_else(|| panic!("{cw}x{ch}: hero Fix missing"));
@@ -21125,7 +21374,10 @@ mod tests {
         st.focus_id = BTN_PICKER_FIELD;
         assert!(st.paste_into_picker(&"x".repeat(300)));
         assert_eq!(st.picker.query_len(), crate::search::MAX_QUERY_CHARS);
-        assert_eq!(st.picker.status, crate::search::QueryIssue::TooLong.message());
+        assert_eq!(
+            st.picker.status,
+            crate::search::QueryIssue::TooLong.message()
+        );
         let mut st = UiState::default();
         st.cur_view = View::Card;
         st.focus_id = BTN_CARD_BACK;
@@ -21159,7 +21411,10 @@ mod tests {
         );
         st.picker.set_query("2024".to_string());
         let _ = st.do_card_action(NULL, BTN_PICKER_SEARCH);
-        assert_eq!(st.picker.status, crate::search::QueryIssue::YearOnly.message());
+        assert_eq!(
+            st.picker.status,
+            crate::search::QueryIssue::YearOnly.message()
+        );
         assert!(!st.picker.busy && !st.picker.open);
 
         let mut st = UiState::default();
@@ -21246,7 +21501,10 @@ mod tests {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push((generation, FixOutcome::Search(vec![dune_movie()])));
         st.on_picker_job_done();
-        assert!(st.picker.busy && st.picker.open, "a batch landed mid-stream");
+        assert!(
+            st.picker.busy && st.picker.open,
+            "a batch landed mid-stream"
+        );
         assert!(st.select_candidate(0));
         assert!(st.has_picked_candidate());
         assert!(!st.card_picker_match());
@@ -21547,7 +21805,10 @@ mod tests {
                 }
                 y += 2;
             }
-            assert!(found, "row {idx} is not reachable with Advanced open at 462x712");
+            assert!(
+                found,
+                "row {idx} is not reachable with Advanced open at 462x712"
+            );
         }
     }
 
@@ -21575,20 +21836,32 @@ mod tests {
         let tenrai = frieren("tenrai", "t-1", "Frieren");
         let anilist = frieren("anilist", "a-1", "Frieren!");
         let mut painted: Vec<Vec<metadata::Candidate>> = Vec::new();
-        for order in [vec![tenrai.clone(), anilist.clone()], vec![anilist.clone(), tenrai.clone()]] {
+        for order in [
+            vec![tenrai.clone(), anilist.clone()],
+            vec![anilist.clone(), tenrai.clone()],
+        ] {
             let mut p = crate::search::MediaPicker::default();
             p.set_query("frieren 2023".to_string());
             p.set_filter(crate::search::KindFilter::AnimeSeries);
             let (generation, ..) = p.begin_search().expect("search starts");
             for batch in order {
-                assert!(p.push_search(generation, vec![batch]), "batch applies mid-stream");
+                assert!(
+                    p.push_search(generation, vec![batch]),
+                    "batch applies mid-stream"
+                );
             }
             assert!(p.finish_search_now(generation), "the stream finishes");
             assert_eq!(p.candidates.len(), 1, "one work is one row");
             painted.push(p.candidates.clone());
         }
-        assert_eq!(painted[0], painted[1], "live batches agree whatever leg answered first");
-        assert_eq!(painted[0][0].provider, "anilist", "the tied rank keeps the better leg");
+        assert_eq!(
+            painted[0], painted[1],
+            "live batches agree whatever leg answered first"
+        );
+        assert_eq!(
+            painted[0][0].provider, "anilist",
+            "the tied rank keeps the better leg"
+        );
         let _guard = arm_cache();
         let key = crate::search::search_cache_key(
             "frieren",
@@ -21618,7 +21891,10 @@ mod tests {
             "a batch after the finish is stale"
         );
         assert_eq!(p.candidates, final_status, "the late batch paints nothing");
-        assert!(!p.busy && p.open, "the finished list stays open on the final rows");
+        assert!(
+            !p.busy && p.open,
+            "the finished list stays open on the final rows"
+        );
         assert!(
             !p.status.contains("so far"),
             "the final count stands: {}",
@@ -21713,7 +21989,10 @@ mod tests {
             style: BTN_OUTLINE,
             rc,
         };
-        assert_eq!(button_at_point_above_status(std::slice::from_ref(&btn), status_top, 50, 610), 0);
+        assert_eq!(
+            button_at_point_above_status(std::slice::from_ref(&btn), status_top, 50, 610),
+            0
+        );
         assert_eq!(button_at_point_above_status(&[btn], status_top, 50, 595), 7);
         assert_eq!(row_at_point_above_status(&[rc], status_top, 50, 610), -1);
         assert_eq!(row_at_point_above_status(&[rc], status_top, 50, 595), 0);
@@ -21755,9 +22034,9 @@ mod tests {
                         filter: crate::search::KindFilter::All,
                     },
                 );
-                let apply = l.card_btn(BTN_PICKER_APPLY).unwrap_or_else(|| {
-                    panic!("{cw}x{ch} Apply button missing")
-                });
+                let apply = l
+                    .card_btn(BTN_PICKER_APPLY)
+                    .unwrap_or_else(|| panic!("{cw}x{ch} Apply button missing"));
                 assert!(
                     apply.left >= 0 && apply.top >= 0 && apply.right <= cw && apply.bottom <= ch,
                     "{cw}x{ch} Apply escapes the client: {apply:?}"
@@ -21847,8 +22126,10 @@ mod tests {
         let d = cand("kitsu", "d", "Delta");
         *st.slot
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) =
-            Some((st.generation, FixOutcome::Search(vec![c.clone(), a.clone(), d.clone(), b.clone()])));
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((
+            st.generation,
+            FixOutcome::Search(vec![c.clone(), a.clone(), d.clone(), b.clone()]),
+        ));
         st.on_job_done();
         assert_eq!(
             st.selected_candidate().map(|c| c.provider_id),
@@ -21857,8 +22138,10 @@ mod tests {
         );
         *st.slot
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) =
-            Some((st.generation, FixOutcome::Search(vec![a.clone(), c.clone()])));
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((
+            st.generation,
+            FixOutcome::Search(vec![a.clone(), c.clone()]),
+        ));
         st.on_job_done();
         assert_eq!(st.picked, None, "the lost row clears the pick");
         assert_eq!(
@@ -21886,10 +22169,17 @@ mod tests {
                 filter: crate::search::KindFilter::All,
             },
         );
-        let syn = l.card_btn(BTN_SYNOPSIS).expect("synopsis affordance laid out");
+        let syn = l
+            .card_btn(BTN_SYNOPSIS)
+            .expect("synopsis affordance laid out");
         assert_eq!(
             (syn.left, syn.top, syn.right, syn.bottom),
-            (l.synopsis.left, l.synopsis.top, l.synopsis.right, l.synopsis.bottom),
+            (
+                l.synopsis.left,
+                l.synopsis.top,
+                l.synopsis.right,
+                l.synopsis.bottom
+            ),
             "the affordance is the synopsis rect"
         );
         assert!(
@@ -22014,7 +22304,10 @@ mod tests {
         );
         assert!(st.apply_pick_kind(false), "TV changes the kind back");
         assert_eq!(st.search_want(), Kind::SERIES);
-        assert!(!st.choices.is_empty(), "a TV choice offers the scope radios");
+        assert!(
+            !st.choices.is_empty(),
+            "a TV choice offers the scope radios"
+        );
         assert!(
             !st.apply_pick_kind(false),
             "picking the current kind is a no-op"
@@ -22136,10 +22429,7 @@ mod tests {
                     && r.right <= l.object.right
                     && r.top >= l.object.top
                     && r.bottom <= l.object.bottom;
-                let inside_preview = (r.left == 0
-                    && r.top == 0
-                    && r.right == 0
-                    && r.bottom == 0)
+                let inside_preview = (r.left == 0 && r.top == 0 && r.right == 0 && r.bottom == 0)
                     || (r.left >= l.preview.left
                         && r.right <= l.preview.right
                         && r.top >= l.preview.top
@@ -22185,7 +22475,9 @@ mod tests {
                     "{cw}x{ch}: rail overlaps the stage"
                 );
                 assert!(
-                    l.surfaces.iter().all(|s| s.right > s.left && s.bottom > s.top),
+                    l.surfaces
+                        .iter()
+                        .all(|s| s.right > s.left && s.bottom > s.top),
                     "{cw}x{ch}: an empty wide surface"
                 );
             } else {
@@ -22433,7 +22725,14 @@ mod tests {
             true,
             &presence::cardspec::default_card_spec(),
         );
-        let p = surface_preview(&act, true, &res.synopsis, 1_700_000_060_000, 166 * 60_000, true);
+        let p = surface_preview(
+            &act,
+            true,
+            &res.synopsis,
+            1_700_000_060_000,
+            166 * 60_000,
+            true,
+        );
         assert_eq!(p.header, "Watching Dune: Part Two");
         assert!(p.art);
         assert!(p.clock.timer && p.clock.fraction > 0.0 && p.clock.fraction < 1.0);
@@ -22474,7 +22773,14 @@ mod tests {
             false,
             &presence::cardspec::default_card_spec(),
         );
-        let p = surface_preview(&act, true, &ep.synopsis, 1_700_000_060_000, 45 * 60_000, true);
+        let p = surface_preview(
+            &act,
+            true,
+            &ep.synopsis,
+            1_700_000_060_000,
+            45 * 60_000,
+            true,
+        );
         assert_eq!(p.header, "Watching Breaking Bad");
         assert!(
             p.state.contains("S04E07") && p.state.contains("Problem Dog"),
@@ -22794,10 +23100,24 @@ mod tests {
         );
 
         let (left0, right1, top, bottom) = band(&with);
-        assert_eq!(band(&without), (left0, right1, top, bottom), "payload-independent strip");
+        assert_eq!(
+            band(&without),
+            (left0, right1, top, bottom),
+            "payload-independent strip"
+        );
         if bottom <= top {
-            let wl = compute_card_layout(1180, 700, 96, &with.card_specs_state, with.displayed_card_kind(), with.preview_surface);
-            assert!(wl.preview.bottom > wl.preview.top, "wide preview paints the timer");
+            let wl = compute_card_layout(
+                1180,
+                700,
+                96,
+                &with.card_specs_state,
+                with.displayed_card_kind(),
+                with.preview_surface,
+            );
+            assert!(
+                wl.preview.bottom > wl.preview.top,
+                "wide preview paints the timer"
+            );
             return;
         }
         assert!(
@@ -22880,7 +23200,6 @@ mod tests {
         presence::set_live_designer(presence::designer::DesignerSpec::default());
     }
 
-
     /// Arm the in-memory search cache for one test and keep the serial guard
     /// for its lifetime, so no unit test reads or writes the owner's file.
     fn arm_cache() -> std::sync::MutexGuard<'static, ()> {
@@ -22900,10 +23219,7 @@ mod tests {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_mut()
             .expect("the test cache is armed")
-            .insert(
-                key.to_string(),
-                metadata::CachedSearch { rows, failed },
-            );
+            .insert(key.to_string(), metadata::CachedSearch { rows, failed });
     }
 
     fn cache_off() {
@@ -23109,7 +23425,10 @@ mod tests {
         st.cache_enabled = false;
         st.picker_search = stub_search(calls.clone(), Ok(vec![office_series()]));
         st.prefetch_now_playing();
-        assert!(st.preload.key.is_empty(), "no key is claimed while disabled");
+        assert!(
+            st.preload.key.is_empty(),
+            "no key is claimed while disabled"
+        );
         assert!(calls.lock().unwrap().is_empty());
         st.cache_enabled = true;
         st.prefetch_now_playing();
@@ -23131,7 +23450,10 @@ mod tests {
             std::fs::write(season.join("Show S01E01.mkv"), "x").unwrap();
             app_support::config::set_live_now_playing(Some(app_support::config::NowPlaying {
                 raw_title: "Show S01E01.mkv - PotPlayer".to_string(),
-                path: season.join("Show S01E01.mkv").to_string_lossy().into_owned(),
+                path: season
+                    .join("Show S01E01.mkv")
+                    .to_string_lossy()
+                    .into_owned(),
             }));
             let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
             let mut st = UiState::default();
@@ -23173,10 +23495,7 @@ mod tests {
             let mut st = UiState::default();
             st.cur_view = View::Card;
             st.cache_enabled = true;
-            st.picker_search = stub_search(
-                calls.clone(),
-                Ok(vec![office_series(), dune_movie()]),
-            );
+            st.picker_search = stub_search(calls.clone(), Ok(vec![office_series(), dune_movie()]));
             st.prefetch_now_playing();
             drive_preload(&mut st);
             assert!(st.preload.ready);
@@ -23423,7 +23742,12 @@ mod tests {
                 "settings still hit-tests removed control {id}"
             );
         }
-        for id in [BTN_FIELD_DETAILS, BTN_FIELD_STATE, BTN_FIELD_SYNOPSIS, BTN_FIELD_TIMERS] {
+        for id in [
+            BTN_FIELD_DETAILS,
+            BTN_FIELD_STATE,
+            BTN_FIELD_SYNOPSIS,
+            BTN_FIELD_TIMERS,
+        ] {
             assert!(
                 l.btns.iter().all(|b| b.id != id),
                 "settings still lays out removed field toggle {id}"
@@ -23464,11 +23788,15 @@ mod tests {
         let cell = Arc::new(Mutex::new(false));
         let get_cell = cell.clone();
         st.startup_set = Arc::new(move |v| {
-            *cell.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = v;
+            *cell
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = v;
             Ok(())
         });
         st.startup_get = Arc::new(move || {
-            *get_cell.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+            *get_cell
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
         });
         st.test_config_path = Some(std::env::temp_dir().join(format!(
             "potflix-startup-{}.json",
@@ -23531,11 +23859,12 @@ mod tests {
         let path = scratch.join("overrides.json");
         let junk = "{not json";
         std::fs::write(&path, junk).unwrap();
-        let err =
-            metadata::overrides::load_from(&path).expect_err("corrupt store must error");
-        assert!(err.to_string().contains("overrides"), "names the store: {err}");
-        let backup =
-            metadata::overrides::corrupt_backup_for(&path).expect("quarantine backup");
+        let err = metadata::overrides::load_from(&path).expect_err("corrupt store must error");
+        assert!(
+            err.to_string().contains("overrides"),
+            "names the store: {err}"
+        );
+        let backup = metadata::overrides::corrupt_backup_for(&path).expect("quarantine backup");
         assert_eq!(std::fs::read(&backup).unwrap(), junk.as_bytes());
         assert!(!path.exists(), "the bad file is moved aside");
 
@@ -23618,9 +23947,17 @@ mod tests {
         }
         let mut cache = SearchCache::load_from(&path);
         cache
-            .put("show-9|2008|series", &[mk("show-9")], &["kitsu".to_string()])
+            .put(
+                "show-9|2008|series",
+                &[mk("show-9")],
+                &["kitsu".to_string()],
+            )
             .expect("overwrite save");
-        assert!(SearchCache::load_from(&path).get("show-9|2008|series").is_some());
+        assert!(
+            SearchCache::load_from(&path)
+                .get("show-9|2008|series")
+                .is_some()
+        );
     }
 
     /// Covers are always on: the artwork toggle (70) is gone from Settings
@@ -23651,7 +23988,12 @@ mod tests {
     fn click_settings_field_toggles_are_gone() {
         let st = settings_click_state();
         let l = st.layout_settings_for(MAIN_CLIENT_W, MAIN_CLIENT_H, 96);
-        for id in [BTN_FIELD_DETAILS, BTN_FIELD_STATE, BTN_FIELD_SYNOPSIS, BTN_FIELD_TIMERS] {
+        for id in [
+            BTN_FIELD_DETAILS,
+            BTN_FIELD_STATE,
+            BTN_FIELD_SYNOPSIS,
+            BTN_FIELD_TIMERS,
+        ] {
             assert!(
                 l.btns.iter().all(|b| b.id != id),
                 "settings still lays out field toggle {id}"
@@ -23808,13 +24150,20 @@ mod tests {
         let mut st = UiState::default();
         assert!(st.discord_enabled, "the shipped default leaves Discord on");
         let down = discord_bar_text(&st);
-        assert_eq!(down, "Discord not running", "the down link names itself: {down:?}");
+        assert_eq!(
+            down, "Discord not running",
+            "the down link names itself: {down:?}"
+        );
         assert!(
             !down.contains("connected"),
             "a down link must never claim a connection: {down:?}"
         );
         st.discord_enabled = false;
-        assert_eq!(discord_bar_text(&st), "Discord off", "an off switch names itself");
+        assert_eq!(
+            discord_bar_text(&st),
+            "Discord off",
+            "an off switch names itself"
+        );
         st.discord_enabled = true;
         app_support::config::set_live_discord_up(true);
         assert!(

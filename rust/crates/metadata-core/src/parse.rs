@@ -1,4 +1,3 @@
-
 use std::sync::LazyLock;
 
 use titleclean::Regex;
@@ -288,7 +287,9 @@ fn paren_year(s: &str) -> Option<i32> {
     let b = s.as_bytes();
     let mut i = 0;
     while i < b.len() {
-        if b[i] == b'(' && let Some(year) = paren_year_at(b, i + 1) {
+        if b[i] == b'('
+            && let Some(year) = paren_year_at(b, i + 1)
+        {
             return Some(year);
         }
         i += 1;

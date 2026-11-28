@@ -1,4 +1,3 @@
-
 use std::ffi::c_void;
 
 use potflix_win::tray;
@@ -12,7 +11,7 @@ use windows_sys::Win32::System::StationsAndDesktops::{
 };
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, FindWindowW, PeekMessageW, TranslateMessage, MSG, PM_REMOVE,
+    DispatchMessageW, FindWindowW, MSG, PM_REMOVE, PeekMessageW, TranslateMessage,
 };
 
 fn utf16(s: &str) -> Vec<u16> {
@@ -109,7 +108,7 @@ fn measure(px: &[u8]) -> (u8, u8, f64, bool) {
 /// (a DDB with no CPU-visible bits), a DIB section's pixels are readable.
 fn create_dib(w: i32, h: i32) -> Result<(isize, isize, *const u8), String> {
     use windows_sys::Win32::Graphics::Gdi::{
-        CreateCompatibleDC, CreateDIBSection, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
+        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS,
     };
     // SAFETY: DC/bitmap/DIB created here, released by the caller.
     unsafe {
@@ -312,7 +311,9 @@ fn mode_menu(args: &[String]) -> Result<(), String> {
                 std::thread::sleep(std::time::Duration::from_millis(100));
             }
             // SAFETY: cross-desktop post to our own window; ends tracking.
-            unsafe { win32::PostMessageW(owner as HWND, 0x001F /* WM_CANCELMODE */, 0, 0) };
+            unsafe {
+                win32::PostMessageW(owner as HWND, 0x001F /* WM_CANCELMODE */, 0, 0)
+            };
             Ok(())
         });
         // SAFETY: `owner` is our tray window on this thread; the modal

@@ -16,7 +16,6 @@ use crate::window::fit_scan_status;
 /// can never disagree with the binary that wrote it.
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-
 /// `clearCacheStatus` (`go\settings_sections.go:48`).
 #[must_use]
 pub fn clear_cache_status(titles: i32, records: i32) -> String {
@@ -98,7 +97,6 @@ pub fn startup_toggle_label(on: bool) -> &'static str {
     }
 }
 
-
 /// `scanHintText` (`go\settings_sections.go:105`).
 pub const SCAN_HINT_TEXT: &str = "Turbo = each provider's published limit (default). Balanced = half speed, Gentle = quarter speed - pick one if you want to be gentler on the services.";
 
@@ -166,8 +164,7 @@ pub fn theme_button_for_profile(theme: &str) -> i32 {
 /// scope row.
 #[must_use]
 pub fn theme_segment_style(theme: &str, current: &str) -> i32 {
-    if app_support::config::normalize_theme(theme)
-        == app_support::config::normalize_theme(current)
+    if app_support::config::normalize_theme(theme) == app_support::config::normalize_theme(current)
     {
         return crate::window::BTN_TOGGLE_ON;
     }
@@ -180,9 +177,8 @@ pub fn theme_segment_style(theme: &str, current: &str) -> i32 {
 /// key moves. Explicit `cfg_path` so tests drive it on a temp store.
 pub fn on_select_theme(cfg_path: &Path, theme: &str) -> Result<String, String> {
     let theme = app_support::config::normalize_theme(theme);
-    let mut cfg = app_support::config::load_config_for_update(cfg_path).map_err(|e| {
-        format!("settings store unreadable ({e}) - quarantined; nothing saved")
-    })?;
+    let mut cfg = app_support::config::load_config_for_update(cfg_path)
+        .map_err(|e| format!("settings store unreadable ({e}) - quarantined; nothing saved"))?;
     cfg.theme = theme.to_string();
     app_support::config::save_config_to(cfg_path, &cfg).map_err(|e| e.to_string())?;
     Ok(format!(
@@ -215,15 +211,13 @@ pub fn scan_segment_style(seg: &str, current: &str) -> i32 {
 /// on a temp store instead of the real one.
 pub fn on_select_scan_speed(cfg_path: &Path, profile: &str) -> Result<String, String> {
     let profile = app_support::config::normalize_scan_speed(profile);
-    let mut cfg = app_support::config::load_config_for_update(cfg_path).map_err(|e| {
-        format!("settings store unreadable ({e}) - quarantined; nothing saved")
-    })?;
+    let mut cfg = app_support::config::load_config_for_update(cfg_path)
+        .map_err(|e| format!("settings store unreadable ({e}) - quarantined; nothing saved"))?;
     cfg.scan_speed = profile.to_string();
     app_support::config::save_config_to(cfg_path, &cfg).map_err(|e| e.to_string())?;
     metadata_http::set_rate_profile(profile);
     Ok(format!("Scan speed: {}", scan_segment_label(profile)))
 }
-
 
 /// `clearLibraryCache` (`go\settings_sections.go:203`).
 pub fn clear_library_cache(
@@ -247,10 +241,7 @@ pub fn clear_library_cache(
 ///
 /// Both locations are explicit, so a test drives temp paths and can never
 /// delete the owner's real cache.
-pub fn clear_metadata_cache(
-    meta_dir: &str,
-    search_cache: &Path,
-) -> Result<(), repair::Error> {
+pub fn clear_metadata_cache(meta_dir: &str, search_cache: &Path) -> Result<(), repair::Error> {
     metadata::cache::clear_cache(meta_dir).map_err(|e| repair::Error::new(e.message()))?;
     metadata::search_cache_clear_at(search_cache).map_err(|e| repair::Error::new(e.message()))
 }
@@ -309,7 +300,6 @@ pub fn import_bundle_from(
     let mut f = std::fs::File::open(src).map_err(|e| repair::Error::new(e.to_string()))?;
     bundle::import(meta_dir, &mut f, schema).map_err(|e| repair::Error::new(e.to_string()))
 }
-
 
 const MB_YESNO: u32 = 0x0000_0004;
 const MB_ICONWARNING: u32 = 0x0000_0030;
@@ -488,7 +478,6 @@ fn call_file_dialog_with(mut ofn: OpenFileNameW, save: bool) -> String {
     let end = file.iter().position(|&c| c == 0).unwrap_or(file.len());
     String::from_utf16_lossy(&file[..end])
 }
-
 
 const STARTUP_RUN_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const STARTUP_RUN_VALUE: &str = "Potflix";
@@ -744,7 +733,6 @@ pub fn browse_for_folder(owner: HWND) -> String {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     #![allow(clippy::field_reassign_with_default)]
@@ -881,10 +869,18 @@ mod tests {
 
         // And back off again; a missing store is created from the registry.
         assert!(!sync_startup_cache_with(&path, false));
-        assert!(!app_support::config::load_config_from(&path).unwrap().start_with_windows);
+        assert!(
+            !app_support::config::load_config_from(&path)
+                .unwrap()
+                .start_with_windows
+        );
         let fresh = scratch.path().join("fresh.json");
         assert!(sync_startup_cache_with(&fresh, true));
-        assert!(app_support::config::load_config_from(&fresh).unwrap().start_with_windows);
+        assert!(
+            app_support::config::load_config_from(&fresh)
+                .unwrap()
+                .start_with_windows
+        );
     }
 
     #[test]

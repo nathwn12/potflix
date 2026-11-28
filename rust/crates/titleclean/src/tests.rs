@@ -1,5 +1,4 @@
-
-use crate::clean::{alt_head_bad, clean, has_year, year_lead, JWS};
+use crate::clean::{JWS, alt_head_bad, clean, has_year, year_lead};
 use crate::javacompat::{
     is_java_word, java_boundary, java_dollar_replace_all, java_end_positions, java_trunc,
     java_upper_first, jdk_full_upper, jdk_is_letter_or_digit, jdk_is_mn, jdk_upper_simple,

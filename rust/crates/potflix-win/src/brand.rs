@@ -14,7 +14,6 @@ pub const fn rgb(r: u32, g: u32, b: u32) -> u32 {
     r | (g << 8) | (b << 16)
 }
 
-
 /// `RED = (0xE5, 0x09, 0x14)` -- lit ribbon facets, the accent, badges.
 pub const RED: u32 = rgb(0xE5, 0x09, 0x14);
 /// `DARK = (0x8E, 0x06, 0x0C)` = `round(RED * 0.62)` -- the receding ribbon
@@ -37,7 +36,6 @@ pub const CARD_HDR: u32 = rgb(0xF2, 0xF3, 0xF5);
 pub const CARD_DET: u32 = rgb(0xDB, 0xDE, 0xE1);
 /// `CARD_MUT = (0xB5, 0xBA, 0xC1)` -- the card's muted text.
 pub const CARD_MUT: u32 = rgb(0xB5, 0xBA, 0xC1);
-
 
 /// `(0x1A, 0x1B, 0x1E)` -- `make_logo.py`'s own sheet background
 /// (`candidate_sheet()`, `badges_variants_sheet()`). One luminance step above
@@ -91,7 +89,6 @@ pub const DIM_V2: u32 = rgb(0x8A, 0x8F, 0x99);
 pub const ACCENT_V2: u32 = rgb(0xE5, 0x34, 0x3F);
 pub const ACCENT_HOV_V2: u32 = rgb(0xF0, 0x4B, 0x55);
 
-
 /// The house fraction's numerator: the app icon's radius, 112px on a 512px
 /// square (`assets\appicon.png`; the brief's 21.9%).
 pub const SQUIRCLE_NUM: i32 = 112;
@@ -115,7 +112,6 @@ pub fn dark_is_red_scaled() -> bool {
     rgb(scale(0xE5), scale(0x09), scale(0x14)) == DARK
 }
 
-
 /// The wordmark.
 pub const FS_WORDMARK: i32 = 20;
 /// A section micro-label: tiny, uppercase, letter-spaced.
@@ -136,7 +132,6 @@ pub const FS_BADGE: i32 = 11;
 pub const TRACK_WORDMARK: f32 = 0.08;
 /// The micro-label's tracking, in em: a 10px uppercase label needs it to read.
 pub const TRACK_LABEL: f32 = 0.14;
-
 
 /// Archivo Black -- the chosen wordmark/display face (`CHOSEN = "archivo"`:
 /// "single-master display black, even color, tight grotesque caps"). OFL, and
@@ -266,7 +261,6 @@ pub fn face_of(hdc: Gdi::HDC, hfont: Gdi::HFONT) -> String {
     }
 }
 
-
 /// Relative luminance of a `COLORREF`, per WCAG 2.1.
 #[must_use]
 pub fn luminance(color: u32) -> f64 {
@@ -288,7 +282,6 @@ pub fn contrast(a: u32, b: u32) -> f64 {
     let (hi, lo) = if la >= lb { (la, lb) } else { (lb, la) };
     (hi + 0.05) / (lo + 0.05)
 }
-
 
 /// The app icon as an `HICON` of `cx` x `cy` px, built straight from the
 /// embedded `.ico` bytes.
@@ -349,7 +342,11 @@ pub fn mark_icon_small() -> HICON {
         // SAFETY: a read-only system metric.
         let sm = unsafe { win32::GetSystemMetrics(win32::SM_CXSMICON) }.max(16);
         let h = create_mark_icon(sm, sm);
-        if h.is_null() { mark_icon() as usize } else { h as usize }
+        if h.is_null() {
+            mark_icon() as usize
+        } else {
+            h as usize
+        }
     }) as HICON
 }
 
@@ -373,7 +370,12 @@ pub fn apply_window_icon(hwnd: HWND) -> HICON {
     unsafe {
         win32::SetClassLongPtrW(hwnd, win32::GCLP_HICON, big as isize);
         win32::SetClassLongPtrW(hwnd, win32::GCLP_HICONSM, small as isize);
-        win32::SendMessageW(hwnd, win32::WM_SET_ICON, win32::ICON_BIG as usize, big as isize);
+        win32::SendMessageW(
+            hwnd,
+            win32::WM_SET_ICON,
+            win32::ICON_BIG as usize,
+            big as isize,
+        );
         win32::SendMessageW(
             hwnd,
             win32::WM_SET_ICON,
@@ -390,7 +392,6 @@ pub fn class_icon(hwnd: HWND) -> HICON {
     // SAFETY: reads one class word from the caller's own window.
     unsafe { win32::GetClassLongPtrW(hwnd, win32::GCLP_HICON) as HICON }
 }
-
 
 #[cfg(test)]
 mod tests {

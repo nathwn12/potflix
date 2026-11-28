@@ -1,9 +1,8 @@
-
 use std::fs;
 use std::io::{BufWriter, Write};
 use std::process::ExitCode;
 
-use titleclean::{clean, java_dollar_replace_all, java_trim, Regex};
+use titleclean::{Regex, clean, java_dollar_replace_all, java_trim};
 
 fn main() -> ExitCode {
     let mut corpus: Option<String> = None;

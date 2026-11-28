@@ -1,4 +1,3 @@
-
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
@@ -412,7 +411,11 @@ fn catch_up_resolves_a_latched_record_without_any_lookup() {
     ]);
     let r = repair::report::read_report(&report_path).unwrap();
     assert_eq!(r.totals.pinned, 1, "pinned count: {:?}", r.totals);
-    assert_eq!(r.totals.needs_repair, 0, "needs-repair count: {:?}", r.totals);
+    assert_eq!(
+        r.totals.needs_repair, 0,
+        "needs-repair count: {:?}",
+        r.totals
+    );
     assert!(r.entries.is_empty(), "entries: {:?}", r.entries);
     assert_eq!(r.totals.files, r.totals.indexed, "files != indexed");
     assert_eq!(

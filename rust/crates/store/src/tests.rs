@@ -1,4 +1,3 @@
-
 use super::*;
 use std::collections::HashMap as Map;
 use std::fs;
@@ -700,7 +699,6 @@ fn compaction_and_removal_with_shared_open() {
     );
     let _ = reopened.close();
 }
-
 
 /// The records the Go generator wrote: `k4` was put then tombstoned, `k2` was
 /// overwritten, `k5` holds a zero-length value.

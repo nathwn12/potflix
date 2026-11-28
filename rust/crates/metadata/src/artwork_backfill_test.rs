@@ -1,12 +1,11 @@
-
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use metadata_core::types::{Episode, Kind, Media, Query};
 use metadata_http::cancel::Cancel;
 
 use crate::cache::{cache_key, cache_load_entry};
-use crate::testsupport::{resolver_with, FakeSource, TempDir};
+use crate::testsupport::{FakeSource, TempDir, resolver_with};
 
 const WINNER_TITLE: &str = "Dragon Ball Super: Beerus";
 const STABLE_COVER: &str =
@@ -82,10 +81,7 @@ fn lookup(
     anilist: FakeSource,
 ) -> (Query, crate::Resolution, Arc<std::sync::atomic::AtomicI32>) {
     let anilist_calls = anilist.counter();
-    let resolver = resolver_with(
-        &dir.path(),
-        vec![winner.shared(), anilist.shared()],
-    );
+    let resolver = resolver_with(&dir.path(), vec![winner.shared(), anilist.shared()]);
     let q = beerus_query();
     let res = resolver
         .lookup_now(&Cancel::background(), &q)
@@ -127,10 +123,7 @@ fn backfill_miss_or_wrong_title_leaves_artwork_untouched() {
         ("miss", FakeSource::new("anilist")),
         (
             "wrong title",
-            FakeSource::with_media(
-                "anilist",
-                anilist_hit("Dragon Ball Super", STABLE_COVER),
-            ),
+            FakeSource::with_media("anilist", anilist_hit("Dragon Ball Super", STABLE_COVER)),
         ),
         (
             "absent cover",

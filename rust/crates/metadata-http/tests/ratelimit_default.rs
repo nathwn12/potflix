@@ -1,4 +1,3 @@
-
 use std::time::Duration;
 
 use metadata_http::{current_rate_profile, rate_interval_for_host};

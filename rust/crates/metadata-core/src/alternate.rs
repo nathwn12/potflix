@@ -1,4 +1,3 @@
-
 use crate::types::{Kind, Query};
 
 /// `alternateQuery` derives the fallback query. `None` mirrors Go's

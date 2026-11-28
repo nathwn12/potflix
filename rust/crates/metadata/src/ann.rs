@@ -1,4 +1,3 @@
-
 use std::time::Duration;
 
 use metadata_core::match_::{ShowCand, pick_best_show};
@@ -73,7 +72,8 @@ fn tag_attr(tag: &str, key: &str) -> String {
         return String::new();
     };
     let rest = &tag[start + needle.len()..];
-    rest.find('"').map_or(String::new(), |end| rest[..end].to_string())
+    rest.find('"')
+        .map_or(String::new(), |end| rest[..end].to_string())
 }
 
 /// The row text of an `<info>` element: nested tags (the `<img>` rows inside
@@ -239,7 +239,11 @@ fn body_text(response: Response<Body>) -> Result<String, Error> {
 impl AnnSource {
     /// The reports for one search variant (`~<query>`).
     fn search(&self, cancel: &Cancel, variant: &str) -> Result<Vec<AnnEntry>, Error> {
-        let url = format!("{}/encyclopedia/api.xml?anime=~{}", self.base_url(), variant);
+        let url = format!(
+            "{}/encyclopedia/api.xml?anime=~{}",
+            self.base_url(),
+            variant
+        );
         let response = self.client.get(cancel, &url)?;
         if response.status() == StatusCode::NOT_FOUND {
             drain_and_close(response);
@@ -285,8 +289,7 @@ impl AnnSource {
         let Some(winner_idx) = winner_idx else {
             return Ok(None);
         };
-        let take =
-            crate::yearpref::prefer_year_match(&q.title, q.year, &cands, &years, winner_idx);
+        let take = crate::yearpref::prefer_year_match(&q.title, q.year, &cands, &years, winner_idx);
         Ok(Some(entries[take].clone()))
     }
 }

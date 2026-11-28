@@ -1,4 +1,3 @@
-
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -140,7 +139,11 @@ pub(crate) fn new_activity(a: &Activity) -> ActivityPayload {
         large_image,
         large_text: a.large_text.clone(),
     };
-    let assets = if assets.is_empty() { None } else { Some(assets) };
+    let assets = if assets.is_empty() {
+        None
+    } else {
+        Some(assets)
+    };
     let mut p = ActivityPayload {
         activity_type: ACTIVITY_TYPE_WATCHING,
         name: a.name.clone(),
