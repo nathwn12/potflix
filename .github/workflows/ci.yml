@@ -38,6 +38,10 @@ jobs:
           fi
       - uses: dtolnay/rust-toolchain@stable
         if: steps.scope.outputs.code == 'true'
+      - uses: Swatinem/rust-cache@v2
+        if: steps.scope.outputs.code == 'true'
+        with:
+          workspaces: "rust -> target"
       - run: cargo clippy --workspace --all-targets -- -D warnings
         if: steps.scope.outputs.code == 'true'
         working-directory: rust
