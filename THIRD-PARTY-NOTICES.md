@@ -10,7 +10,7 @@ The media-title cleaner logic in this repository derives from that project.
 
 Full license text:
 
-```
+```text
 BSD 3-Clause License
 
 Copyright (c) 2023, ayunami2000

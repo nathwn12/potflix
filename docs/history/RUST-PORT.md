@@ -29,7 +29,7 @@ against PotPlayer or Discord on the Rust app, and no CI runs them.
 One member crate per Go package; each line is the crate's own ownership.
 
 | Crate | Owns |
-|---|---|
+| --- | --- |
 | `titleclean` | Dependency-free port of the Java media-title cleaner (`me.potflix.rpc.Main.clean`); JDK-11 Unicode tables ported as data; also carries the `titleclean` parity CLI. |
 | `store` | The crash-safe single-file append-only key/value store behind the library index and the metadata cache; hand-rolled CRC32, `CreateFileW` for the share flags. |
 | `metadata-core` | The network-free half of metadata: record types, filename parsing, candidate matching, alternate titles, request context. |
@@ -143,7 +143,7 @@ limit with no reason reads like an unfixed bug; with its reason it reads as
 the choice it is.
 
 | Limitation | Why |
-|---|---|
+| --- | --- |
 | Metadata comes from free public sources; some titles are incomplete or missing | Keyless is the constraint. Keyed providers (TMDB, TheTVDB, Trakt) would answer better, but each needs a credential to ship — and a hardcoded credential in a public repo is a leak. |
 | Requests are spaced conservatively per host, so a first lookup can be slower than a keyed client | Each service publishes a rate limit; the app stays under it and accepts the latency rather than getting throttled or timed out. Correctness over tightness. Intervals below. |
 | A genuine miss is bounded in time rather than walking every source at full timeout | An unknown file — a personal video — should settle quickly instead of hanging the card. |
@@ -168,7 +168,7 @@ Every one is keyless and none requires an account.
 What wins when sources disagree — completeness first, year last:
 
 | Preference | Why |
-|---|---|
+| --- | --- |
 | A complete answer beats a title-only one: the card renders cover, title, episode, synopsis (and length) (`rust\crates\presence\src\lib.rs:558-572`), and a movie answer only settles the lookup once it carries a synopsis (`rust\crates\metadata\src\resolver.rs:773-787`) | A Breaking Bad with a legit title + episode + length + synopsis is the whole card; a bare title leaves its lines empty. |
 | Year only breaks ties, never rejects: a known year disambiguates duplicate exact titles and otherwise rides along as display (`rust\crates\metadata\src\cinemeta.rs:15-19`); year never gates the chain (`rust\crates\metadata\src\resolver.rs:20-26`) | A year mismatch is a filename quirk, not a wrong title — rejecting on it would drop a complete answer for a nice-to-have. |
 | Completeness beats order: an episode match with no synopsis is kept as the fallback while the walk continues, so a later source carrying the episode *and* the synopsis wins (`rust\crates\metadata\src\resolver.rs:744-753,789-805`) | First answer is not best answer; the card is only as good as the synopsis line it prints. |
@@ -178,7 +178,7 @@ Per-host request spacing at the default Turbo profile
 Gentle quadruples these, `ratelimit.rs:110-124`):
 
 | Host | Spacing |
-|---|---|
+| --- | --- |
 | `api.tvmaze.com` | 500 ms (`ratelimit.rs:31`) |
 | `graphql.anilist.co` | 2000 ms (`ratelimit.rs:32`) — the documented degraded 30/min figure, held until the docs say otherwise; if this number looks mid-flight, the posture at `ratelimit.rs:23-29` is the authority, not the figure |
 | `api.tenrai.org` | 500 ms (`ratelimit.rs:46`) |

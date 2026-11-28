@@ -12,7 +12,7 @@ No real library or metadata data is in them.
 Both hold the same four live records, which is what
 `tests::go_written_fixtures_open_identically` asserts:
 
-```
+```text
 count=4
 k1=v1
 k2=v2
@@ -36,15 +36,15 @@ package main
 import ("fmt"; "os"; "path/filepath"; "sort"; "potflix/internal/store")
 
 func ops(db *store.DB) error {
-	put := func(k, v string) error { return db.Put(k, []byte(v)) }
-	for _, p := range [][2]string{
-		{"k1", "v1"}, {"k2", "v2-old"}, {"k3", "v3"},
-		{"k4", "v4-tombstoned"}, {"k5", ""},
-	} {
-		if err := put(p[0], p[1]); err != nil { return err }
-	}
-	if err := db.Delete("k4"); err != nil { return err }
-	return put("k2", "v2")
+ put := func(k, v string) error { return db.Put(k, []byte(v)) }
+ for _, p := range [][2]string{
+  {"k1", "v1"}, {"k2", "v2-old"}, {"k3", "v3"},
+  {"k4", "v4-tombstoned"}, {"k5", ""},
+ } {
+  if err := put(p[0], p[1]); err != nil { return err }
+ }
+ if err := db.Delete("k4"); err != nil { return err }
+ return put("k2", "v2")
 }
 
 // ... then Compact() for the second file, Commit(), Close(), and a re-open
@@ -53,7 +53,7 @@ func ops(db *store.DB) error {
 
 Generator output (verbatim):
 
-```
+```text
 file=go-append-delta-v1.pflx size=139 count=4
   k1=v1
   k2=v2

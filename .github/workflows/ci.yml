@@ -11,21 +11,27 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           fetch-depth: 0
       - name: Detect a docs-only change
         id: scope
         shell: bash
+        env:
+          BASE_REF: $BASE_REF
         run: |
           docs='^(.*\.md|docs/.*|LICEN[CS]E(\.md)?)$'
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            git fetch --no-tags origin "${{ github.base_ref }}"
-            changed=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")
+            git fetch --no-tags origin "$BASE_REF"
+            changed=$(git diff --name-only "origin/$BASE_REF...HEAD")
           elif [ "${{ github.event_name }}" = "push" ] && [ -n "${{ github.event.before }}" ]; then
             changed=$(git diff --name-only "${{ github.event.before }}" HEAD || true)
           else
@@ -36,9 +42,9 @@ jobs:
           else
             echo "code=true" >> "$GITHUB_OUTPUT"
           fi
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         if: steps.scope.outputs.code == 'true'
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2
         if: steps.scope.outputs.code == 'true'
         with:
           workspaces: "rust -> target"

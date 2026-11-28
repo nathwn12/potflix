@@ -39,6 +39,7 @@ Discord` (`LOCAL_PREVIEW_STATUS` in `window.rs`). Changing what Discord
 actually shows for the playing file is **four** actions: the three above plus
 `Apply to playing title`, which exists only while something is playing and only
 after a row is picked. The earlier `<= 1 text entry
+
 + 1 confirm` threshold is withdrawn below (D1): it counted the player's own
 title as the user's input and left the "which record is this?" decision
 unpriced, and it is not what the implemented flow costs.
@@ -51,7 +52,7 @@ Each entry: what the doc says, what it mandates, why it stops binding for this
 pass. Line numbers are the quoted text's own line.
 
 | # | Doc:line | Quoted requirement | What it mandates | Why it no longer binds |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | L1 | `WORKSPACE-PHASE.md:3-6` | "This file is the design lock for the split-workspace A direction." | The A split-workspace is THE locked design; the pass may only finish it. | The owner rejected the resulting flow at 463x703. The lock was written with no first-time-user gate; it cannot outrank the user it was written for. |
 | L2 | `WORKSPACE-PHASE.md:160-177` | "The source-side shape is in the working tree; none of it counts until a build of that tree passes this gate." | Acceptance = one field, picker kind choice, three simultaneous previews, no clipping, header = media title. | The *no-clipping* and *header* lines stay (floor). The one-field / kind-choice / three-preview lines are re-cut into deltas D1-D7, which are stricter. |
 | L3 | `WORKSPACE-PHASE.md:143-149` | "The approved split workspace supersedes the 460x680 single-column shape as a fixed window lock" | The designer lives at >=1180x700 and the narrow window is a reduced stack. | At 463x703 the wide branch is unreachable (`window.rs:1423`), so the "larger interactive RPC designer" is invisible in the only size the owner actually opened. The designer must also exist at the narrow size. |
@@ -73,24 +74,24 @@ icon/artwork rule, which is floor (F5 below), not a suspension.
 
 ## 3. Immutable floor (not suspended; restated for this pass)
 
-- **Accessibility:** every control reachable and operable by keyboard, a visible
++ **Accessibility:** every control reachable and operable by keyboard, a visible
   focus ring at all times, semantics carried by text (not colour alone), body
   text at AA contrast on its own surface, and no motion that ignores the
   reduced-motion setting.
-- **Performance:** nothing in this pass may break the build or the deploy path;
++ **Performance:** nothing in this pass may break the build or the deploy path;
   a change that cannot build `--locked` with `-D warnings` is not a design
   option.
-- **Verification independence:** the verdict on this pass comes from a seat that
++ **Verification independence:** the verdict on this pass comes from a seat that
   wrote none of it, on a fresh context; a rendered artifact is required, and
   static review is never visual proof.
-- **Facts and claims:** every claim carries a citable command, output or
++ **Facts and claims:** every claim carries a citable command, output or
   `file:line`; unavailable evidence is `UNVERIFIED`, never inferred.
-- **Custody and secrets:** `client-id.txt`, `*.env*`, `*secrets*` stay unopened
++ **Custody and secrets:** `client-id.txt`, `*.env*`, `*secrets*` stay unopened
   and unquoted; no secret value enters a brief, a doc, a log or a commit.
-- **Destructive acts:** no deletion of a user's stored match, config, cache or
++ **Destructive acts:** no deletion of a user's stored match, config, cache or
   library index in this pass; a destructive control stays behind its existing
   confirmation.
-- **Outward-text gates:** PR body, commit message, tag message, release note and
++ **Outward-text gates:** PR body, commit message, tag message, release note and
   issue carry no absolute path, drive letter, temp path, session id, local user
   name or host name.
 
@@ -98,15 +99,15 @@ Additional shipped-product invariants that this pass does **not** touch (they
 are floor by prior owner decision, restated only because the header and cover
 are in scope):
 
-- F5 — header is `Watching <media title>`, never `Watching Potflix`
++ F5 — header is `Watching <media title>`, never `Watching Potflix`
   (`presence\src\lib.rs:975-985`).
-- F6 — no icon, logo, type badge or play/pause glyph on or instead of the cover;
++ F6 — no icon, logo, type badge or play/pause glyph on or instead of the cover;
   the small slot is never populated (`presence\src\designer.rs:60-65`,
   `:85-87`).
-- F7 — apart from the one exception recorded below, the wire shape and the
++ F7 — apart from the one exception recorded below, the wire shape and the
   composer are unchanged; a UI pass may not alter `SET_ACTIVITY` payload
   semantics (`presence\src\designer.rs:1-14`).
-  - **F7 exception, recorded 2026-10-30 — this pass did change one wire value.**
+  + **F7 exception, recorded 2026-10-30 — this pass did change one wire value.**
     The branded large-image fallback was removed. At `f3e6b52` a card whose
     artwork was missing, not `http(s)`, or over the 300-char budget sent
     `large_image` equal to the app's registered `logo` asset
@@ -129,7 +130,7 @@ are in scope):
 behaviour is decided.
 
 | # | Delta | Today (measured in source) | Threshold after the pass |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | D1 | Primary flow: actions from launch to a matched preview | **>= 4 actions** and only with a player: launch landed on Main (`window.rs:3451`), Main has no search at all (action grid `window.rs:867-921` = Scan/Refresh/Add folder/Remove/Report/Close to tray), so click `Card` (`window.rs:1987`), click the field (`window.rs:2006-2011`, handler `:7645-7648`), type, `Search` (`:2024-2029`), then `Match` (`:10565-10570` relabelled the same button; `card_picker_match` `:7778`). | **Superseded 2026-10-29 (implemented): 3 actions to a local preview, 4 to change Discord.** Nothing playing: the cold launch opens the search surface, then type + `Search` + pick a row = 3, and the result's status line reads `Local preview · not sent to Discord`. Something playing: the same 3 plus `Apply to playing title` = 4, and only that writes the match. The earlier `<= 1 text entry + 1 confirm` bar is WITHDRAWN: it priced the pick as free. Reader justification: the pick is the decision this screen exists for, so it is counted, and no label hides a second verb behind the first button. |
 | D2 | Duplicate concepts: search inputs / match affordances | **2 search-like affordances at rest** in the Card view: the picker `Search` (`window.rs:2024-2029`) and `Fix match.` (`:2077-2087`); a third `Search` existed inside the dialog (`:3650`). | **Exactly 1 search input and 1 search verb** at rest, fixed at `Search`: the same button never relabels itself `Match`. The only match/repair affordances live inside the results list: `Apply to playing title` (only with a player and a selected row) and `Not this one? Open advanced match…`. The tray `Fix match` entry is the same criteria dialog reached from outside the window and is documented as such in `README.md`. Justification: two verbs with one job is the literal complaint. |
 | D3 | Identity string | **2 occurrences of the local account name** at `f3e6b52` (`window.rs:10294`, `:10380`) plus the sample handle (`:10386`) and two `N` avatar glyphs (`:10286`, `:10372`); the 2026-10-29 repair removed all of them (0 hits for the account name in the working tree). No live identity exists anywhere: `username`, `display_name` and `global_name` have **0** hits across `discord\src\` and `presence\src\`. | **0** occurrences of the local account name in any surface. The preview shows the connected Discord identity, or the literal **`You`** when no identity is available. Justification: the sample user is a local machine name that will ship to strangers and reads as demo data in a live preview. |
@@ -147,7 +148,7 @@ meet. `UNVERIFIED` means the behaviour is decided inside a live window, a real
 provider response, or a Discord client and cannot be read from the tree.
 
 | # | Scenario | Current behaviour (decided at) | After the pass |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | B1 | First-time cold open, nothing playing | Main view, whose only actions are library actions (`window.rs:867-921`); Card view preview is empty because `preview_kind` is `None` (`:8117-8127`); the query field is seeded only while something plays (`:7018-7024`). **No path to a preview at all.** | One field on the first screen, usable with nothing playing; a preview appears from the resolved match, not from a player. |
 | B2 | Wrong-kind: series title, `Movie` preselected | `prime_picker` seeds the flag once (`window.rs:7030`); afterwards the flag persists across Card visits (`:7019` returns early on a non-empty query) and the dialog inherits it verbatim (`:4996-5004`). The painted toggle follows the flag, not the card (`:10551-10563`). | Kind derives from the resolved candidate; the control displays that kind; a series can never show `Movie` lit. |
 | B3 | Ambiguous title (`Dune` 1984 vs 2021; `The Office` US vs UK; film vs series of one name) | One result set filtered by the requested kind (`metadata\src\search.rs:88-96`, `:121-149`); rows are rendered with `Title (Year) · Provider` (`window.rs:3804`, asserted at `:15505`) and selected by index (`:7968-7978`). Region is not in the row. | Every candidate row carries year and provider; kind is part of the row, not a pre-filter the user must guess. Region stays `UNVERIFIED` (provider payload, not local code). |
@@ -171,12 +172,12 @@ halves of B3, B6, B7, B12, B13, and B9's real-socket behaviour.
 
 Two divergent directions, time-boxed, then converge and ship a render.
 
-- **Direction A — the single command bar (20 min).** The first screen is one
++ **Direction A — the single command bar (20 min).** The first screen is one
   field and one confirm. Results appear inline and each row states its kind and
   year, so kind is never a control (`D4`). `Fix match…` ceases to exist as a
   verb; repair is a row action on an existing selection (`D2`). Settings become
   one disclosure.
-- **Direction B — two modes (20 min).** `Watch` (search + preview) and
++ **Direction B — two modes (20 min).** `Watch` (search + preview) and
   `Designer` (the larger interactive RPC designer, available at 463x703 as well
   as 1180x700), with Settings as a drawer behind one control.
 
@@ -199,7 +200,7 @@ a result.
 Edited, deleted, or marked superseded **in the same pass** as the implementation:
 
 | Target | Action |
-|---|---|
+| --- | --- |
 | `WORKSPACE-PHASE.md:3-6`, `:143-149` | Add a dated supersession paragraph naming this file; keep the history, kill the "design lock" claim. |
 | `WORKSPACE-PHASE.md:160-177` | Re-cut the acceptance list to D1-D7; keep the no-clipping and header lines verbatim. |
 | `README.md:18` | Rewrite the first-run paragraph: first screen is the search field, settings behind one disclosure. |
@@ -213,16 +214,16 @@ Edited, deleted, or marked superseded **in the same pass** as the implementation
 
 Outside this lane's reach, named follow-ups:
 
-- **Released history** — `CHANGELOG.md` `[1.1.0]` (the quoted pre-fill text at
++ **Released history** — `CHANGELOG.md` `[1.1.0]` (the quoted pre-fill text at
   `WORKSPACE-PHASE.md:135-141`) is a shipped record; it is not edited, and the
   new pass does not claim it never happened.
-- **The installed 1.1.0 binary** — still the 460x680 composition until a build
++ **The installed 1.1.0 binary** — still the 460x680 composition until a build
   of the new tree is installed; that install is a release-lane act, not this
   pass's.
-- **Source removal of the old dialog** — deleting `Fix match` copy and the
++ **Source removal of the old dialog** — deleting `Fix match` copy and the
   `FM_ID_*` dialog is a source change in `window.rs`, owned by the
   implementation lane, not by this doc.
-- **Commit** — landing this file and the pass is a git act for `git-agent`;
++ **Commit** — landing this file and the pass is a git act for `git-agent`;
   this lane writes the doc only.
 
 ---

@@ -62,7 +62,7 @@ the measured bake-off results; they are not re-derived here.
   `main.go` 111, tests 305.
 - Stdlib only.
 
-### C#
+### C\#
 
 - Diff vs golden: 0 on corpus and holdout, but 24 adversarial cases remained
   open, then 17 of 161 reviewer rows.

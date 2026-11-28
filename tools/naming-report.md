@@ -12,14 +12,14 @@ dumping `{title, episodeTag, episodeName, display}` via reflection
 ## 1. Files scanned
 
 | Metric | Count |
-|---|---:|
+| --- | ---: |
 | **Total enumerated** | **7810** |
 | **Sampled (every 3rd) -> tested** | **2604** (written to gitignored `tools/titles-sample4.txt`) |
 
 ## 2. Results
 
 | Metric | Count |
-|---|---:|
+| --- | ---: |
 | Filenames tested | 2604 |
 | **Genuine failures** | **397 (15.2%)** |
 | Heuristic flags that were actually correct (false positives) | 26 |
@@ -34,7 +34,7 @@ episode names were **not** counted.
 ## 3. Root causes (by frequency)
 
 | # | Root cause | Failures |
-|---|---|---:|
+| --- | --- | ---: |
 | RC1 | **Episode token not extracted** — leading `SxxExx` with no series name, headless `Episode NN` / `ED NN` / `OP NN`, `NNxNN`, `SxxExxExx` multi-episode, `S1950E04`, trailing `NN` | 266 |
 | RC2 | **Codec/source leftovers** — `H264`/`H265`, standalone `5.1`/`7.1`, `NF`, `AMZN`, `DUAL`, `MSubs`, `IMAX`, `MA`, `SDR`, `vmaf95`, `HDR10+`, `AAC5`, `Multi3` | 47 |
 | RC3 | **Connector word / `Season N` misparse** — title keeps dangling `Season`/`Chapter`/`Episode`, and `Season NN` or `Season NN NCOP` is parsed as an episode | 73 |
@@ -47,8 +47,9 @@ episode names were **not** counted.
 ## 4. Representative failures (raw → produced display → defect → fix)
 
 ### RC1 — episode token not extracted
+
 | Raw filename | Produced display | What's wrong | Proposed fix |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `S01E03-The Rookie Fire Soldier Games [0CCBF9D4].mkv` | `S01E03-The Rookie Fire Soldier Games` | `S01E03` never extracted (pattern needs a series head); raw token left in title. 194 files like this | SERIES: allow empty head |
 | `Episode 104.mkv` | `Episode 104` | `Episode NN` not recognised (ALT_EP needs a non-empty tail) | new EPWORD rule |
 | `ED 03.mkv` / `OP 02.mkv` | `ED 03` / `OP 02` | headless OP/ED not recognised (NCBOOK needs a head) | NCBOOK: allow empty head + display fallback |
@@ -59,8 +60,9 @@ episode names were **not** counted.
 | `[Trix] Shingeki no Kyojin S1950E04 …` (Tom & Jerry) | `Tom and Jerry - S1950E04 - …` | 4-digit season fails `\d{1,2}` | widen season group to `\d{1,4}` |
 
 ### RC2 — codec/source leftovers
+
 | Raw filename | Produced display | What's wrong | Proposed fix |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `The.Boys.S05E04.1080p.WEB.h264-ETHEL.mkv` | `The Boys - S5 E4 "WEB h264"` | `h264` absent from TAGS | add `h\.?26[45]` to TAGS |
 | `The.Legend.of.Korra.S02E01…DDP.5.1.H.265.-EDGE2020.mkv` | `… S2 E1 "Rebel Spirit H 265"` | `H 265` / `5 1` survive | add `h\.?26[45]`, `5[ .\-]?1`, `7[ .\-]?1` |
 | `The.Dictator.2012.UNRATED.1080p.BluRay.AV1.Opus.5.1-RAV1NE.mkv` | `The Dictator 2012 5 1` | standalone `5.1`; group `-RAV1NE` not dropped | add channels tag + `av1\|opus` to SCENE_HINT |
@@ -70,8 +72,9 @@ episode names were **not** counted.
 | `Arcane.S01E03…HDR10+.AV1-SomniWare.mkv` | `Arcane - S1 E3 "NF +"` | `HDR10+` leaves a bare `+` | add `hdr\d*\+?` and trim stray `+` |
 
 ### RC3 — connector word / `Season N` misparse
+
 | Raw filename | Produced display | What's wrong | Proposed fix |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `Season 03 - Stop-Motion Lego Intro.mkv` | `Season — E3 "Stop-Motion Lego Intro"` | `Season NN` treated as an episode; title is just "Season" | exclude connector-headed ALT_EP; strip `Season NN -` prefix |
 | `Arcane. Season 01. Episode 05. By Wild_Cat.mkv` | `Arcane Season — E1 "Episode 05 By Wild Cat"` | season taken as episode, real episode left in name | new SEASON_EP rule → `S1 E5` |
 | `Monster - Chapter 01 - Herr Dr. Tenma.mkv` | `Monster - Chapter — E1 "Herr Dr Tenma"` | "Chapter" left dangling in title | new CHAPTER rule (no 4-digit year) |
@@ -79,15 +82,17 @@ episode names were **not** counted.
 | `Gurren Lagann Parallel Works - Episode 6 (CBB).mkv` | `Gurren Lagann Parallel Works - Episode — E6` | "Episode" left in title | new EPWORD rule removes connector |
 
 ### RC4 — over-strip of legit words
+
 | Raw filename | Produced display | What's wrong | Proposed fix |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `Deleted and Extended Scenes.mkv` | `Deleted and Scenes` | bare `extended` in TAGS removes a real word | TAGS: `extended` → `extended[ .\-]?cut` |
 | `Original Japanese Theatrical Trailers.mkv` | `Original Japanese Trailers` | bare `theatrical` removed | TAGS: `theatrical` → `theatrical[ .\-]?cut` |
 | `… Gurren Lagann - 23 - Let's Go, The Final Battle…` | `… E23 "Let's Go, The Battle"` | bare `final` removed from an episode name | remove bare `final` from TAGS |
 
 ### RC5 / RC7
+
 | Raw filename | Produced display | What's wrong | Proposed fix |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `John Wick Chapter 1 2014 1080p BluRay HEVC x265 5.1 BONE.mkv` | `John Wick Chapter — E1 "2014 5 1 BONE"` | movie "Chapter 1" stolen as episode | CHAPTER only when no year; ALT_EP rejects a year-leading tail |
 | `…Mockingjay.Part.2.2015…mkv` | `The Hunger Games Mockingjay Part — E2 "2015 …"` | movie "Part 2" stolen as episode | ALT_EP rejects head ending in `Part/Chapter/Season` |
 | `[DB]Saiki Kusuo no Psi-nan_-_NCOP01_(10bit…).mkv` | `Saiki Kusuo no Psi-nan - NCOP01` | `ds` keeps a trailing `_`, so NCBOOK's `$` anchor fails | strip trailing separators from `ds` |
@@ -98,6 +103,7 @@ episode names were **not** counted.
 All changes are to `clean()` / `stripTags()` / the Pattern constants in `Main.java`.
 
 **P1 — strip trailing separators from `ds`** (line 228). Root cause of RC7.
+
 ```java
 // old
 String ds = s.replaceAll("\\([^)]*\\)", " ").replaceAll("\\s+", " ").trim();
@@ -107,33 +113,40 @@ String ds = s.replaceAll("\\([^)]*\\)", " ").replaceAll("\\s+", " ").trim()
 ```
 
 **P2 — SERIES: allow an empty series head** (line 207). Fixes RC1 (`S01E03-…`).
+
 ```java
 // old
 (?i)^(.+?)[. _\-]+[Ss](\d{1,2})[ . _\-]*[Ee](\d{1,2})(?:[. _\-]+(.*))?$
 // new
 (?i)^(.*?)[. _\-]*[Ss](\d{1,2})[ . _\-]*[Ee](\d{1,3})(?:[. _\-]+(.*))?$
 ```
+
 When `group(1)` is empty, derive `title` from `rest` (episode name) instead of the
 whole string, e.g. `S01E03-The Rookie Fire Soldier Games` → `The Rookie Fire Soldier Games — S1 E3`.
 
 **P3 — NEW `MULTI` (double episode), tested before SERIES** (new constant). Fixes RC1/RC6.
+
 ```java
 static final Pattern MULTI = Pattern.compile(
   "(?i)^(.*?)[. _\\-]*[Ss](\\d{1,2})[ . _\\-]*[Ee](\\d{1,3})[ ._\\-]*[-\\u2013\\u2014]?[Ee](\\d{1,3})(?:[. _\\-]+(.*))?$");
 // epTag = "S"+g2+" E"+g3+"-"+g4 ; title = stripTags(g1) ; rest = g5
 ```
+
 Fixes `…S02E13E14 The Skull - The Bet` and `Regular Show S03E30-E31 …`.
 
 **P4 — NEW `EPWORD` (Episode/Ep, optional head), before ALT_EP** (new constant). Fixes RC1/RC3.
+
 ```java
 static final Pattern EPWORD = Pattern.compile(
   "(?i)^(.*?)[. _\\-]*(?:Episode|Ep)\\.?[ . _\\-]*(\\d{1,4})(?:[. _\\-]+(.*))?$");
 // epTag = "E"+g2 ; title = stripTags(g1) ; rest = g3
 ```
+
 Fixes `Episode 104`, `BLEACH Kai - Episode 38 - FEAR FOR FIGHT`,
 `Gurren Lagann Parallel Works - Episode 6 (CBB)`.
 
 **P5 — NEW `SEASON_EP` and `SEASON_EXTRA`** (new constants). Fixes RC3.
+
 ```java
 static final Pattern SEASON_EP = Pattern.compile(
   "(?i)^(.*?)[. _\\-]*Season[ . _\\-]*(\\d{1,2})[. _\\-]+(?:Episode|Ep)\\.?[ . _\\-]*(\\d{1,4})(?:[. _\\-]+(.*))?$");
@@ -142,10 +155,12 @@ static final Pattern SEASON_EXTRA = Pattern.compile(
   "(?i)^(.*?)[. _\\-]*Season[ . _\\-]*(\\d{1,2})[. _\\-]+(.+)$");
 // no episode number: drop the "Season NN -" connector, title = stripTags(g3)
 ```
+
 Fixes `Arcane. Season 01. Episode 05. By Wild_Cat` → `Arcane — S1 E5 "By Wild Cat"`
 and `Season 03 - Stop-Motion Lego Intro` → `Stop-Motion Lego Intro`.
 
 **P6 — NEW `CHAPTER` (only when no 4-digit year)** (new constant). Fixes RC3/RC5.
+
 ```java
 static final Pattern CHAPTER = Pattern.compile(
   "(?i)^(.+?)[. _\\-]+Chapter[ . _\\-]*(\\d{1,4})(?:[. _\\-]+(.*))?$");
@@ -154,6 +169,7 @@ static final Pattern CHAPTER = Pattern.compile(
 ```
 
 **P7 — NEW `XEP` (`NNxNN`)** (new constant). Fixes RC1.
+
 ```java
 static final Pattern XEP = Pattern.compile(
   "(?i)^(.*?)[. _\\-]+(\\d{1,2})x(\\d{2,3})(?:[. _\\-]+(.*))?$");
@@ -161,15 +177,18 @@ static final Pattern XEP = Pattern.compile(
 ```
 
 **P8 — NEW `TRAIL` (trailing episode number, conservative)** (new constant). Fixes RC1.
+
 ```java
 static final Pattern TRAIL = Pattern.compile("(?i)^(.{3,}?)[. _\\-]+(0\\d{1,2}|\\d{3})$");
 // only when !s.matches(".*\\b(19|20)\\d{2}\\b.*")  -> E(g2)
 ```
+
 (The `0\d` / 3-digit guard avoids `Apollo 13`, `Ocean's 11`, `Se7en` false positives.)
 Fixes `[Anime Time] Nichijou 04`, `Podcast 07`.
 
 **P9 — ALT_EP guard: reject connector-headed heads and year tails** (around line 265).
 Fixes RC3/RC5.
+
 ```java
 // add to the existing if(...) condition:
 && !a.group(1).matches("(?i).*\\b(Season|Chapter|Part|Episode|Ep|Vol(ume)?)$")
@@ -177,6 +196,7 @@ Fixes RC3/RC5.
 ```
 
 **P10 — TAGS additions / corrections** (line 211).
+
 ```java
 // ADD tokens
 h\.?26[45] | 5[ .\-]?1 | 7[ .\-]?1 | nf | amzn | dsnp | atvp | hmax | imax | sdr | hlg
@@ -191,17 +211,21 @@ theatrical -> theatrical[ .\-]?cut
 final      -> (delete; too common in episode titles)
 // keep unrated / proper / repack as-is (scene-only words)
 ```
+
 Note: do **not** add bare `ma`; strip standalone `MA` only inside the scene-suffix
 region (see P11) to avoid killing titles such as "Ma".
 
 **P11 — SCENE_HINT additions** (line 212). Fixes RC2 group suffixes.
+
 ```java
 // old: (1080p|2160p|720p|x26[45]|web[ .\-]?dl|bluray|bdrip|hdtv|dvdrip|hevc)
 // new: add  |av1|opus|av1|4k|uhd
 ```
+
 Makes `…Opus.5.1-RAV1NE` and `…h264-ETHEL` drop their `-GROUP` suffix.
 
 **P12 — empty-title display fallback.** When a headless rule produces no title:
+
 - if there is an episode name, use it as the title (`S01E03-…` case);
 - if there is none, drop the `" — "` separator and show the tag alone
   (`ED 03` → `ED 3`, not `ED 3 — ED 3`).
@@ -209,7 +233,7 @@ Makes `…Opus.5.1-RAV1NE` and `…h264-ETHEL` drop their `-GROUP` suffix.
 ## 6. Clean outputs worth keeping as regression samples
 
 | Raw filename | Expected display after fixes |
-|---|---|
+| --- | --- |
 | `Breaking.Bad.S02E08.Better.Call.Saul.1080p.BluRay.x265-CtrlHD.mkv` | `Breaking Bad — S2 E8 "Better Call Saul"` |
 | `S01E03-The Rookie Fire Soldier Games [0CCBF9D4].mkv` | `The Rookie Fire Soldier Games — S1 E3` |
 | `The Amazing World of Gumball S02E13E14  The Skull - The Bet.mkv` | `The Amazing World of Gumball — S2 E13-14 "The Skull - The Bet"` |
@@ -222,6 +246,7 @@ Makes `…Opus.5.1-RAV1NE` and `…h264-ETHEL` drop their `-GROUP` suffix.
 | `[2ndfire] Tengen Toppa Gurren Lagann - 26 - Let's Go, Comrades! [145E4A7F].mkv` | `Tengen Toppa Gurren Lagann — E26 "Let's Go, Comrades!"` |
 
 ## 7. Not counted (explicitly excluded)
+
 - Long-but-correct episode names and multi-word names.
 - Legit all-caps song / OP-ED names.
 - Movie titles that merely lost a parenthetical year (`X-Men (2000)` → `X-Men`) —
