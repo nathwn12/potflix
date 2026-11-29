@@ -51,7 +51,12 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
         if: steps.scope.outputs.code == 'true'
         working-directory: rust
-      - run: cargo test --workspace --release --locked
+      - run: cargo test --workspace --release --locked --exclude potflix-win
+        if: steps.scope.outputs.code == 'true'
+        working-directory: rust
+      # potflix-win window tests share process-global UI state and race under
+      # parallel threads; tools\rust-test.ps1 already runs that crate serially.
+      - run: cargo test --release --locked -p potflix-win -- --test-threads=1
         if: steps.scope.outputs.code == 'true'
         working-directory: rust
       - name: Scope
