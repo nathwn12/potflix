@@ -54,10 +54,9 @@ Start PotPlayer and play something. Potflix shows `Watching <title>` on your Dis
 | Library folders | None | Watched media folders |
 | Card lines | Per kind | Details and State presets for series and movies |
 
-Use your own Discord application id for your own app name and artwork:
+Use your own Discord application id for your own app name and artwork. The environment variable wins over `client-id.txt` and `config.properties`:
 
 ```powershell
-# the env var wins over client-id.txt and config.properties
 $env:POTFLIX_CLIENT_ID = "123456789012345678"
 .\potflix.exe
 ```
