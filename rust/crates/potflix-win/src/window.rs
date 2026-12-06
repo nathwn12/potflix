@@ -175,8 +175,15 @@ pub const COL_CARD: u32 = brand::CARD_V2;
 pub const COL_ROW: u32 = brand::CARD_V2;
 /// The same control, hovered or selected: `#33363D`.
 pub const COL_ROW_HOVER: u32 = brand::ROW_HOVER_V2;
-/// Hairline `#3A3D44`: panel dividers and secondary outlines in the mock.
+/// Hairline `#3A3D44`: decorative panel dividers. Its 1.75:1 on the canvas is
+/// below the 3:1 non-text gate, so it never draws a control's boundary.
 pub const COL_BORDER: u32 = brand::HAIRLINE_V2;
+/// Control boundary `#757983`: `brand::EDGE_CONTROL`, the identity `EDGE`
+/// lifted until it clears the 3:1 non-text gate on every surface a control sits
+/// on, including the narrow card `#2B2D33`. Unlike the decorative hairline,
+/// this is the outline that identifies a control's shape. Borders are not
+/// remapped by [`themed`], so Dark and AMOLED share this role's value.
+pub const COL_CONTROL_BORDER: u32 = brand::EDGE_CONTROL;
 /// Strong divider `#565A63` (selected underline weight lives here).
 pub const COL_BORDER_STRONG: u32 = brand::STRONG_V2;
 
@@ -268,7 +275,7 @@ pub const STATE_BG_PRESSED: u32 = brand::CHROME;
 /// Control, disabled.
 pub const STATE_BG_DISABLED: u32 = brand::CHROME;
 /// Control outline, default / hover / focused.
-pub const STATE_BORDER: u32 = COL_BORDER;
+pub const STATE_BORDER: u32 = COL_CONTROL_BORDER;
 pub const STATE_BORDER_HOVER: u32 = COL_BORDER_STRONG;
 /// Text, default / hover / pressed / disabled.
 pub const STATE_TEXT: u32 = COL_TEXT;
@@ -965,6 +972,71 @@ pub fn compute_settings_layout(
     scan_speed: &str,
     theme: &str,
 ) -> SettingsLayout {
+    compute_settings_layout_with_presets(
+        cw,
+        ch,
+        dpi,
+        startup,
+        scan_speed,
+        theme,
+        &SettingsPresets::default(),
+    )
+}
+
+/// What the Settings Card Presets section knows. The context is the SAME one
+/// the wide Card panel reads: lane detection, field availability, saved
+/// CardSpec State and live DesignerSpec toggles. Nothing here writes config.
+#[derive(Clone, Debug)]
+pub struct SettingsPresets {
+    pub ctx: PresetsContext,
+    pub designer: presence::DesignerSpec,
+    pub spec: CardSpec,
+}
+
+impl Default for SettingsPresets {
+    fn default() -> Self {
+        Self {
+            ctx: PresetsContext::default(),
+            designer: presence::DesignerSpec::default(),
+            spec: presence::cardspec::default_card_spec(),
+        }
+    }
+}
+
+/// The generic defaults line shown when no lane was detected yet.
+pub const SETTINGS_PRESETS_DEFAULT_TEXT: &str =
+    "Defaults: no details / runtime or SxxEyy · episode · timers on";
+
+/// The lane (or hint) line under the Settings CARD PRESETS caption.
+#[must_use]
+pub fn settings_presets_lane_text(ctx: &PresetsContext) -> String {
+    match (ctx.lane, ctx.hint) {
+        (Some(lane), _) => format!("Detected: {}", lane.label()),
+        (None, Some(hint)) => format!("Hint: {}?", hint.label()),
+        (None, None) => "No lane detected".to_string(),
+    }
+}
+
+/// The per-lane defaults line under the Settings CARD PRESETS caption.
+#[must_use]
+pub fn settings_presets_defaults_text(ctx: &PresetsContext) -> &'static str {
+    ctx.lane
+        .map(PresetLane::defaults_text)
+        .unwrap_or(SETTINGS_PRESETS_DEFAULT_TEXT)
+}
+
+/// [`compute_settings_layout`] with the live Card Presets context. Pure: all
+/// state is passed in, so paint, hit test and focus read one table.
+#[must_use]
+pub fn compute_settings_layout_with_presets(
+    cw: i32,
+    ch: i32,
+    dpi: i32,
+    startup: bool,
+    scan_speed: &str,
+    theme: &str,
+    presets: &SettingsPresets,
+) -> SettingsLayout {
     let sc = |v: i32| scale_px(dpi, v);
     let (margin, content_w) = content_span(cw, dpi);
 
@@ -1110,9 +1182,121 @@ pub fn compute_settings_layout(
         &mut y,
     );
 
+    // CARD PRESETS lives in Settings at EVERY window size: the rows share the
+    // same scroll as the rest of the body, so the owner never has to find the
+    // wide Card disclosure first. Values and styles come from the live Card
+    // context; saved choices and corrections stay authoritative.
+    y += gap;
+    push_label(&mut l, "settings.presets", &mut y);
+    let cap = |l: &mut SettingsLayout, id: &str, y: &mut i32| {
+        l.labels.push(NamedTextRect {
+            id: id.into(),
+            rc: Rect {
+                left: margin,
+                top: *y,
+                right: margin + content_w,
+                bottom: *y + cap_h,
+            },
+        });
+        *y += cap_h + sc(SP_2);
+    };
+    cap(&mut l, "settings.presets_lane", &mut y);
+    cap(&mut l, "settings.presets_defaults", &mut y);
+
+    let preset_gap = sc(SP_2);
+    let segments =
+        |left: i32, right: i32, top: i32, h: i32, items: &[(i32, String, i32)]| -> Vec<UiButton> {
+            let n = items.len() as i32;
+            if n == 0 {
+                return Vec::new();
+            }
+            let w = ((right - left) - preset_gap * (n - 1)) / n;
+            items
+                .iter()
+                .enumerate()
+                .map(|(i, (id, label, style))| {
+                    let i = i as i32;
+                    let x = left + i * (w + preset_gap);
+                    UiButton {
+                        id: *id,
+                        label: label.clone(),
+                        style: *style,
+                        rc: Rect {
+                            left: x,
+                            top,
+                            right: if i == n - 1 { right } else { x + w },
+                            bottom: top + h,
+                        },
+                    }
+                })
+                .collect()
+        };
+    let toggle = |id, label: &str, on: bool| -> (i32, String, i32) {
+        (
+            id,
+            label.to_string(),
+            if on { BTN_TOGGLE_ON } else { BTN_TOGGLE },
+        )
+    };
+    let mut field_items: Vec<(i32, String, i32)> = Vec::new();
+    if presets.ctx.available.details {
+        field_items.push(toggle(
+            BTN_FIELD_DETAILS,
+            designer_field_label(DesignerField::Details),
+            presets.designer.details,
+        ));
+    }
+    if presets.ctx.available.state {
+        field_items.push(toggle(
+            BTN_FIELD_STATE,
+            designer_field_label(DesignerField::State),
+            presets.designer.state,
+        ));
+    }
+    if presets.ctx.available.synopsis {
+        field_items.push(toggle(
+            BTN_FIELD_SYNOPSIS,
+            designer_field_label(DesignerField::Synopsis),
+            presets.designer.synopsis,
+        ));
+    }
+    if presets.ctx.available.timers {
+        field_items.push(toggle(
+            BTN_FIELD_TIMERS,
+            designer_field_label(DesignerField::Timers),
+            presets.designer.timers,
+        ));
+    }
+    if !field_items.is_empty() {
+        l.btns.extend(segments(
+            margin,
+            margin + content_w,
+            y,
+            sc(32),
+            &field_items,
+        ));
+        y += sc(32) + sc(SP_2);
+    }
+    if presets.ctx.available.state {
+        let (_, states) = presence::cardspec::card_presets();
+        let si: Vec<(i32, String, i32)> = states
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                (
+                    card_state_button(i as i32),
+                    p.label.clone(),
+                    card_preset_style(1, &p.id, &presets.spec),
+                )
+            })
+            .collect();
+        l.btns
+            .extend(segments(margin, margin + content_w, y, sc(32), &si));
+    }
+
     l.btns.push(UiButton {
         id: BTN_CARD,
-        label: "⚙".into(),
+        label: "Card".into(),
         style: BTN_TEXT,
         rc: gear,
     });
@@ -1228,7 +1412,32 @@ pub fn settings_layout_scrolled(
     theme: &str,
     scroll: i32,
 ) -> SettingsLayout {
-    let l = compute_settings_layout(cw, ch, dpi, startup, scan_speed, theme);
+    settings_layout_scrolled_with_presets(
+        cw,
+        ch,
+        dpi,
+        startup,
+        scan_speed,
+        theme,
+        scroll,
+        &SettingsPresets::default(),
+    )
+}
+
+/// [`settings_layout_scrolled`] with the live Card Presets context.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn settings_layout_scrolled_with_presets(
+    cw: i32,
+    ch: i32,
+    dpi: i32,
+    startup: bool,
+    scan_speed: &str,
+    theme: &str,
+    scroll: i32,
+    presets: &SettingsPresets,
+) -> SettingsLayout {
+    let l = compute_settings_layout_with_presets(cw, ch, dpi, startup, scan_speed, theme, presets);
     apply_settings_scroll(l, scroll, ch, dpi)
 }
 
@@ -1363,11 +1572,12 @@ pub fn main_focus_order() -> Vec<i32> {
     vec![BTN_CARD, BTN_SETTINGS, BTN_REPORT, BTN_CLOSE]
 }
 
-/// `settingsFocusOrder` — approved narrow visual order: top-bar Card, then the
-/// five surviving rows in layout order.
+/// `settingsFocusOrder` — top-bar Card, the surviving rows, then the Card
+/// Presets controls in the same order the section paints them. Only fields the
+/// current item carries are Tab stops, so focus never lands on a hidden row.
 #[must_use]
-pub fn settings_focus_order() -> Vec<i32> {
-    vec![
+pub fn settings_focus_order_with(available: PresetFields) -> Vec<i32> {
+    let mut order = vec![
         BTN_CARD,
         BTN_DISCORD,
         BTN_CLOSE,
@@ -1375,7 +1585,32 @@ pub fn settings_focus_order() -> Vec<i32> {
         BTN_THEME_AMOLED,
         BTN_THEME_DARK,
         BTN_CLEAR_CACHE,
-    ]
+    ];
+    if available.details {
+        order.push(BTN_FIELD_DETAILS);
+    }
+    if available.state {
+        order.push(BTN_FIELD_STATE);
+    }
+    if available.synopsis {
+        order.push(BTN_FIELD_SYNOPSIS);
+    }
+    if available.timers {
+        order.push(BTN_FIELD_TIMERS);
+    }
+    if available.state {
+        for i in 0..presence::cardspec::card_presets().1.len() as i32 {
+            order.push(card_state_button(i));
+        }
+    }
+    order
+}
+
+/// The full static order (every field available). Runtime code reads
+/// [`settings_focus_order_with`] so availability is respected.
+#[must_use]
+pub fn settings_focus_order() -> Vec<i32> {
+    settings_focus_order_with(PresetFields::default())
 }
 
 /// `cardStateButton` (`go\window.go:1459`).
@@ -1488,6 +1723,137 @@ pub fn card_preset_style(line: i32, id: &str, spec: &CardSpec) -> i32 {
     BTN_TAB
 }
 
+/// The lane the wide Card's Presets panel is about. UI inference only: the
+/// persisted config keeps its two kinds (Series covers TV and anime), so this
+/// never becomes a `CardKind` and adds no stored field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PresetLane {
+    Movie,
+    Tv,
+    Anime,
+}
+
+impl PresetLane {
+    /// The short name carried in the disclosure's label.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Movie => "Movie",
+            Self::Tv => "TV",
+            Self::Anime => "Anime",
+        }
+    }
+
+    /// The shipped defaults for this lane. A movie carries no year, no genres
+    /// and no Discord hover note; the full synopsis stays in Potflix's own
+    /// local hover panel. An absent value is never replaced with a placeholder.
+    #[must_use]
+    pub fn defaults_text(self) -> &'static str {
+        match self {
+            Self::Movie => "Defaults: no details / runtime · timers on",
+            Self::Tv => "Defaults: no details / SxxEyy · episode · timers on",
+            Self::Anime => "Defaults: no details / E## · episode · timers on",
+        }
+    }
+}
+
+/// Which of the four designer fields the CURRENT item actually carries. An
+/// empty payload string is unavailable: the panel never offers a control that
+/// would render a placeholder. `Default` is the pure-layout shape (everything
+/// offered); a real item derives these from the composed card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PresetFields {
+    pub details: bool,
+    pub state: bool,
+    pub synopsis: bool,
+    pub timers: bool,
+}
+
+impl Default for PresetFields {
+    fn default() -> Self {
+        Self {
+            details: true,
+            state: true,
+            synopsis: true,
+            timers: true,
+        }
+    }
+}
+
+impl PresetFields {
+    /// Nothing available: no field control is offered at all.
+    #[must_use]
+    pub fn none() -> Self {
+        Self {
+            details: false,
+            state: false,
+            synopsis: false,
+            timers: false,
+        }
+    }
+}
+
+/// What the Presets panel knows about the current item. `lane` is authoritative
+/// (a cached row or the latch); `hint` is the already-computed folder inference
+/// and can never claim a lane.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PresetsContext {
+    pub lane: Option<PresetLane>,
+    pub hint: Option<PresetLane>,
+    pub available: PresetFields,
+}
+
+/// Lane from one cached/preloaded row: the record's own kind first, then the
+/// class of the provider that answered it. No folder or filename guessing.
+#[must_use]
+pub fn lane_from_candidate(c: &Candidate) -> PresetLane {
+    if c.kind == Kind::MOVIE {
+        PresetLane::Movie
+    } else if crate::search::is_anime(c) {
+        PresetLane::Anime
+    } else {
+        PresetLane::Tv
+    }
+}
+
+/// Lane from a stored latch: an anime provider is an anime lane whatever its
+/// scope; a regular provider's own scope names Movie against Season/Series TV.
+#[must_use]
+pub fn lane_from_latch(provider: &str, scope: Scope) -> Option<PresetLane> {
+    let p = provider.trim().to_lowercase();
+    if crate::search::ANIME_PROVIDERS.contains(&p.as_str()) {
+        return Some(PresetLane::Anime);
+    }
+    match scope {
+        Scope::Movie => Some(PresetLane::Movie),
+        Scope::Season | Scope::Series => Some(PresetLane::Tv),
+    }
+}
+
+/// The already-discarded `auto_filter` result, kept only as a hint.
+#[must_use]
+pub fn lane_hint(filter: crate::search::KindFilter) -> Option<PresetLane> {
+    match filter {
+        crate::search::KindFilter::Movies => Some(PresetLane::Movie),
+        crate::search::KindFilter::AnimeSeries | crate::search::KindFilter::AnimeMovies => {
+            Some(PresetLane::Anime)
+        }
+        crate::search::KindFilter::Series => Some(PresetLane::Tv),
+        crate::search::KindFilter::All => None,
+    }
+}
+
+/// The disclosure's name: always names the Presets surface, with the
+/// authoritative lane or a question-mark hint only when one exists.
+#[must_use]
+pub fn presets_disclosure_label(ctx: &PresetsContext) -> String {
+    match (ctx.lane, ctx.hint) {
+        (Some(lane), _) => format!("Presets · {}", lane.label()),
+        (None, Some(hint)) => format!("Presets · {}?", hint.label()),
+        (None, None) => "Presets".to_string(),
+    }
+}
+
 /// `computeCardLayout`: the one-object composition.
 ///
 /// The window shows exactly one object -- the title PotPlayer is playing -- and
@@ -1497,8 +1863,8 @@ pub fn card_preset_style(line: i32, id: &str, spec: &CardSpec) -> i32 {
 /// 1. the object card: cover, title, year/kind, and the plain connection state;
 /// 2. one query field (title, optional trailing year) and one **Search** -- the
 ///    only search-like control at rest in the whole window;
-/// 3. one **Advanced** disclosure holding every payload knob (field toggles,
-///    line-2 modes, and the kind override that exists only for a wrong guess);
+/// 3. one **Presets** disclosure (the wide Advanced panel) holding only the
+///    payload knobs the current item actually has values for;
 /// 4. the presence surfaces: three at 1180x700, the object's own profile
 ///    preview at 463x703;
 /// 5. the results list, which owns the only repair affordance and shows it only
@@ -1579,9 +1945,9 @@ pub fn compute_card_layout_with(
 
 /// The approved narrow Card composition (460x680): 48px top bar, hero
 /// <=124px, 36px search, results panel to the 24px status bar. No tab strip,
-/// no scope row, no Advanced disclosure, no payload knobs — those live in
-/// Settings under CARD. Wide (`>=1180x700`) keeps the split workspace below
-/// untouched.
+/// no scope row, no Presets disclosure, no payload knobs — those live in the
+/// wide Card's Advanced panel. Wide (`>=1180x700`) keeps the split workspace
+/// below untouched.
 #[must_use]
 pub fn compute_card_narrow(
     cw: i32,
@@ -1746,7 +2112,7 @@ pub fn compute_card_narrow(
     l.btns = vec![
         UiButton {
             id: BTN_SETTINGS,
-            label: "⚙".into(),
+            label: "Settings".into(),
             style: BTN_TEXT,
             rc: gear,
         },
@@ -1827,6 +2193,33 @@ pub fn compute_card_layout_state(
     kind: CardKind,
     surface: PreviewSurface,
     state: &CardLayoutState,
+) -> CardLayout {
+    compute_card_layout_with_presets(
+        cw,
+        ch,
+        dpi,
+        specs,
+        kind,
+        surface,
+        state,
+        &PresetsContext::default(),
+    )
+}
+
+/// [`compute_card_layout_state`] with the current item's lane and field
+/// availability. Pure: the lane comes from rows already in `UiState`, never
+/// from a new search or a new detection pass.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn compute_card_layout_with_presets(
+    cw: i32,
+    ch: i32,
+    dpi: i32,
+    specs: &CardSpecs,
+    kind: CardKind,
+    surface: PreviewSurface,
+    state: &CardLayoutState,
+    presets: &PresetsContext,
 ) -> CardLayout {
     let wide = cw >= scale_px(dpi, 1180) && ch >= scale_px(dpi, 700);
     if !wide {
@@ -2153,89 +2546,109 @@ pub fn compute_card_layout_state(
         },
         UiButton {
             id: BTN_ADVANCED,
-            label: if advanced {
-                "Advanced \u{25be}"
-            } else {
-                "Advanced \u{25b8}"
-            }
-            .into(),
+            label: format!(
+                "{} {}",
+                presets_disclosure_label(presets),
+                if advanced { "\u{25be}" } else { "\u{25b8}" }
+            ),
             style: BTN_TEXT,
             rc: advanced_rc,
         },
     ];
     if advanced {
-        let field_items: Vec<(i32, String, i32)> = vec![
-            (
-                BTN_FIELD_DETAILS,
-                "Details".to_string(),
-                if designer.details {
-                    BTN_TOGGLE_ON
-                } else {
-                    BTN_TOGGLE
-                },
-            ),
-            (
-                BTN_FIELD_STATE,
-                "State".to_string(),
-                if designer.state {
-                    BTN_TOGGLE_ON
-                } else {
-                    BTN_TOGGLE
-                },
-            ),
-            (
-                BTN_FIELD_SYNOPSIS,
-                "Synopsis".to_string(),
-                if designer.synopsis {
-                    BTN_TOGGLE_ON
-                } else {
-                    BTN_TOGGLE
-                },
-            ),
-            (
-                BTN_FIELD_TIMERS,
-                "Timers".to_string(),
-                if designer.timers {
-                    BTN_TOGGLE_ON
-                } else {
-                    BTN_TOGGLE
-                },
-            ),
-        ];
-        l.btns.extend(segments(
-            l.advanced_panel.left,
-            l.advanced_panel.right,
-            l.advanced_panel.top,
-            sc(32),
-            &field_items,
-        ));
-        let si: Vec<(i32, String, i32)> = states
-            .iter()
-            .enumerate()
-            .map(|(i, p)| {
-                (
-                    card_state_button(i as i32),
-                    p.label.clone(),
-                    card_preset_style(1, &p.id, &spec),
-                )
-            })
-            .collect();
+        let panel = l.advanced_panel;
+        let mut top = panel.top;
+        // Name the lane and show its shipped defaults before the controls. An
+        // item with no row and no latch shows no lane claim, only the name.
         l.labels.push(NamedTextRect {
-            id: "card.line2".into(),
+            id: "card.presets_lane".into(),
             rc: Rect {
-                left: l.advanced_panel.left,
-                top: l.advanced_panel.top + (sc(32) + sc(SP_2)),
-                right: l.advanced_panel.right,
-                bottom: l.advanced_panel.top + (sc(32) + sc(SP_2)) + sc(18),
+                left: panel.left,
+                top,
+                right: panel.right,
+                bottom: top + sc(18),
             },
         });
-        l.btns.extend(segments(
-            l.advanced_panel.left,
-            l.advanced_panel.right,
-            l.advanced_panel.top + (sc(32) + sc(SP_2)) + sc(18),
-            sc(32),
-            &si,
+        top += sc(18);
+        if presets.lane.is_some() {
+            l.labels.push(NamedTextRect {
+                id: "card.presets_defaults".into(),
+                rc: Rect {
+                    left: panel.left,
+                    top,
+                    right: panel.right,
+                    bottom: top + sc(18),
+                },
+            });
+            top += sc(18);
+        }
+        top += sc(SP_1);
+        let toggle = |id, label: &str, on: bool, avail: bool| {
+            avail.then(|| {
+                (
+                    id,
+                    label.to_string(),
+                    if on { BTN_TOGGLE_ON } else { BTN_TOGGLE },
+                )
+            })
+        };
+        let mut field_items: Vec<(i32, String, i32)> = Vec::new();
+        field_items.extend(toggle(
+            BTN_FIELD_DETAILS,
+            "Details",
+            designer.details,
+            presets.available.details,
         ));
+        field_items.extend(toggle(
+            BTN_FIELD_STATE,
+            "State",
+            designer.state,
+            presets.available.state,
+        ));
+        field_items.extend(toggle(
+            BTN_FIELD_SYNOPSIS,
+            "Synopsis",
+            designer.synopsis,
+            presets.available.synopsis,
+        ));
+        field_items.extend(toggle(
+            BTN_FIELD_TIMERS,
+            "Timers",
+            designer.timers,
+            presets.available.timers,
+        ));
+        if !field_items.is_empty() {
+            l.btns
+                .extend(segments(panel.left, panel.right, top, sc(32), &field_items));
+            top += sc(32) + sc(SP_2);
+        }
+        if presets.available.state {
+            l.labels.push(NamedTextRect {
+                id: "card.line2".into(),
+                rc: Rect {
+                    left: panel.left,
+                    top,
+                    right: panel.right,
+                    bottom: top + sc(18),
+                },
+            });
+            top += sc(18);
+            let si: Vec<(i32, String, i32)> = states
+                .iter()
+                .enumerate()
+                .map(|(i, p)| {
+                    (
+                        card_state_button(i as i32),
+                        p.label.clone(),
+                        card_preset_style(1, &p.id, &spec),
+                    )
+                })
+                .collect();
+            l.btns
+                .extend(segments(panel.left, panel.right, top, sc(32), &si));
+            top += sc(32);
+        }
+        let _ = top;
     }
     l.btns.push(UiButton {
         id: BTN_CARD_BACK,
@@ -4502,6 +4915,14 @@ fn picker_search_run(
     Ok(PickerReport { rows, failed })
 }
 
+/// Latch memo entry: path, store mtime, and the resolved provider/scope.
+/// The mtime is part of the key so a Fix match save clears a stale `None`.
+type LatchMemo = Option<(
+    String,
+    Option<std::time::SystemTime>,
+    Option<(String, Scope)>,
+)>;
+
 /// The scanner the UI seam owns. Every mutable value the Go root package held as
 /// a process global lives here, so Rust tests construct an isolated instance
 /// instead of racing a global.
@@ -4581,6 +5002,16 @@ pub struct UiState {
     pub cache_enabled: bool,
     /// The playing title's preloaded results (see [`PreloadCache`]).
     pub preload: PreloadCache,
+    /// The folder/shape inference the picker already computed for this title.
+    /// The Presets panel shows it as a question-mark hint only, never as a
+    /// lane claim; written at the two sites that used to discard it.
+    pub presets_hint_filter: crate::search::KindFilter,
+    /// Path-and-store-stamp keyed latch memo for the Presets panel:
+    /// `(path, store mtime, provider/scope)`, with `None` meaning "checked and
+    /// no latch". The mtime invalidates a `None` memo when Fix match saves a
+    /// correction for the same path. One store read per file and stamp, never
+    /// on every repaint.
+    presets_latch: Arc<Mutex<LatchMemo>>,
     /// The background preload's one-slot publish.
     preload_slot: Arc<Mutex<Option<(u64, PreloadResult)>>>,
     /// Monotonic preload generation: a stale finish is discarded.
@@ -4603,9 +5034,10 @@ pub struct UiState {
     /// True while the Card view's synopsis tooltip is pinned open by Enter or
     /// a click; hover and keyboard focus show it without pinning.
     pub synopsis_pinned: bool,
-    /// Whether the one payload disclosure (`Advanced`) is open. At rest the
-    /// window shows the object, one field, one Search and this disclosure; every
-    /// field toggle, line-2 mode and the kind override live behind it.
+    /// Whether the one payload disclosure (`Presets`, the wide Card's Advanced
+    /// panel) is open. At rest the window shows the object, one field, one
+    /// Search and this disclosure; only the fields the current item carries
+    /// are offered behind it.
     pub advanced_open: bool,
     pub ui_icon: usize,
     pub main_hwnd: usize,
@@ -4685,6 +5117,8 @@ impl Default for UiState {
             picker_search: Arc::new(default_picker_search_uncached),
             cache_enabled: false,
             preload: PreloadCache::default(),
+            presets_hint_filter: crate::search::KindFilter::All,
+            presets_latch: Arc::new(Mutex::new(None)),
             preload_slot: Arc::new(Mutex::new(None)),
             preload_generation: 0,
             preload_cancel: None,
@@ -5651,6 +6085,37 @@ const FM_ID_NAME_FRAME: i32 = 224;
 pub const FIX_MATCH_TIMER_ID: usize = 8;
 /// The strip's repaint cadence while busy.
 pub const FIX_MATCH_TIMER_INTERVAL: Duration = Duration::from_millis(100);
+
+/// Windows' client-area animation setting, queried per tick so a change made
+/// while a job is running takes effect without reopening the dialog. A failed
+/// query means motion is allowed: never freeze a busy indicator for a reason
+/// the app could not determine.
+#[must_use]
+pub fn client_area_animation_enabled() -> bool {
+    let mut enabled = 0i32;
+    // SAFETY: `enabled` is a live BOOL out-param for the documented action;
+    // `fWinIni = 0` makes this a pure query with no persisted change.
+    let ok = unsafe {
+        windows_sys::Win32::UI::WindowsAndMessaging::SystemParametersInfoW(
+            windows_sys::Win32::UI::WindowsAndMessaging::SPI_GETCLIENTAREAANIMATION,
+            0,
+            std::ptr::from_mut(&mut enabled).cast::<std::ffi::c_void>(),
+            0,
+        )
+    };
+    ok != 0 && enabled != 0
+}
+
+/// The indeterminate stripe's next phase. Reduced motion holds the chunk at
+/// its start: the busy strip and its label stay painted, but nothing travels.
+#[must_use]
+pub fn progress_phase_after_tick(phase: u32, client_animation: bool) -> u32 {
+    if client_animation {
+        phase.wrapping_add(1)
+    } else {
+        0
+    }
+}
 
 /// The live picker window, or null: set while the modal dialog exists. The
 /// capture harness reaches the dialog through this instead of guessing a
@@ -6999,7 +7464,7 @@ fn paint_fix_match_button(
 }
 
 /// Paint one owner-drawn scope radio: a 16px circle (accent ring plus dot
-/// when checked, `COL_BORDER` ring when unchecked), the label beside it, and
+/// when checked, `COL_CONTROL_BORDER` ring when unchecked), the label beside it, and
 /// the focus ring. `checked` is read from the control itself (`BM_GETCHECK`):
 /// an owner-drawn button carries no check bit in `itemState`.
 #[allow(clippy::too_many_arguments)]
@@ -7033,7 +7498,7 @@ fn paint_fix_match_radio(
     } else if checked {
         COL_MUTED_DIM
     } else {
-        COL_BORDER
+        COL_CONTROL_BORDER
     };
     fill_round_rect(hdc, circle, ring, r);
     let inset = sc(2).max(1);
@@ -7281,7 +7746,7 @@ fn paint_fix_match_progress(hdc: Gdi::HDC, rc: Rect, dpi: i32, phase: u32) {
 }
 
 /// Paint one edit-field frame: a `COL_CARD` rounded field with the
-/// `COL_BORDER` hairline, lit `COL_ACCENT` while its edit has focus. The
+/// `COL_CONTROL_BORDER` outline, lit `COL_ACCENT` while its edit has focus. The
 /// borderless edit sits 2px inside and keeps its dark background and caret.
 fn paint_fix_match_field_frame(hdc: Gdi::HDC, rc: Rect, dpi: i32, focused: bool) {
     let sc = |v: i32| scale_px(dpi, v);
@@ -7292,7 +7757,11 @@ fn paint_fix_match_field_frame(hdc: Gdi::HDC, rc: Rect, dpi: i32, focused: bool)
     stroke_round_rect(
         hdc,
         rc,
-        if focused { COL_ACCENT } else { COL_BORDER },
+        if focused {
+            COL_ACCENT
+        } else {
+            COL_CONTROL_BORDER
+        },
         sc(R_CTRL),
     );
 }
@@ -8227,7 +8696,10 @@ pub unsafe extern "system" fn fix_match_wnd_proc(
         if msg == WM_TIMER {
             let ptr = fix_match_state_ptr(hwnd);
             if !ptr.is_null() && wparam == FIX_MATCH_TIMER_ID && (*ptr).busy {
-                (*ptr).progress_phase = (*ptr).progress_phase.wrapping_add(1);
+                (*ptr).progress_phase = progress_phase_after_tick(
+                    (*ptr).progress_phase,
+                    client_area_animation_enabled(),
+                );
                 crate::win32::InvalidateRect((*ptr).h(FM_ID_PROGRESS), std::ptr::null(), 1);
                 crate::win32::InvalidateRect((*ptr).h(FM_ID_EMPTY), std::ptr::null(), 1);
             }
@@ -8601,7 +9073,9 @@ impl UiState {
         self.picker_path = now.path.clone();
         self.picker
             .set_local(Some(crate::search::LocalEvidence::from_path(&now.path)));
-        let _inferred = crate::search::auto_filter(
+        // Kept as the Presets panel's hint only; the search itself is always
+        // universal. It never claims a lane or overwrites a saved choice.
+        self.presets_hint_filter = crate::search::auto_filter(
             crate::search::detect_shape(&now.path),
             crate::search::detect_class(&now.path),
         );
@@ -8679,7 +9153,9 @@ impl UiState {
         if title.trim().is_empty() {
             return;
         }
-        let _inferred = crate::search::auto_filter(
+        // Kept as the Presets panel's hint only; the search itself is always
+        // universal. It never claims a lane or overwrites a saved choice.
+        self.presets_hint_filter = crate::search::auto_filter(
             crate::search::detect_shape(&now.path),
             crate::search::detect_class(&now.path),
         );
@@ -8993,13 +9469,14 @@ impl UiState {
             }
             (cw, ch, window_dpi(hwnd))
         };
-        let raw = compute_settings_layout(
+        let raw = compute_settings_layout_with_presets(
             cw,
             ch,
             dpi,
             self.startup_state,
             &self.scan_speed_state,
             &self.theme_state,
+            &self.settings_presets(),
         );
         let max = settings_max_scroll(&raw, ch, dpi);
         let want = (self.settings_scroll + px).clamp(0, max);
@@ -9018,13 +9495,14 @@ impl UiState {
         if self.cur_view != View::Settings || px == 0 {
             return false;
         }
-        let raw = compute_settings_layout(
+        let raw = compute_settings_layout_with_presets(
             cw,
             ch,
             dpi,
             self.startup_state,
             &self.scan_speed_state,
             &self.theme_state,
+            &self.settings_presets(),
         );
         let max = settings_max_scroll(&raw, ch, dpi);
         let want = (self.settings_scroll + px).clamp(0, max);
@@ -9076,13 +9554,14 @@ impl UiState {
         let sc = |v: i32| scale_px(dpi, v);
         let status_top = (ch - sc(STATUS_BAR_H_L)).max(0);
         let origin = settings_scroll_origin(dpi);
-        let raw = compute_settings_layout(
+        let raw = compute_settings_layout_with_presets(
             cw,
             ch,
             dpi,
             self.startup_state,
             &self.scan_speed_state,
             &self.theme_state,
+            &self.settings_presets(),
         );
         let Some(rc) = raw
             .btns
@@ -9234,7 +9713,7 @@ impl UiState {
         if cw <= 0 || ch <= 0 {
             return None;
         }
-        Some(settings_layout_scrolled(
+        Some(settings_layout_scrolled_with_presets(
             cw,
             ch,
             window_dpi(hwnd),
@@ -9242,6 +9721,7 @@ impl UiState {
             &self.scan_speed_state,
             &self.theme_state,
             self.settings_scroll,
+            &self.settings_presets(),
         ))
     }
 
@@ -9257,7 +9737,8 @@ impl UiState {
             return None;
         }
         let dpi = window_dpi(hwnd);
-        let mut l = compute_card_layout_state(
+        let presets = self.presets_context();
+        let mut l = compute_card_layout_with_presets(
             cw,
             ch,
             dpi,
@@ -9265,6 +9746,7 @@ impl UiState {
             self.displayed_card_kind(),
             self.preview_surface,
             &self.card_layout_state(),
+            &presets,
         );
         if self.picker.open {
             let top = self.picker.top.min(picker_max_top(
@@ -9307,7 +9789,8 @@ impl UiState {
     /// rect and the hit-test share one table by construction.
     #[must_use]
     pub fn layout_card_for(&self, cw: i32, ch: i32, dpi: i32) -> CardLayout {
-        let mut l = compute_card_layout_state(
+        let presets = self.presets_context();
+        let mut l = compute_card_layout_with_presets(
             cw,
             ch,
             dpi,
@@ -9315,6 +9798,7 @@ impl UiState {
             self.displayed_card_kind(),
             self.preview_surface,
             &self.card_layout_state(),
+            &presets,
         );
         if self.picker.open {
             let top = self.picker.top.min(picker_max_top(
@@ -9341,7 +9825,7 @@ impl UiState {
     /// hit-tests, without an HWND.
     #[must_use]
     pub fn layout_settings_for(&self, cw: i32, ch: i32, dpi: i32) -> SettingsLayout {
-        settings_layout_scrolled(
+        settings_layout_scrolled_with_presets(
             cw,
             ch,
             dpi,
@@ -9349,6 +9833,7 @@ impl UiState {
             &self.scan_speed_state,
             &self.theme_state,
             self.settings_scroll,
+            &self.settings_presets(),
         )
     }
 
@@ -9870,7 +10355,19 @@ impl UiState {
                 self.on_toggle_startup();
                 None
             }
-            _ => None,
+            _ => {
+                // The CARD PRESETS controls reuse the wide Card panel's ids:
+                // the same designer toggles and the same saved State preset.
+                if let Some(field) = designer_field_for_button(id) {
+                    self.toggle_designer_field(field);
+                    return None;
+                }
+                if let Some((line, preset)) = card_preset_for_button(id) {
+                    debug_assert_eq!(line, 1, "only the State row offers presets");
+                    self.on_select_card_preset(&preset);
+                }
+                None
+            }
         }
     }
 
@@ -9974,6 +10471,8 @@ impl UiState {
                 order.retain(|&id| id != BTN_FIX_MATCH);
             }
             order
+        } else if self.cur_view == View::Settings {
+            settings_focus_order_with(self.presets_context().available)
         } else {
             focus_order_for_view(self.cur_view)
         }
@@ -10766,6 +11265,114 @@ impl UiState {
             .unwrap_or_default()
     }
 
+    /// Whether the latch memo still applies. The store mtime is part of the
+    /// key: a Fix match save changes it and clears a `None` memo for the same
+    /// path, so the lane label cannot keep claiming "no latch".
+    fn latch_memo_hit(memo: &LatchMemo, path: &str, stamp: Option<std::time::SystemTime>) -> bool {
+        memo.as_ref()
+            .is_some_and(|(seen, seen_stamp, _)| seen == path && *seen_stamp == stamp)
+    }
+
+    /// The persisted latch for the current playing file, read at most once per
+    /// path and store stamp. Nothing here writes: a user correction stays
+    /// authoritative.
+    fn presets_latch_identity(&self) -> Option<(String, Scope)> {
+        let path = app_support::config::live_now_playing()
+            .map(|n| n.path)
+            .unwrap_or_else(|| self.picker_path.clone());
+        if path.trim().is_empty() {
+            return None;
+        }
+        // A saved correction changes the store's mtime. Folding it into the
+        // memo key clears a `None` memo for the same path after a Fix match
+        // save, so the lane label stops claiming "no latch".
+        let stamp = std::fs::metadata(metadata::overrides::default_path())
+            .and_then(|m| m.modified())
+            .ok();
+        let memo = self
+            .presets_latch
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if Self::latch_memo_hit(&memo, &path, stamp) {
+            return memo.as_ref().and_then(|(_, _, found)| found.clone());
+        }
+        drop(memo);
+        let found = metadata::overrides::load()
+            .ok()
+            .and_then(|store| store.resolve_for(&path).cloned())
+            .map(|o| (o.provider, o.scope));
+        let mut memo = self
+            .presets_latch
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *memo = Some((path, stamp, found.clone()));
+        found
+    }
+
+    /// Which designer fields the current item actually carries. Composed with
+    /// the SHIPPED spec, so a saved `none` state or an off toggle cannot hide
+    /// its own control: availability is about missing data, not user choice.
+    #[must_use]
+    pub fn presets_field_availability(&self) -> PresetFields {
+        let Some((kind, input)) = self.shown_preview() else {
+            return PresetFields::none();
+        };
+        let raw = presence::compose_card(
+            &input.raw_title,
+            input.action.as_ref(),
+            &input.resolved,
+            kind.is_movie(),
+            &presence::cardspec::default_card_spec(),
+        );
+        PresetFields {
+            details: !raw.details.is_empty(),
+            state: !raw.state.is_empty(),
+            // The full note is available locally even though the Discord hover
+            // slot is always empty; the toggle still governs that local panel.
+            synopsis: !input.resolved.synopsis.is_empty(),
+            timers: raw.has_start,
+        }
+    }
+
+    /// The Presets panel's view of the current item. Cached/preloaded rows are
+    /// authoritative, then the latch, then the already-computed folder hint
+    /// (question mark only). No new search and no overwrite of a saved preset.
+    #[must_use]
+    pub fn presets_context(&self) -> PresetsContext {
+        let row = self
+            .picker
+            .selected_candidate()
+            .or_else(|| self.preload.rows.first())
+            .or_else(|| self.picker.candidates.first());
+        let lane = row.map(lane_from_candidate).or_else(|| {
+            self.presets_latch_identity()
+                .and_then(|(provider, scope)| lane_from_latch(&provider, scope))
+        });
+        let hint = if lane.is_some() {
+            None
+        } else {
+            lane_hint(self.presets_hint_filter)
+        };
+        PresetsContext {
+            lane,
+            hint,
+            available: self.presets_field_availability(),
+        }
+    }
+
+    /// The Settings Card Presets view: the same lane, availability, saved
+    /// CardSpec State and live DesignerSpec toggles the wide Card panel reads.
+    /// No config field and no write here: saved choices stay authoritative.
+    #[must_use]
+    pub fn settings_presets(&self) -> SettingsPresets {
+        let kind = self.displayed_card_kind();
+        SettingsPresets {
+            ctx: self.presets_context(),
+            designer: self.designer,
+            spec: self.card_specs_state.for_kind(kind),
+        }
+    }
+
     /// Whether the Card view's synopsis tooltip should be painted: hovered,
     /// keyboard-focused, or pinned by Enter/click.
     #[must_use]
@@ -11223,6 +11830,48 @@ impl UiState {
         }
         app_logf("library: cleared metadata cache");
         self.set_status_text(crate::settings::CLEAR_METADATA_STATUS);
+        self.after_clear_metadata();
+    }
+
+    /// Post-clear reseed. The store and the picker's saved answers are gone,
+    /// so the stale rows are dropped and the playing title fills the list again
+    /// without a Search click. The live push's preview inputs are replayed from
+    /// memory: they are the sent card, not a cache, and their artwork blobs
+    /// survived the clear, so the card paints again on the next frame.
+    fn after_clear_metadata(&mut self) {
+        let live = self.preview_kind.and_then(|kind| {
+            let input = match kind {
+                CardKind::Series => self.preview_series.clone(),
+                CardKind::Movie => self.preview_movie.clone(),
+            }?;
+            Some((kind, input))
+        });
+        self.preview_series = None;
+        self.preview_movie = None;
+        self.local_preview = None;
+        self.preview_kind = None;
+        if let Some((kind, input)) = live {
+            match kind {
+                CardKind::Series => self.preview_series = Some(input),
+                CardKind::Movie => self.preview_movie = Some(input),
+            }
+            self.preview_kind = Some(kind);
+        }
+
+        self.picker.candidates.clear();
+        self.picker.selected = 0;
+        self.picker.top = 0;
+        self.picker.open = false;
+        self.picker.searched = false;
+        self.picker.status.clear();
+        self.preload.rows.clear();
+        self.preload.ready = false;
+        self.preload.applied = false;
+
+        self.prefetch_now_playing();
+        self.on_preload_done();
+        self.prime_picker();
+        self.invalidate();
     }
 
     /// `onClearIndex` (`go\settings_sections.go:611`), post-confirm half only:
@@ -11426,6 +12075,75 @@ fn argb(color: u32) -> u32 {
     let g = (color >> 8) & 0xFF;
     let b = (color >> 16) & 0xFF;
     0xFF00_0000 | (r << 16) | (g << 8) | b
+}
+
+/// Paint the settings gear from [`brand::gear_vertices`]: an eight-tooth ring
+/// with a hub hole, filled through the frame's GDI+ path. `rc` is the hit rect;
+/// the ring is two thirds of it, so a 32px target keeps the hit floor while the
+/// icon stays at the 20px design size. Falls back to GDI when no GDI+ context
+/// is live, so no frame can fall back to a font glyph.
+fn paint_gear(hdc: Gdi::HDC, rc: Rect, color: u32, bg: u32) {
+    use windows_sys::Win32::Graphics::GdiPlus as gp;
+    let side = (rc.right - rc.left).min(rc.bottom - rc.top);
+    if side <= 0 {
+        return;
+    }
+    let glyph = (side * 2 / 3).max(6);
+    let x0 = rc.left + (rc.right - rc.left - glyph) / 2;
+    let y0 = rc.top + (rc.bottom - rc.top - glyph) / 2;
+    let pts: Vec<(i32, i32)> = brand::gear_vertices(glyph)
+        .into_iter()
+        .map(|(x, y)| (x0 + x, y0 + y))
+        .collect();
+    let color = themed(color);
+    let bg = themed(bg);
+    let hole = brand::gear_hole_diameter(glyph);
+    let (hx, hy) = (x0 + (glyph - hole) / 2, y0 + (glyph - hole) / 2);
+    let g = PAINT_GRAPHICS.with(|c| c.get()) as *mut gp::GpGraphics;
+    if !g.is_null() {
+        // SAFETY: path and brush are created and released inside this call;
+        // `g` is the frame's live Graphics, valid for the whole paint.
+        unsafe {
+            let mut path: *mut gp::GpPath = std::ptr::null_mut();
+            if gp::GdipCreatePath(gp::FillModeAlternate, std::ptr::from_mut(&mut path)) != 0 {
+                return;
+            }
+            for pair in pts.windows(2) {
+                gp::GdipAddPathLineI(path, pair[0].0, pair[0].1, pair[1].0, pair[1].1);
+            }
+            let first = pts[0];
+            let last = *pts.last().unwrap();
+            gp::GdipAddPathLineI(path, last.0, last.1, first.0, first.1);
+            gp::GdipClosePathFigure(path);
+            // A second, nested figure with alternate fill mode is the hub hole.
+            gp::GdipAddPathEllipseI(path, hx, hy, hole, hole);
+            gp::GdipClosePathFigure(path);
+            let mut br: *mut gp::GpSolidFill = std::ptr::null_mut();
+            if gp::GdipCreateSolidFill(argb(color), std::ptr::from_mut(&mut br)) == 0 {
+                gp::GdipFillPath(g, br as *mut gp::GpBrush, path);
+            }
+            if !br.is_null() {
+                gp::GdipDeleteBrush(br as *mut gp::GpBrush);
+            }
+            gp::GdipDeletePath(path);
+        }
+        return;
+    }
+    // SAFETY: both brushes are created, selected and deleted within this call.
+    unsafe {
+        use windows_sys::Win32::Foundation::POINT;
+        let gp_pts: Vec<POINT> = pts.iter().map(|(x, y)| POINT { x: *x, y: *y }).collect();
+        let br = Gdi::CreateSolidBrush(color);
+        let old = Gdi::SelectObject(hdc, br);
+        Gdi::Polygon(hdc, gp_pts.as_ptr(), gp_pts.len() as i32);
+        let hole_br = Gdi::CreateSolidBrush(bg);
+        let old_hole = Gdi::SelectObject(hdc, hole_br);
+        Gdi::Ellipse(hdc, hx, hy, hx + hole, hy + hole);
+        Gdi::SelectObject(hdc, old_hole);
+        Gdi::DeleteObject(hole_br);
+        Gdi::SelectObject(hdc, old);
+        Gdi::DeleteObject(br);
+    }
 }
 
 /// Fill a rounded rect through the current GDI+ context, if there is one.
@@ -12254,7 +12972,7 @@ fn paint_button_face(
                 fill_round_rect(hdc, b.rc, COL_ROW, r);
             }
             if !on {
-                stroke_round_rect(hdc, b.rc, COL_BORDER, r);
+                stroke_round_rect(hdc, b.rc, COL_CONTROL_BORDER, r);
             }
             let tc = if disabled {
                 COL_MUTED_DIM
@@ -12281,7 +12999,7 @@ fn paint_button_face(
                 fill_round_rect(hdc, b.rc, COL_ROW, r);
             }
             if !lit {
-                stroke_round_rect(hdc, b.rc, COL_BORDER, r);
+                stroke_round_rect(hdc, b.rc, COL_CONTROL_BORDER, r);
             }
             let tc = if disabled {
                 COL_MUTED_DIM
@@ -12310,7 +13028,7 @@ fn paint_button_face(
                 COL_CARD
             };
             fill_round_rect(hdc, b.rc, fill, r);
-            stroke_round_rect(hdc, b.rc, COL_BORDER, r);
+            stroke_round_rect(hdc, b.rc, COL_CONTROL_BORDER, r);
             let tc = if disabled { COL_MUTED_DIM } else { COL_DANGER };
             draw_ui_text(hdc, &b.label, b.rc, fmt, button_font, tc);
         }
@@ -12347,7 +13065,7 @@ fn paint_button_face(
                 COL_CARD
             };
             fill_round_rect(hdc, b.rc, fill, r);
-            stroke_round_rect(hdc, b.rc, COL_BORDER, r);
+            stroke_round_rect(hdc, b.rc, COL_CONTROL_BORDER, r);
             let tc = if dim { COL_MUTED_DIM } else { COL_TEXT };
             draw_ui_text(hdc, &b.label, b.rc, fmt, button_font, tc);
         }
@@ -12716,8 +13434,9 @@ fn paint_narrow_bar(
 }
 
 /// Narrow Card: bar, hero, search, results panel to the 24px
-/// status bar. No wordmark band, no tab strip, no scope row, no Advanced
-/// disclosure, no field toggles/presets (they live in Settings under CARD).
+/// status bar. No wordmark band, no tab strip, no scope row, no Presets
+/// disclosure: the field toggles and line-2 presets live in the WIDE Card's
+/// Advanced disclosure and never in Settings or this narrow view.
 fn paint_narrow_card(hdc: Gdi::HDC, rc: Rect, dpi: i32, st: &UiState, l: &CardLayout) {
     let sc = |v: i32| scale_px(dpi, v);
     let button_font = brand::ui(sc(FS_CONTROL), brand::UI_WEIGHT);
@@ -12940,6 +13659,7 @@ fn paint_narrow_settings(hdc: Gdi::HDC, rc: Rect, dpi: i32, st: &UiState, l: &Se
         | crate::win32::DT_V_CENTER
         | crate::win32::DT_END_ELLIPSIS;
     let status_top = l.status.top;
+    let presets_ctx = st.presets_context();
 
     if let Some(gear) = l.settings_btn(BTN_CARD) {
         paint_narrow_bar(
@@ -12966,9 +13686,32 @@ fn paint_narrow_settings(hdc: Gdi::HDC, rc: Rect, dpi: i32, st: &UiState, l: &Se
         let Some(vis) = clip_rect_above_status(lab.rc, status_top) else {
             continue;
         };
+        if lab.id == "settings.presets_lane" {
+            draw_ui_text(
+                hdc,
+                &settings_presets_lane_text(&presets_ctx),
+                vis,
+                fmt_left,
+                cap_font,
+                COL_TEXT,
+            );
+            continue;
+        }
+        if lab.id == "settings.presets_defaults" {
+            draw_ui_text(
+                hdc,
+                settings_presets_defaults_text(&presets_ctx),
+                vis,
+                fmt_left,
+                cap_font,
+                COL_MUTED,
+            );
+            continue;
+        }
         let text = match lab.id.as_str() {
             "settings.lib" => "LIBRARY",
             "settings.behaviour" => "BEHAVIOUR",
+            "settings.presets" => "CARD PRESETS",
             _ => continue,
         };
         draw_ui_text_tracked(
@@ -13097,6 +13840,26 @@ fn paint_narrow_settings(hdc: Gdi::HDC, rc: Rect, dpi: i32, st: &UiState, l: &Se
         }
         let _ = theme_done;
     }
+    // CARD PRESETS: the same toggles and State segments the wide Card panel
+    // paints, reusing their ids and styles so clicks and saved choices match.
+    for b in &l.btns {
+        if designer_field_for_button(b.id).is_none() && card_preset_for_button(b.id).is_none() {
+            continue;
+        }
+        let Some(vis) = clip_rect_above_status(b.rc, status_top) else {
+            continue;
+        };
+        paint_button(
+            hdc,
+            &UiButton {
+                rc: vis,
+                ..b.clone()
+            },
+            dpi,
+            button_font,
+            st,
+        );
+    }
     if let Some(vis) = clip_rect_above_status(l.hint, status_top)
         && vis.bottom > vis.top
     {
@@ -13129,7 +13892,7 @@ fn paint_narrow_settings(hdc: Gdi::HDC, rc: Rect, dpi: i32, st: &UiState, l: &Se
 fn paint_settings_card(hdc: Gdi::HDC, rc: Rect, dpi: i32, st: &UiState) {
     let (cw, ch) = (rc.right - rc.left, rc.bottom - rc.top);
     fill_background(hdc, rc);
-    let l = settings_layout_scrolled(
+    let l = settings_layout_scrolled_with_presets(
         cw,
         ch,
         dpi,
@@ -13137,6 +13900,7 @@ fn paint_settings_card(hdc: Gdi::HDC, rc: Rect, dpi: i32, st: &UiState) {
         &st.scan_speed_state,
         &st.theme_state,
         st.settings_scroll,
+        &st.settings_presets(),
     );
     paint_narrow_settings(hdc, rc, dpi, st, &l);
 }
@@ -13287,7 +14051,11 @@ fn paint_picker_field(
     stroke_round_rect_w(
         hdc,
         rc,
-        if focused { STATE_FOCUS } else { COL_BORDER },
+        if focused {
+            STATE_FOCUS
+        } else {
+            COL_CONTROL_BORDER
+        },
         sc(R_CTRL),
         sc(STROKE_HAIR),
     );
@@ -13955,7 +14723,8 @@ fn paint_card_view(hdc: Gdi::HDC, rc: Rect, dpi: i32, st: &UiState) {
     let (cw, ch) = (rc.right - rc.left, rc.bottom - rc.top);
     fill_background(hdc, rc);
 
-    let mut l = compute_card_layout_state(
+    let presets = st.presets_context();
+    let mut l = compute_card_layout_with_presets(
         cw,
         ch,
         dpi,
@@ -13963,6 +14732,7 @@ fn paint_card_view(hdc: Gdi::HDC, rc: Rect, dpi: i32, st: &UiState) {
         st.displayed_card_kind(),
         st.preview_surface,
         &st.card_layout_state(),
+        &presets,
     );
     if !l.wide {
         paint_narrow_card(hdc, rc, dpi, st, &l);
@@ -13977,11 +14747,15 @@ fn paint_card_view(hdc: Gdi::HDC, rc: Rect, dpi: i32, st: &UiState) {
             };
         }
         if b.id == BTN_ADVANCED {
-            b.label = if st.advanced_open {
-                "Advanced \u{25be}".to_string()
-            } else {
-                "Advanced \u{25b8}".to_string()
-            };
+            b.label = format!(
+                "{} {}",
+                presets_disclosure_label(&presets),
+                if st.advanced_open {
+                    "\u{25be}"
+                } else {
+                    "\u{25b8}"
+                }
+            );
         }
         if b.id == BTN_PICKER_SEARCH {
             b.label = "Search".to_string();
@@ -14100,6 +14874,25 @@ fn paint_card_view(hdc: Gdi::HDC, rc: Rect, dpi: i32, st: &UiState) {
                 };
                 draw_ui_text(hdc, &context, lab.rc, fmt_left, hint_font, COL_MUTED);
             }
+            "card.presets_lane" => draw_ui_text(
+                hdc,
+                &presets_disclosure_label(&presets),
+                lab.rc,
+                fmt_left,
+                hint_font,
+                COL_MUTED,
+            ),
+            "card.presets_defaults" => draw_ui_text(
+                hdc,
+                presets
+                    .lane
+                    .map(PresetLane::defaults_text)
+                    .unwrap_or_default(),
+                lab.rc,
+                fmt_left,
+                hint_font,
+                COL_MUTED,
+            ),
             "card.fields" => paint_section_label(hdc, lab.rc, dpi, "Fields to send", 0),
             "card.line2" => paint_section_label(hdc, lab.rc, dpi, "Line 2 - state", 0),
             "card.wire" => paint_section_label(hdc, lab.rc, dpi, "Wire", 0),
@@ -14855,6 +15648,45 @@ mod tests {
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
     use std::time::Duration;
 
+    /// Reduced motion stops the stripe without hiding the busy state: the
+    /// phase helper is pure so the timer and this test read the same rule.
+    #[test]
+    fn reduced_motion_holds_the_progress_stripe() {
+        assert_eq!(progress_phase_after_tick(3, true), 4);
+        assert_eq!(progress_phase_after_tick(u32::MAX, true), 0);
+        assert_eq!(progress_phase_after_tick(3, false), 0);
+        assert_eq!(progress_phase_after_tick(0, false), 0);
+    }
+
+    /// The control boundary is `brand::EDGE_CONTROL`, not the decorative
+    /// hairline and not the retained `EDGE` value (2.86:1 on the narrow card):
+    /// it clears the 3:1 non-text gate on all six surfaces, including that
+    /// card. Borders are not in `themed`'s surface remap, so both themes read
+    /// identically. Every measured ratio is printed below.
+    #[test]
+    fn control_border_clears_the_nontext_gate() {
+        assert_eq!(crate::brand::EDGE_CONTROL, rgb(0x75, 0x79, 0x83));
+        assert_eq!(COL_CONTROL_BORDER, crate::brand::EDGE_CONTROL);
+        assert_ne!(COL_CONTROL_BORDER, crate::brand::EDGE);
+        assert_eq!(themed(COL_CONTROL_BORDER), COL_CONTROL_BORDER);
+        assert!(
+            crate::brand::contrast(COL_BORDER, COL_BG) < 3.0,
+            "the decorative hairline must stay the low-contrast role"
+        );
+        for (name, bg) in [
+            ("card dark", COL_CARD),
+            ("card amoled", COL_CARD_AMOLED),
+            ("canvas dark", COL_BG),
+            ("canvas amoled", COL_BG_AMOLED),
+            ("chrome dark", COL_SURFACE),
+            ("chrome amoled", COL_SURFACE_AMOLED),
+        ] {
+            let r = crate::brand::contrast(COL_CONTROL_BORDER, bg);
+            println!("CONTRAST nontext control border on {name} = {r:.2}:1");
+            assert!(r >= 3.0, "control border on {name} = {r:.2}:1 < 3:1");
+        }
+    }
+
     struct Scratch {
         dir: std::path::PathBuf,
     }
@@ -15268,7 +16100,7 @@ mod tests {
             "balanced",
             "amoled",
         );
-        assert_eq!(l.btns.len(), 9);
+        assert_eq!(l.btns.len(), 17);
         for id in [
             BTN_DISCORD,
             BTN_CLOSE,
@@ -15567,7 +16399,7 @@ mod tests {
     fn focus_order_covers_rect_table() {
         for (order, want_len) in [
             (main_focus_order(), 4usize),
-            (settings_focus_order(), 7),
+            (settings_focus_order(), 15),
             (card_focus_order(), 6usize),
         ] {
             assert_eq!(order.len(), want_len);
@@ -15577,21 +16409,21 @@ mod tests {
             }
         }
         assert_eq!(focus_order_for_view(View::Main).len(), 4);
-        assert_eq!(focus_order_for_view(View::Settings).len(), 7);
+        assert_eq!(focus_order_for_view(View::Settings).len(), 15);
         assert_eq!(focus_order_for_view(View::Card).len(), 6);
         for id in [BTN_REPORT, BTN_CLOSE, BTN_SETTINGS, BTN_CARD] {
             assert!(main_focus_order().contains(&id), "missing {id}");
         }
-        // The Card presets live in the wide Card disclosure, never in
-        // Settings: the narrow Card carries no preset row, and neither does
-        // the slimmed Settings table.
+        // The narrow Card still carries no preset row. Settings now offers the
+        // Card Presets section at every size, so its static order includes the
+        // State segments; runtime order filters them by availability.
         assert!(
             !card_focus_order().contains(&card_state_button(0)),
             "narrow Card carries no preset row"
         );
         assert!(
-            !settings_focus_order().contains(&card_state_button(0)),
-            "Settings carries no preset row"
+            settings_focus_order().contains(&card_state_button(0)),
+            "Settings carries the visible Card Presets row"
         );
         assert!(
             !settings_focus_order().contains(&BTN_ADVANCED),
@@ -17816,9 +18648,9 @@ mod tests {
         assert_eq!(preview_rows(&empty, true)[2], "State: ");
     }
 
-    /// The local tooltip keeps the full stored note while the Discord snippet
-    /// is capped and explicitly ellipsized; hover, focus and pin each reveal
-    /// the tooltip.
+    /// The local tooltip keeps the full stored note while the Discord hover
+    /// slot stays empty on every lane; hover, focus and pin each reveal the
+    /// local tooltip.
     #[test]
     fn synopsis_tooltip_keeps_full_note_and_tracks_focus() {
         let mut st = UiState::default();
@@ -17870,16 +18702,11 @@ mod tests {
             },
         );
         let (card, _) = st.preview_activity();
-        let snippet_body = card.large_text.trim_end_matches('\u{2026}');
-        assert!(
-            !snippet_body.is_empty() && long.starts_with(snippet_body),
-            "snippet must be a prefix of the stored note: {:?}",
-            card.large_text
-        );
-        assert!(
-            card.large_text.ends_with('\u{2026}') && card.large_text.encode_utf16().count() <= 128,
-            "snippet must be capped and explicitly ellipsized: {:?}",
-            card.large_text
+        assert_eq!(card.large_text, "", "no synopsis snippet on the wire");
+        assert_eq!(
+            st.preview_synopsis(),
+            long,
+            "local panel keeps the full note"
         );
         assert!(!st.synopsis_visible(), "hidden by default");
         st.hover_btn = BTN_SYNOPSIS;
@@ -18260,8 +19087,8 @@ mod tests {
             "a Details button is still laid out in Settings"
         );
         assert!(
-            s.btns.iter().all(|b| b.id != card_state_button(0)),
-            "no State preset button lives in slimmed Settings"
+            s.btns.iter().any(|b| b.id == card_state_button(0)),
+            "the State preset row is visible in Settings"
         );
         let wide = compute_card_layout_state(
             1180,
@@ -18888,7 +19715,7 @@ mod tests {
             "balanced",
             "amoled",
         );
-        assert_eq!(l.btns.len(), 9);
+        assert_eq!(l.btns.len(), 17);
         for id in [BTN_SCAN_GENTLE, BTN_SCAN_BALANCED, BTN_SCAN_TURBO] {
             assert!(
                 l.settings_btn(id).is_none(),
@@ -21945,7 +22772,7 @@ mod tests {
         let mut st = UiState::default();
         st.cur_view = View::Settings;
         let l0 = st.layout_settings_for(cw, ch, dpi);
-        for id in settings_focus_order() {
+        for id in settings_focus_order_with(st.presets_context().available) {
             if id == BTN_CARD {
                 continue;
             }
@@ -22226,7 +23053,10 @@ mod tests {
     /// No network is touched; the bytes are seeded through the cache seam.
     #[test]
     fn preview_paints_supplied_cover_bytes_without_a_blank_tile() {
-        crate::test_env::EnvGuard::with_scratch("cover-paint", |_dir| {
+        // Lock order: TEST_CACHE_SERIAL first, then ENV_SERIAL.
+        let _cache_guard = arm_cache();
+        // ENV_SERIAL is second; never take it before the cache serial.
+        crate::test_env::EnvGuard::with_scratch("cover-paint", |dir| {
             const URL: &str = "https://example.com/dune-cover.bmp";
             crate::artwork::put_cached(URL, &solid_bmp(64, 96, 0x32, 0x64, 0xC8)).unwrap();
             assert!(
@@ -22275,6 +23105,103 @@ mod tests {
             assert!(
                 got != COL_SURFACE && got != COL_CARD && got != COL_BG,
                 "the decoded cover pixels did not reach the art rect: {got:#08x}"
+            );
+
+            // Clear metadata while this preview is live. The blob must survive,
+            // and the post-clear hook must rebuild the picker rows from the
+            // playing title: no manual Search click may stand between the
+            // confirm and a painted poster.
+            let now = app_support::config::NowPlaying {
+                raw_title: "Dune.Part.Two.2024.1080p.mkv - PotPlayer".to_string(),
+                path: dir
+                    .join("Dune.Part.Two.2024.1080p.mkv")
+                    .to_string_lossy()
+                    .into_owned(),
+            };
+            app_support::config::set_live_now_playing(Some(now.clone()));
+            let prefill = fix_match_prefill_name(&now.raw_title, &now.path);
+            let (title, year) = parse_title_year(&prefill);
+            let key = crate::search::search_cache_key(&title, year, crate::search::KindFilter::All);
+            let seeded = |provider: &str| metadata::Candidate {
+                kind: Kind::MOVIE,
+                title: "Dune: Part Two".to_string(),
+                year: 2024,
+                provider: provider.to_string(),
+                provider_id: "dune-part-two".to_string(),
+                poster: URL.to_string(),
+                synopsis: String::new(),
+                genres: String::new(),
+                length: String::new(),
+                episode_count: 0,
+            };
+            cache_arm_entry(&key, vec![seeded("tvmaze")], Vec::new());
+            st.cache_enabled = true;
+            st.picker.set_query(prefill);
+            st.picker.set_filter(crate::search::KindFilter::All);
+            st.picker.busy = true;
+            let generation = st.picker.generation;
+            assert!(st.picker.push_search(generation, vec![seeded("stale")]));
+            assert!(st.picker.finish_search_now(generation));
+            assert_eq!(
+                st.picker.candidates[0].provider, "stale",
+                "fixture: the row on screen came from the old answer"
+            );
+
+            st.apply_clear_metadata();
+            app_support::config::set_live_now_playing(None);
+            cache_off();
+
+            assert_eq!(st.status_text, crate::settings::CLEAR_METADATA_STATUS);
+            assert!(
+                crate::artwork::is_cached(URL),
+                "Clear metadata must keep artwork blobs"
+            );
+            let (after, _) = card_preview_model(&st);
+            assert!(after.art, "the live preview's cover survives the clear");
+            // The re-seeded result list now overlays the preview stage. Close
+            // it for this one frame so the card's own cover pixel is sampled.
+            st.picker.open = false;
+            let after_px = paint_offscreen(cw, ch, 96, &st);
+            assert_eq!(
+                pixel_at(&after_px, cw, mx, my),
+                0x003264C8,
+                "the live preview still paints the seeded BMP"
+            );
+
+            assert_eq!(
+                st.picker.candidates[0].provider, "tvmaze",
+                "the post-clear hook re-seeded rows without a manual Search"
+            );
+            // Only the narrow card paints cover thumbs in result rows; the
+            // wide overlay is text-only. Sample that production narrow paint
+            // with the same presets-aware table the picker itself reads.
+            let (pw, ph) = (462, 712);
+            let state = st.card_layout_state();
+            let presets = st.presets_context();
+            let row_layout = compute_card_layout_with_presets(
+                pw,
+                ph,
+                96,
+                &st.card_specs_state,
+                st.displayed_card_kind(),
+                st.preview_surface,
+                &state,
+                &presets,
+            );
+            let rows = picker_row_rects(&row_layout, st.picker.candidates.len(), st.picker.top, 96);
+            assert_eq!(rows.len(), 1, "the re-seeded row is visible");
+            let thumb = narrow::result_row_thumb(rows[0], 96);
+            st.picker.open = true;
+            let picker_px = paint_offscreen(pw, ph, 96, &st);
+            assert_eq!(
+                pixel_at(
+                    &picker_px,
+                    pw,
+                    (thumb.left + thumb.right) / 2,
+                    (thumb.top + thumb.bottom) / 2
+                ),
+                0x003264C8,
+                "the re-seeded picker row paints the same BMP"
             );
         });
     }
@@ -22743,7 +23670,9 @@ mod tests {
         ] {
             let lines = surface_lines(&p, surface);
             assert_eq!(lines.first().map(String::as_str), Some(p.header.as_str()));
-            assert!(lines.contains(&p.details), "{surface:?}: details missing");
+            if !p.details.is_empty() {
+                assert!(lines.contains(&p.details), "{surface:?}: details missing");
+            }
             assert!(lines.contains(&p.state), "{surface:?}: state missing");
             if surface == PreviewSurface::Activity {
                 assert!(
@@ -23182,7 +24111,7 @@ mod tests {
             },
         );
         let (before, have) = st.preview_activity();
-        assert!(have && !before.details.is_empty() && !before.large_image.is_empty());
+        assert!(have && !before.state.is_empty() && !before.large_image.is_empty());
         st.toggle_designer_field(DesignerField::Details);
         assert!(!presence::live_designer().details);
         assert!(st.preview_activity().0.details.is_empty());
@@ -23613,6 +24542,32 @@ mod tests {
         );
     }
 
+    /// F3: the latch memo is invalidated by a store stamp change. A `None`
+    /// memo for a path must not survive a Fix match save for that path.
+    #[test]
+    fn latch_memo_invalidates_on_store_stamp_change() {
+        const PATH: &str = r"M:\2SERIES\Show\Season 2\05.mkv";
+        let t0 = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000);
+        let t1 = std::time::UNIX_EPOCH + std::time::Duration::from_secs(2_000);
+        let none_memo = Some((PATH.to_string(), Some(t0), None));
+        assert!(UiState::latch_memo_hit(&none_memo, PATH, Some(t0)));
+        assert!(
+            !UiState::latch_memo_hit(&none_memo, PATH, Some(t1)),
+            "a saved correction changes the stamp and clears the memo"
+        );
+        assert!(
+            !UiState::latch_memo_hit(&none_memo, "other.mkv", Some(t0)),
+            "a different file never hits this memo"
+        );
+        let found = Some(("tvmaze".to_string(), Scope::Series));
+        let hit = Some((PATH.to_string(), Some(t0), found.clone()));
+        assert_eq!(
+            hit.as_ref().and_then(|(_, _, v)| v.clone()),
+            found,
+            "a hit still yields the stored provider and scope"
+        );
+    }
+
     // -- One-table click proof (owner-reported dead Settings/Card rows). -----
     //
     // Every test below takes its rect from the same layout the wndproc
@@ -23715,11 +24670,9 @@ mod tests {
         assert_eq!(st.close_to_tray, !before);
     }
 
-    /// Owner order 2026-11-03: the defaults are the product. Metadata cache,
-    /// Card layout, the Discord field toggles, the line-2 presets, Clear
-    /// index, Export, Import, Open log and Scan speed are gone from Settings
-    /// outright -- not hidden. The layout table, the click route and the
-    /// focus ring carry none of them.
+    /// The old removed rows stay gone (Clear index, Export, Import, Open log,
+    /// Scan speed). The Card Presets surface is now visible in Settings at
+    /// every size, and its toggles and State segments are Tab stops.
     #[test]
     fn removed_settings_controls_are_gone_from_settings() {
         let st = settings_click_state();
@@ -23767,19 +24720,32 @@ mod tests {
             l.labels.iter().all(|t| t.id != "settings.scan"),
             "settings still paints the SCAN SPEED caption"
         );
-        // And the focus ring reaches exactly the surviving rows.
-        assert_eq!(
-            settings_focus_order(),
-            vec![
-                BTN_CARD,
-                BTN_DISCORD,
-                BTN_CLOSE,
-                BTN_STARTUP,
-                BTN_THEME_AMOLED,
-                BTN_THEME_DARK,
-                BTN_CLEAR_CACHE,
-            ]
+        // The static order includes the Card Presets controls. Runtime order
+        // filters them by the current item's availability.
+        let full = compute_settings_layout(
+            MAIN_CLIENT_W,
+            MAIN_CLIENT_H,
+            96,
+            false,
+            "balanced",
+            "amoled",
         );
+        for id in [
+            BTN_FIELD_DETAILS,
+            BTN_FIELD_STATE,
+            BTN_FIELD_SYNOPSIS,
+            BTN_FIELD_TIMERS,
+            card_state_button(0),
+        ] {
+            assert!(
+                full.settings_btn(id).is_some(),
+                "preset control {id} visible"
+            );
+            assert!(
+                settings_focus_order().contains(&id),
+                "preset control {id} reachable"
+            );
+        }
     }
 
     #[test]
@@ -23981,32 +24947,40 @@ mod tests {
         presence::set_live_designer(presence::DesignerSpec::default());
     }
 
-    /// Owner order 2026-11-03: the four Discord field toggles are gone from
-    /// Settings outright. The designer's shipped default (every field on) is
-    /// the product, so no control can rebuild it.
+    /// The Card Presets toggles are visible in Settings and wired to the same
+    /// live DesignerSpec the wide Card panel uses. With no current item the
+    /// runtime layout still hides unavailable fields; the static table shows
+    /// the full sane-default shape.
     #[test]
-    fn click_settings_field_toggles_are_gone() {
-        let st = settings_click_state();
-        let l = st.layout_settings_for(MAIN_CLIENT_W, MAIN_CLIENT_H, 96);
+    fn click_settings_field_toggles_are_visible_and_wired() {
+        let l = compute_settings_layout(
+            MAIN_CLIENT_W,
+            MAIN_CLIENT_H,
+            96,
+            false,
+            "balanced",
+            "amoled",
+        );
         for id in [
             BTN_FIELD_DETAILS,
             BTN_FIELD_STATE,
             BTN_FIELD_SYNOPSIS,
             BTN_FIELD_TIMERS,
         ] {
+            assert!(l.settings_btn(id).is_some(), "field toggle {id} laid out");
             assert!(
-                l.btns.iter().all(|b| b.id != id),
-                "settings still lays out field toggle {id}"
-            );
-            assert!(
-                l.settings_btn(id).is_none(),
-                "settings still hit-tests field toggle {id}"
-            );
-            assert!(
-                !settings_focus_order().contains(&id),
-                "field toggle {id} is still a Tab stop"
+                settings_focus_order().contains(&id),
+                "field toggle {id} is a Tab stop"
             );
         }
+        let mut st = settings_click_state();
+        let before = st.designer.state;
+        assert_eq!(st.do_settings_action(NULL, BTN_FIELD_STATE), None);
+        assert_ne!(
+            st.designer.state, before,
+            "Settings toggle flips the live designer"
+        );
+        assert_eq!(presence::live_designer().state, st.designer.state);
         presence::set_live_designer(presence::DesignerSpec::default());
     }
 
@@ -24179,5 +25153,315 @@ mod tests {
         assert_eq!(STATE_FOCUS, COL_MUTED);
         assert_ne!(STATE_FOCUS, COL_ACCENT, "focus is never accent red");
         assert_ne!(STATE_FOCUS, COL_ACCENT_HOV);
+    }
+
+    // ---- The wide Card's lane-aware Presets panel ----
+
+    fn presets_movie_resolved() -> Resolved {
+        Resolved {
+            series: "Dune".to_string(),
+            year: 2021,
+            is_movie: true,
+            genres: "Sci-Fi . Adventure".to_string(),
+            length: "2h 35m".to_string(),
+            synopsis: "Paul Atreides on Arrakis.".to_string(),
+            synopsis_is_work: true,
+            artwork: "https://example.com/dune.jpg".to_string(),
+            ..Resolved::default()
+        }
+    }
+
+    fn presets_running_action() -> Action {
+        Action {
+            running: true,
+            has_start: true,
+            start: 1_700_000_000_000,
+            ct: 1000,
+            ..Action::default()
+        }
+    }
+
+    fn presets_record_movie(st: &mut UiState) {
+        st.record_preview(
+            CardKind::Movie,
+            "Dune (2021)".to_string(),
+            Some(presets_running_action()),
+            presets_movie_resolved(),
+        );
+    }
+
+    #[test]
+    fn presets_lane_comes_from_cached_rows_and_the_latch_fallback() {
+        assert_eq!(lane_from_candidate(&dune_movie()), PresetLane::Movie);
+        assert_eq!(lane_from_candidate(&office_series()), PresetLane::Tv);
+        assert_eq!(lane_from_candidate(&anime_series()), PresetLane::Anime);
+        assert_eq!(
+            lane_from_latch("anilist", Scope::Series),
+            Some(PresetLane::Anime)
+        );
+        assert_eq!(
+            lane_from_latch("cinemeta", Scope::Movie),
+            Some(PresetLane::Movie)
+        );
+        assert_eq!(
+            lane_from_latch("tvmaze", Scope::Series),
+            Some(PresetLane::Tv)
+        );
+
+        app_support::config::set_live_now_playing(None);
+        let mut st = UiState::default();
+        st.cur_view = View::Card;
+        for (row, lane) in [
+            (dune_movie(), PresetLane::Movie),
+            (office_series(), PresetLane::Tv),
+            (anime_series(), PresetLane::Anime),
+        ] {
+            st.preload.rows = vec![row];
+            assert_eq!(st.presets_context().lane, Some(lane), "{lane:?} cached row");
+        }
+
+        crate::test_env::EnvGuard::with_scratch("presets-latch", |_dir| {
+            let path = fix_movie_path();
+            fix_match_put(
+                &path,
+                &Override {
+                    scope: Scope::Movie,
+                    key: path.clone(),
+                    title: "Dune Part Two".to_string(),
+                    year: 2024,
+                    provider: "cinemeta".to_string(),
+                    provider_id: "tt15239678".to_string(),
+                    poster: String::new(),
+                    media: None,
+                    episodes: Vec::new(),
+                    created_at_ms: 1,
+                },
+            )
+            .expect("save the movie latch");
+            app_support::config::set_live_now_playing(Some(app_support::config::NowPlaying {
+                raw_title: "Dune Part Two.mkv - PotPlayer".to_string(),
+                path: path.clone(),
+            }));
+            let mut latched = UiState::default();
+            latched.picker_path = path;
+            assert!(latched.preload.rows.is_empty(), "no cached row");
+            assert_eq!(latched.presets_context().lane, Some(PresetLane::Movie));
+            app_support::config::set_live_now_playing(None);
+        });
+    }
+
+    #[test]
+    fn presets_hint_never_claims_a_lane_and_no_data_claims_nothing() {
+        let empty = UiState::default();
+        let ctx = empty.presets_context();
+        assert_eq!(ctx.lane, None, "no row and no latch claims nothing");
+        assert_eq!(ctx.hint, None);
+        assert_eq!(presets_disclosure_label(&ctx), "Presets");
+
+        let mut hinted = UiState::default();
+        hinted.presets_hint_filter = crate::search::KindFilter::AnimeSeries;
+        let ctx = hinted.presets_context();
+        assert_eq!(ctx.lane, None, "a folder hint is not authoritative");
+        assert_eq!(ctx.hint, Some(PresetLane::Anime));
+        assert_eq!(presets_disclosure_label(&ctx), "Presets · Anime?");
+
+        let mut claimed = UiState::default();
+        claimed.preload.rows = vec![dune_movie()];
+        let label = presets_disclosure_label(&claimed.presets_context());
+        assert_eq!(label, "Presets · Movie");
+        assert!(
+            !label.contains('?'),
+            "an authoritative lane has no doubt mark"
+        );
+
+        let movie = PresetLane::Movie.defaults_text();
+        let tv = PresetLane::Tv.defaults_text();
+        let anime = PresetLane::Anime.defaults_text();
+        assert!(
+            movie.contains("runtime") && !movie.contains("year"),
+            "{movie}"
+        );
+        assert!(tv.contains("SxxEyy") && !tv.contains("year"), "{tv}");
+        assert!(
+            anime.contains("E##") && !anime.contains("SxxEyy"),
+            "{anime}"
+        );
+        assert!(
+            [movie, tv, anime]
+                .iter()
+                .all(|s| s.contains("no details") && s.contains("timers on")),
+            "empty details and the one timer pair are the shipped defaults"
+        );
+        assert!(
+            [movie, tv, anime].iter().all(|s| !s.contains("work note")),
+            "no synopsis rides the Discord hover slot"
+        );
+    }
+
+    #[test]
+    fn presets_hide_fields_that_carry_no_value() {
+        app_support::config::set_live_now_playing(None);
+        let mut st = UiState::default();
+        st.cur_view = View::Card;
+        st.advanced_open = true;
+        let empty = st.layout_card_for(1180, 700, 96);
+        for id in [
+            BTN_FIELD_DETAILS,
+            BTN_FIELD_STATE,
+            BTN_FIELD_SYNOPSIS,
+            BTN_FIELD_TIMERS,
+            card_state_button(0),
+            card_state_button(1),
+            card_state_button(2),
+            card_state_button(3),
+        ] {
+            assert!(empty.card_btn(id).is_none(), "empty card offers {id}");
+        }
+        assert!(
+            empty.labels.iter().any(|l| l.id == "card.presets_lane"),
+            "the panel still names itself"
+        );
+        assert!(
+            empty.labels.iter().all(|l| l.id != "card.presets_defaults"),
+            "no lane means no defaults claim"
+        );
+
+        // A movie with no work synopsis and no playback anchor must not offer
+        // controls that would paint an empty tooltip or a fake timer.
+        let mut bare = dune_movie();
+        bare.synopsis.clear();
+        st.set_local_preview(&bare);
+        let avail = st.presets_field_availability();
+        assert!(!avail.synopsis, "no work-level note");
+        assert!(!avail.timers, "no time anchor");
+        let l = st.layout_card_for(1180, 700, 96);
+        assert!(l.card_btn(BTN_FIELD_SYNOPSIS).is_none());
+        assert!(l.card_btn(BTN_FIELD_TIMERS).is_none());
+        assert!(
+            l.btns.iter().all(|b| !b.label.contains("Unknown")),
+            "never substitute a placeholder label"
+        );
+    }
+
+    #[test]
+    fn presets_offer_real_fields_and_keep_the_saved_preset() {
+        // A movie has no details line now, so Details is unavailable while
+        // the runtime, note, timers and saved State choice still are.
+        app_support::config::set_live_now_playing(None);
+        let mut st = UiState::default();
+        st.cur_view = View::Card;
+        st.advanced_open = true;
+        st.card_specs_state.movie.state = "tag".to_string();
+        st.toggle_designer_field(DesignerField::Details);
+        presets_record_movie(&mut st);
+        st.preload.rows = vec![dune_movie()];
+        // The wide layout reads the published live mirror, as the sender does.
+        presence::set_live_designer(st.designer);
+
+        let ctx = st.presets_context();
+        assert_eq!(ctx.lane, Some(PresetLane::Movie));
+        assert_eq!(
+            ctx.available,
+            PresetFields {
+                details: false,
+                state: true,
+                synopsis: true,
+                timers: true,
+            }
+        );
+        let l = st.layout_card_for(1180, 700, 96);
+        assert!(
+            l.card_btn(BTN_FIELD_DETAILS).is_none(),
+            "movies have no details line"
+        );
+        for id in [BTN_FIELD_STATE, BTN_FIELD_SYNOPSIS, BTN_FIELD_TIMERS] {
+            assert!(l.card_btn(id).is_some(), "available toggle {id} is offered");
+        }
+        let style_of = |id: i32| {
+            l.btns
+                .iter()
+                .find(|b| b.id == id)
+                .unwrap_or_else(|| panic!("button {id} missing"))
+                .style
+        };
+
+        assert_eq!(style_of(card_state_button(1)), BTN_TAB_SEL, "Tag is saved");
+        assert_ne!(
+            style_of(card_state_button(0)),
+            BTN_TAB_SEL,
+            "Default is not"
+        );
+        assert_eq!(st.card_specs_state.movie.state, "tag", "no config rewrite");
+        assert!(!st.designer.details, "no designer rewrite");
+        presence::set_live_designer(presence::DesignerSpec::default());
+    }
+
+    #[test]
+    fn presets_panel_fits_the_wide_workspace_and_stays_off_narrow_card() {
+        app_support::config::set_live_now_playing(None);
+        let mut st = UiState::default();
+        st.cur_view = View::Card;
+        st.advanced_open = true;
+        presets_record_movie(&mut st);
+        st.preload.rows = vec![dune_movie()];
+        let l = st.layout_card_for(1180, 700, 96);
+        assert!(l.wide, "1180x700 is the wide workspace");
+        let panel = l.advanced_panel;
+        assert!(
+            panel.left >= 0 && panel.right <= 1180 && panel.top >= 0 && panel.bottom <= 700,
+            "panel escapes the client: {panel:?}"
+        );
+        for lab in l
+            .labels
+            .iter()
+            .filter(|x| x.id.starts_with("card.presets") || x.id == "card.line2")
+        {
+            assert!(
+                lab.rc.top >= panel.top && lab.rc.bottom <= panel.bottom,
+                "label {} escapes the panel: {:?}",
+                lab.id,
+                lab.rc
+            );
+        }
+        for b in &l.btns {
+            if b.rc.right <= b.rc.left || b.rc.bottom <= b.rc.top {
+                continue;
+            }
+            assert!(
+                b.rc.left >= 0 && b.rc.top >= 0 && b.rc.right <= 1180 && b.rc.bottom <= 700,
+                "button {} escapes: {:?}",
+                b.id,
+                b.rc
+            );
+        }
+        for (i, a) in l.btns.iter().enumerate() {
+            for b in l.btns.iter().skip(i + 1) {
+                assert!(
+                    !rects_intersect(a.rc, b.rc),
+                    "buttons {} and {} overlap with the Presets panel open",
+                    a.id,
+                    b.id
+                );
+            }
+        }
+
+        let narrow = st.layout_card_for(463, 703, 96);
+        assert!(!narrow.wide, "463x703 is the narrow card");
+        for id in [
+            BTN_ADVANCED,
+            BTN_FIELD_DETAILS,
+            BTN_FIELD_STATE,
+            BTN_FIELD_SYNOPSIS,
+            BTN_FIELD_TIMERS,
+            card_state_button(0),
+            card_state_button(1),
+            card_state_button(2),
+            card_state_button(3),
+        ] {
+            assert!(
+                narrow.card_btn(id).is_none(),
+                "narrow Card carries no preset row or disclosure: {id}"
+            );
+        }
     }
 }

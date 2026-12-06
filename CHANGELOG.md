@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-06
+
+### Added
+
+- Bangumi, ANN and EpisoDate as art-only fallback sources, so a poster can resolve when the active providers carry no usable image.
+- A Credits item in the tray menu, pointing at the README's data-source credits table.
+- A data-source credits table in the README, naming each source, what it provides, how Potflix uses it and its attribution terms.
+
+### Changed
+
+- Artwork fallback is now ranked and tries more sources per item, so a missing poster reaches a usable fallback instead of stopping early.
+- Cinemeta posters request the large variant, so the card shows a full-size image instead of a small thumbnail.
+
+### Fixed
+
+- AnimeSchedule artwork now uses the image CDN prefix, so its covers resolve instead of 404-ing.
+- AnimeSchedule `mediaTypes` objects are classified correctly, so schedule entries are no longer mistaken for a different media kind.
+- Cinemeta WebP posters no longer fail to decode into blank tiles: the artwork loader rejects WebP before handing bytes to GDI+.
+- A failed image decode no longer deletes a good cached file, so a transient decode error cannot destroy artwork that was already on disk.
+
 ## [1.2.2] - 2026-11-13
 
 ### Changed

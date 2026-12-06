@@ -703,3 +703,20 @@ fn table_dump() {
         }
     }
 }
+
+/// A1 regression: a long line must not overflow the native stack. The old
+/// `Regex::exec` recursed once per consumed character and died past ~5750.
+#[test]
+fn regexlite_long_input_bounded_stack() {
+    let input = format!("{}.S01E01.mkv - PotPlayer", "A".repeat(10_000));
+    let title = format!("{}…", "A".repeat(99));
+    assert_cleaned(
+        &input,
+        (
+            &title,
+            "S1 E1",
+            "Mkv - PotPlayer",
+            &format!("{title} — S1 E1 \"Mkv - PotPlayer\""),
+        ),
+    );
+}

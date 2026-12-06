@@ -120,13 +120,12 @@ impl CardSpec {
     }
 
     /// Returns the (details, state) body lines for the given inputs under this
-    /// spec (`cardspec.go:147`). The default spec is the shipped per-kind
-    /// mapping: movie `<year> · <genres>` over the runtime, series EMPTY over
-    /// `SxxEyy · Episode`. No body line ever repeats the activity header: the
-    /// header carries the media title, so a line identical to it blanks. The
-    /// synopsis is never a body line under the default;
-    /// [`CARD_STATE_SYNOPSIS`] is an explicit legacy preset. The idle card
-    /// keeps its shipped lines under any spec.
+    /// spec (`cardspec.go:147`). The shipped per-kind mapping: movie EMPTY over
+    /// the runtime alone, series EMPTY over `SxxEyy · Episode`. No body line
+    /// ever repeats the activity header: the header carries the media title,
+    /// so a line identical to it blanks. Year and genres never reach a movie
+    /// line; the synopsis is never a body line under the default. The idle
+    /// card keeps its shipped lines under any spec.
     pub fn render(&self, raw_title: &str, a: Option<&Action>, r: &Resolved) -> (String, String) {
         self.render_kind(raw_title, a, r, r.is_movie)
     }
@@ -156,7 +155,13 @@ impl CardSpec {
         let spec = self.normalized();
         let mut details = compose_details_for(raw_title, r, is_movie, &spec.details);
         let mut state = compose_state_for(raw_title, a, r, is_movie, &spec.state);
-        if a.is_some_and(|x| x.paused) && spec.state == CARD_STATE_DEFAULT && state.is_empty() {
+        // A movie with no runtime has no line to carry a marker: both body
+        // lines stay empty (owner decision 2026-12-06).
+        if !is_movie
+            && a.is_some_and(|x| x.paused)
+            && spec.state == CARD_STATE_DEFAULT
+            && state.is_empty()
+        {
             if details.is_empty() {
                 state = with_state_time("", PAUSED_MARKER);
             } else {
@@ -173,7 +178,7 @@ impl CardSpec {
 
 /// The small named set per line (`cardspec.go:83`): 1 stored Details value
 /// and 4 State choices. Details keeps only Default (the per-kind default
-/// line: empty for TV, `<year> · <genres>` for movies); the stored value stays
+/// line: empty for both TV and movies); the stored value stays
 /// for compatibility but the Card view offers no Details row. Episode
 /// rendered byte-identical to Default for both kinds, so it is retired
 /// alongside Title and Series (which repeated the activity header, T5-B).

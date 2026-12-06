@@ -3,7 +3,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime};
 
 use metadata_core::alternate::alternate_query;
-use metadata_core::match_::{ShowCand, pick_best_show, title_similarity};
+use metadata_core::match_::{ShowCand, normalize_title, pick_best_show, title_similarity};
 use metadata_core::types::{Button, Episode, Kind, Media, Query, Resolution, normalize_url};
 use metadata_http::cancel::Cancel;
 use metadata_http::http::{DEFAULT_HTTP_TIMEOUT, HttpClient};
@@ -14,8 +14,9 @@ use crate::cache::{
     negative_mem_expiry, resolve_cache_dir,
 };
 use crate::tvmaze::TvmazeSource;
-use crate::{Error, anilist::AnilistSource, cinemeta::CinemetaSource};
-use crate::{animeschedule::AnimescheduleSource, imdb::ImdbClient, imdb::ImdbSource};
+use crate::{Error, anilist::AnilistSource, ann::AnnSource, bangumi::BangumiSource};
+use crate::{animeschedule::AnimescheduleSource, episodate::EpisodateSource};
+use crate::{cinemeta::CinemetaSource, imdb::ImdbClient, imdb::ImdbSource};
 use crate::{kitsu::KitsuSource, tenrai::TenraiSource};
 
 /// `negativeBackoff` keeps a failed key from being hammered. In-memory only; the
@@ -26,6 +27,12 @@ pub const NEGATIVE_BACKOFF: Duration = Duration::from_secs(10 * 60);
 /// (or empty, non-http(s), or signed/expiring) degrades to the app logo
 /// downstream. The backfill budget mirrors the presence guard exactly.
 const ARTWORK_BUDGET: usize = 300;
+
+/// The hard cap on EXTRA provider lookups one backfill may spend. The
+/// winner's own poster is free; the anime rank lists six providers, so five
+/// other providers can be asked before the artwork is left untouched. TV has
+/// three names and movies two, so both stay below this cap.
+const MAX_ARTWORK_FALLBACK_ATTEMPTS: usize = 5;
 
 /// The cap on rows one provider's [`Source::find_all`] returns: a picker page's
 /// worth of entries, never the provider's whole answer.
@@ -106,6 +113,11 @@ pub struct Options {
     /// The provider set; `None` selects the built-in seven. `Some(vec![])` is a
     /// deliberately empty chain (every lookup is a definitive miss).
     pub sources: Option<Vec<Arc<dyn Source>>>,
+    /// Art-only providers, separate from title resolution. `None` uses the
+    /// active `sources`; when those are the built-in seven, the dormant
+    /// Bangumi, ANN and EpisoDate providers join the art list. An injected
+    /// source set gets only itself, so injected tests stay hermetic.
+    pub art_sources: Option<Vec<Arc<dyn Source>>>,
     /// A sink for the resolver's diagnostics (`metadata: source ... error: ...`).
     pub logf: Option<LogFn>,
     /// Cache-only: never touch the network, never spawn a fetch.
@@ -118,6 +130,7 @@ impl Default for Options {
             dir: String::new(),
             timeout: Duration::ZERO,
             sources: None,
+            art_sources: None,
             logf: None,
             offline: false,
         }
@@ -159,6 +172,24 @@ fn make_default_sources(timeout: Duration) -> Vec<Arc<dyn Source>> {
 /// Kitsu, Cinemeta, AnimeSchedule and IMDb) in their ranking order.
 pub fn default_sources() -> Vec<Arc<dyn Source>> {
     make_default_sources(Duration::ZERO)
+}
+
+/// The dormant art-only providers: they never join title resolution, but
+/// supply a poster when the ranked chain sources have none. All three are
+/// series-only and self-gate movies before touching the wire.
+fn make_dormant_art_sources(timeout: Duration) -> Vec<Arc<dyn Source>> {
+    let client = HttpClient::new(timeout);
+    vec![
+        Arc::new(BangumiSource::new(
+            crate::bangumi::BANGUMI_DEFAULT_BASE,
+            client.clone(),
+        )),
+        Arc::new(AnnSource::new(crate::ann::ANN_DEFAULT_BASE, client.clone())),
+        Arc::new(EpisodateSource::new(
+            crate::episodate::EPISODATE_DEFAULT_BASE,
+            client,
+        )),
+    ]
 }
 
 /// A one-shot completion flag, Go's `chan struct{}`: `close` wakes every waiter.
@@ -225,6 +256,7 @@ struct Inner {
     dir: String,
     timeout: Duration,
     sources: Vec<Arc<dyn Source>>,
+    art_sources: Vec<Arc<dyn Source>>,
     logf: Option<LogFn>,
     offline: bool,
 }
@@ -246,9 +278,19 @@ impl Resolver {
         } else {
             opts.timeout
         };
+        let injected = opts.sources.is_some();
         let sources = match opts.sources {
             Some(sources) => sources,
             None => make_default_sources(timeout),
+        };
+        let art_sources = match opts.art_sources {
+            Some(sources) => sources,
+            None if injected => sources.clone(),
+            None => {
+                let mut sources = sources.clone();
+                sources.extend(make_dormant_art_sources(timeout));
+                sources
+            }
         };
         Resolver {
             inner: Arc::new(Inner {
@@ -256,6 +298,7 @@ impl Resolver {
                 dir: resolve_cache_dir(&opts.dir),
                 timeout,
                 sources,
+                art_sources,
                 logf: opts.logf,
                 offline: opts.offline,
             }),
@@ -735,37 +778,49 @@ impl Resolver {
         Chain::missed()
     }
 
-    /// `backfillArtwork`: when the winner's artwork is unusable for Discord and
-    /// the winner is not AniList itself, try ONE direct AniList lookup (never
-    /// `fetch_media`: no recursion) in a bounded child scope, and keep its
-    /// cover only on an exact title match against the winner. Every other
-    /// outcome -- a miss, timeout, parse error, a different title, or an
-    /// unusable/absent cover -- leaves the artwork untouched, so the presence
-    /// guards still degrade to `logo`. Never fails the lookup: the winner is
-    /// always returned, with or without a backfilled cover.
+    /// `backfillArtwork`: a winner whose own poster is unusable for Discord
+    /// gets a ranked, bounded set of DIRECT provider lookups (never
+    /// `fetch_media`: no recursion). The winner's own cover wins when usable;
+    /// otherwise providers are tried from the separate art-source list in
+    /// class order -- movie Cinemeta then AniList, TV TVmaze then EpisoDate
+    /// then Cinemeta, anime AniList then Tenrai then Kitsu then Bangumi then
+    /// ANN then TVmaze -- and the first usable cover on a real title/year
+    /// match is adopted. Each lookup runs in its own bounded child scope; at
+    /// most `MAX_ARTWORK_FALLBACK_ATTEMPTS` lookups happen, and cancellation
+    /// ends the walk. A miss, error, wrong title/year, or unusable cover only
+    /// moves to the next provider: the chain winner, its title and its
+    /// identity are never changed, and the winner is always returned.
     fn backfill_artwork(&self, cancel: &Cancel, q: &Query, mut media: Media) -> Media {
-        if media.source == "anilist" || !artwork_unusable(&media.artwork) {
+        if !artwork_unusable(&media.artwork) {
             return media;
         }
-        let Some(anilist) = self.inner.sources.iter().find(|s| s.name() == "anilist") else {
-            return media;
-        };
-        if cancel.err().is_some() {
-            return media;
+        let mut attempts = 0;
+        for name in artwork_fallback_names(&media, q) {
+            if *name == media.source.as_str() {
+                continue;
+            }
+            if attempts >= MAX_ARTWORK_FALLBACK_ATTEMPTS {
+                break;
+            }
+            if cancel.err().is_some() {
+                break;
+            }
+            let Some(source) = self.inner.art_sources.iter().find(|s| s.name() == *name) else {
+                continue;
+            };
+            let scope = child_scope(cancel, self.inner.timeout);
+            let found = source.find(&scope, q);
+            scope.cancel();
+            attempts += 1;
+            let Ok(Some(hit)) = found else {
+                continue;
+            };
+            if !artwork_candidate_matches(&media, &hit) || artwork_unusable(&hit.artwork) {
+                continue;
+            }
+            media.artwork = hit.artwork;
+            break;
         }
-        let scope = child_scope(cancel, self.inner.timeout);
-        let found = anilist.find(&scope, q);
-        scope.cancel();
-        let Ok(Some(hit)) = found else {
-            return media;
-        };
-        if hit.title.trim() != media.title.trim() {
-            return media;
-        }
-        if artwork_unusable(&hit.artwork) {
-            return media;
-        }
-        media.artwork = hit.artwork;
         media
     }
 
@@ -906,6 +961,56 @@ fn chain_aliases(title: &str) -> Vec<String> {
     }
 }
 
+/// The artwork fallback order for one winner. Movie posters come from
+/// Cinemeta first, TV posters from TVmaze then EpisoDate, and anime posters
+/// from AniList, Tenrai, Kitsu, Bangumi and ANN before TVmaze. The winner's
+/// own source is skipped by the caller: its poster was already tried and
+/// found unusable. Names mirror [`Source::name`], so injected fakes join the
+/// same ranking.
+fn artwork_fallback_names(media: &Media, q: &Query) -> &'static [&'static str] {
+    if media.kind == Kind::MOVIE || q.kind == Kind::MOVIE {
+        &["cinemeta", "anilist"]
+    } else if matches!(
+        media.source.as_str(),
+        "anilist" | "tenrai" | "kitsu" | "animeschedule" | "bangumi" | "ann"
+    ) {
+        &["anilist", "tenrai", "kitsu", "bangumi", "ann", "tvmaze"]
+    } else {
+        &["tvmaze", "episodate", "cinemeta"]
+    }
+}
+
+/// Two titles name the same work when they are equal after trimming, equal
+/// after the matcher's exact normalization (case and punctuation), or when
+/// the franchise-head alias from [`chain_aliases`] matches on either side.
+fn artwork_title_matches(winner: &Media, hit: &Media) -> bool {
+    let wanted = winner.title.trim();
+    let offered = hit.title.trim();
+    if wanted.is_empty() || offered.is_empty() {
+        return false;
+    }
+    let same = |a: &str, b: &str| a == b || normalize_title(a) == normalize_title(b);
+    if same(wanted, offered) {
+        return true;
+    }
+    let wanted_aliases = chain_aliases(wanted);
+    let offered_aliases = chain_aliases(offered);
+    wanted_aliases
+        .iter()
+        .any(|alias| same(alias, offered) || offered_aliases.iter().any(|other| same(alias, other)))
+        || offered_aliases.iter().any(|alias| same(alias, wanted))
+}
+
+/// A provider may only lend its poster to the same work: exact (or alias)
+/// title and, when both sides carry a year, that same year. An unknown year
+/// on either side never blocks a cover.
+fn artwork_candidate_matches(winner: &Media, hit: &Media) -> bool {
+    if winner.year > 0 && hit.year > 0 && winner.year != hit.year {
+        return false;
+    }
+    artwork_title_matches(winner, hit)
+}
+
 /// `mediaAnswers`: movies answer on presence; series require a number-exact
 /// episode match.
 pub(crate) fn media_answers(media: &Media, q: &Query) -> bool {
@@ -928,13 +1033,19 @@ pub(crate) fn episode_complete(media: &Media, q: &Query) -> bool {
 
 /// `artworkUnusable`: the artwork can never survive Discord -- empty, not
 /// http(s), over the 300-char `large_image` budget, or a signed/expiring URL
-/// (Kitsu serves Backblaze URLs carrying `Expires=`).
-fn artwork_unusable(artwork: &str) -> bool {
+/// (Kitsu serves Backblaze URLs carrying `Expires=`). A scheme with no host
+/// is equally unusable. Public so the other two gates can be checked against
+/// this exact rule in one test; no crate dependency is added.
+#[must_use]
+pub fn artwork_unusable(artwork: &str) -> bool {
     let art = artwork.trim();
-    if art.is_empty()
-        || !(art.starts_with("http://") || art.starts_with("https://"))
-        || art.len() > ARTWORK_BUDGET
-    {
+    let Some(rest) = art
+        .strip_prefix("https://")
+        .or_else(|| art.strip_prefix("http://"))
+    else {
+        return true;
+    };
+    if art.len() > ARTWORK_BUDGET || rest.is_empty() || rest.starts_with('/') {
         return true;
     }
     art.contains("X-Amz-Signature") || art.contains("X-Amz-Credential") || art.contains("Expires=")

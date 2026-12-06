@@ -2,7 +2,8 @@
 #
 # Produces dist\Potflix-Setup-<version>.exe (per-user, no UAC), where <version>
 # is the exe's own VERSIONINFO (the workspace version, rust\Cargo.toml).
-# Requires Pillow (`python`, tested with 11.2.1) and Inno Setup 6 (`ISCC` on PATH).
+# Requires Pillow (`python`, tested with 11.2.1) and Inno Setup 6 (`ISCC` on PATH,
+# or a machine-wide or per-user standard install).
 $ErrorActionPreference = 'Stop'
 
 $root = Split-Path (Split-Path $MyInvocation.MyCommand.Path -Parent) -Parent
@@ -27,7 +28,17 @@ $pyCode | python -
 if ($LASTEXITCODE -ne 0) { throw "icon generation failed (exit $LASTEXITCODE)" }
 
 $iscc = Get-Command ISCC -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue
-if ([string]::IsNullOrWhiteSpace($iscc)) { $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' }
+if ([string]::IsNullOrWhiteSpace($iscc)) {
+  # Keep the machine-wide install first, then accept a per-user 6.x install.
+  # Both are checked as files so a missing machine-wide path cannot mask a
+  # working per-user install; PATH still wins over both.
+  $systemIscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+  $userIscc = Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe'
+  $iscc = $systemIscc
+  if (-not (Test-Path -LiteralPath $iscc -PathType Leaf) -and (Test-Path -LiteralPath $userIscc -PathType Leaf)) {
+    $iscc = $userIscc
+  }
+}
 
 # The single version fact flows exe -> installer: read the VERSIONINFO the
 # build stamped from CARGO_PKG_VERSION, fail loudly when it is missing, and

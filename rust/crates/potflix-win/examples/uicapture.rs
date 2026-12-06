@@ -681,6 +681,9 @@ fn mode_trace() -> Result<(), String> {
 fn mode_hold(args: &[String]) -> Result<(), String> {
     let view = view_of(&args.get(2).cloned().unwrap_or("main".into()))?;
     let empty = args.get(3).is_some_and(|a| a == "empty");
+    let dune = args.iter().any(|a| a == "dune");
+    let real_art = args.iter().any(|a| a == "dune-real");
+    let mut real_art_url: Option<String> = None;
     let hold_ms: u64 = args
         .get(4)
         .map(|s| s.parse().unwrap_or(60_000))
@@ -696,6 +699,57 @@ fn mode_hold(args: &[String]) -> Result<(), String> {
             st.sel_row = -1;
             st.scroll_top = 0;
         }
+        if dune || real_art {
+            // Same Dune fixture as `cardmedia`, but on the visible desktop so
+            // an external capturer can hold and shot the real window.
+            let raw = "Dune.Part.Two.2024.1080p.mkv - PotPlayer".to_string();
+            let res = presence::Resolved {
+                series: "Dune: Part Two".to_string(),
+                year: 2024,
+                is_movie: true,
+                genres: "Sci-Fi, Adventure".to_string(),
+                length: "2h 46m".to_string(),
+                synopsis: "A retired operative living quietly is pulled back when a ruthless syndicate burns his home. He crosses continents, gathers old allies, and faces a final choice that will decide everything he loves and more.".to_string(),
+                artwork: if real_art {
+                    "https://images.metahub.space/poster/large/tt15239678/img.jpg".to_string()
+                } else {
+                    "https://example.com/dune-poster.jpg".to_string()
+                },
+                ..presence::Resolved::default()
+            };
+            let action = presence::Action {
+                running: true,
+                has_start: true,
+                start: preview_start_ms(),
+                ct: 1000,
+                ..presence::Action::default()
+            };
+            if real_art {
+                real_art_url = Some(res.artwork.clone());
+            } else {
+                seed_cover(&res.artwork)?;
+            }
+            st.record_preview(app_support::config::CardKind::Movie, raw, Some(action), res);
+            st.picker.set_query("Dune: Part Two".to_string());
+            st.picker.set_filter(potflix_win::search::KindFilter::All);
+        }
+    }
+    if let Some(url) = real_art_url.as_deref() {
+        // No fixture seed: the shipped artwork fetch fills the cache itself.
+        potflix_win::artwork::ensure_async(url);
+        for _ in 0..120 {
+            if potflix_win::artwork::is_cached(url) {
+                break;
+            }
+            pump(100);
+        }
+        if !potflix_win::artwork::is_cached(url) {
+            return Err(format!("real art fetch did not fill cache for {url}"));
+        }
+        let bytes = std::fs::metadata(potflix_win::artwork::cache_path(url))
+            .map(|m| m.len())
+            .unwrap_or(0);
+        println!("HOLD real-art url={url} bytes={bytes}");
     }
     let hwnd = window::ui().main_hwnd as HWND;
     println!("HOLD view={view:?} empty={empty} hwnd={hwnd:p}");
@@ -1162,7 +1216,17 @@ fn mode_cardpaint(args: &[String]) -> Result<(), String> {
                     .position(|a| a.starts_with("pick="))
                     .and_then(|i| args[i][5..].parse::<usize>().ok())
                     .unwrap_or(0);
-                assert!(st.select_candidate(idx), "selection transition failed");
+                let count = st.picker.candidates.len();
+                if idx >= count {
+                    return Err(format!(
+                        "cardpaint: pick={idx} out of range (candidates: {count})"
+                    ));
+                }
+                if !st.select_candidate(idx) {
+                    return Err(format!(
+                        "cardpaint: selection transition failed for pick={idx}"
+                    ));
+                }
                 st.picker.open = false;
                 st.picker.status = String::new();
             }

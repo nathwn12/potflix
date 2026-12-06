@@ -12,11 +12,15 @@
 </p>
 
 <p align="center">
-  <img src="assets/screenshot-card.png" width="420" alt="Potflix showing a matched card for Dune: Part Two while PotPlayer plays" />
+  <img src="assets/screenshot-card.png" width="420" alt="Potflix card for Dune: Part Two with its fetched poster, 2024 · Film · 2h 46m, and an empty Fix match search below" />
 </p>
 
 <p align="center">
-  <img src="assets/screenshot-settings.png" width="300" alt="The Potflix settings window with providers and presence options." />
+  <img src="assets/screenshot-card-empty.png" width="420" alt="Potflix card in its initial empty state: nothing playing, no poster, and an empty Fix match search" />
+</p>
+
+<p align="center">
+  <img src="assets/screenshot-settings.png" width="300" alt="Potflix settings window showing Discord connection, close to tray, run at startup, theme, and clear metadata" />
 </p>
 
 ## Why Potflix
@@ -82,6 +86,25 @@ The first builds `dist\potflix.exe` from the Rust workspace with `--locked`. The
 ## Status
 
 **Unverified** — as-is, use at your own risk.
+
+## Data sources and credits
+
+Potflix is an unofficial app. It is not endorsed by PotPlayer, Discord, or any source below. All metadata and artwork belong to their respective owners.
+
+| Source | Provides | Use in Potflix | Licence and attribution |
+| --- | --- | --- | --- |
+| [TVMaze](https://www.tvmaze.com/) | TV titles, episode tables, posters, summaries | Active provider and art fallback | API data is [CC BY-SA](https://www.tvmaze.com/api). Credit TVMaze and link back to it. |
+| [AniList](https://anilist.co/) | Anime titles, episode lists, cover art | Active provider and art fallback | Public [GraphQL API](https://docs.anilist.co/). Follow the AniList terms for use limits. |
+| [Tenrai](https://tenrai.org/) | Anime and manga catalogue data, cover art | Active provider and art fallback | Public [API](https://api.tenrai.org/faq). Credit is not required. Tenrai appreciates it. |
+| [Kitsu](https://kitsu.io/) | Anime titles, episode counts, cover art | Active provider and art fallback | Public [JSON:API](https://hummingbird-me.github.io/api-docs/). Public GET endpoints need no key. No attribution duty stated. |
+| [Cinemeta (Stremio)](https://cinemeta.strem.io/) | Movie and series catalog records, posters, summaries | Active provider and art fallback | Stremio addon. No separate attribution duty found. |
+| [AnimeSchedule](https://animeschedule.net/) | Anime air times and schedule data | Active provider | Public API. Show a visible credit or link to AnimeSchedule.net. See the [API terms](https://animeschedule.net/api-terms-of-use). |
+| [Bangumi](https://bgm.tv/) | Anime and live-TV subjects, cover art | Active art fallback | No attribution requirement found in the published [API docs](https://github.com/bangumi/api). |
+| [ANN](https://www.animenewsnetwork.com/) | Anime names, episode counts, summaries, artwork | Active art fallback | List ANN as the source and link the relevant [Encyclopedia entry](https://www.animenewsnetwork.com/encyclopedia/api.php). |
+| [EpisoDate](https://www.episodate.com/) | TV titles, episode tables, posters | Active art fallback | API data is [CC BY-SA](https://www.episodate.com/api). Credit EpisoDate.com with a link. |
+| [IMDb](https://www.imdb.com/conditions/) | Title metadata for the active resolver chain | Active provider, not a poster source | IMDb permits data only from its datasets or with written consent. Direct GraphQL access is not a licensed route. The dataset terms require this statement: "Information courtesy of IMDb (<https://www.imdb.com>). Used with permission." That statement is not a claim of permission here. See the [data-use help page](https://help.imdb.com/article/imdb/general-information/can-i-use-imdb-data-in-my-software/G5JTRESSHJBBHTGX). The GraphQL endpoint returned HTTP 403 from this environment. No artwork relies on it. |
+
+Jikan is [discontinued](https://jikan.moe/). JustWatch and LiveChart are not used. TMDB, OMDb, TheTVDB, Fanart.tv, Trakt, IMDb, Letterboxd, and iTunes are not used as keyless poster sources.
 
 ## Links
 

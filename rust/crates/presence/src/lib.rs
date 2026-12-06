@@ -329,13 +329,12 @@ pub(crate) const PAUSED_MARKER: &str = " · Paused";
 pub(crate) const STATE_SYNOPSIS_BUDGET: usize = 72;
 
 /// Slot budgets (UTF-16 units), named in one place: the header (`name`), the
-/// first body line (`details`) and the hover tooltip (`large_text`) each cap
-/// at 128; the second body line (`state`) caps at 128 plain and at
-/// [`STATE_SYNOPSIS_BUDGET`] when it carries a synopsis.
+/// first body line (`details`) caps at 128; the second body line (`state`)
+/// caps at 128 plain and at [`STATE_SYNOPSIS_BUDGET`] when it carries an
+/// explicit synopsis preset. The hover tooltip is always empty on the wire.
 pub(crate) const NAME_BUDGET: usize = 128;
 pub(crate) const DETAILS_BUDGET: usize = 128;
 pub(crate) const STATE_BUDGET: usize = 128;
-pub(crate) const LARGE_TEXT_BUDGET: usize = 128;
 
 /// Discord caps `large_image` at 300 chars (`code=4000` otherwise). A
 /// Kitsu-signed Backblaze URL can exceed it, so an over-budget URL is omitted
@@ -396,10 +395,11 @@ pub fn with_state_time(context: &str, suffix: &str) -> String {
 /// Netflix-style mapping: the header (`name`) is the media title -- the movie
 /// title, or the series title for an episode -- so the client renders
 /// `Watching <title>`, never `Watching Potflix`. The first body line
-/// (`details`) is the movie `<year> · <genres>` (and blanks for a series,
-/// whose title the header now carries); the second body line (`state`) is the
-/// movie runtime or the episode `SxxEyy · Episode`. `large_text` is the
-/// work-level synopsis snippet (never episode-pinned prose); `large_image` is
+/// (`details`) is EMPTY for a movie (year and genres are excluded from every
+/// card line) and for a series (whose title the header carries). The second
+/// body line (`state`) is the movie runtime alone or the episode
+/// `SxxEyy · Episode`. `large_text` is ALWAYS empty on the wire: the full
+/// synopsis stays in Potflix's own local hover/focus panel. `large_image` is
 /// the resolved artwork and nothing else. `paused` marks the parked pause
 /// card for the send gate.
 ///
@@ -414,14 +414,16 @@ pub struct Activity {
     /// The card header: the media title (movie title, or series title for an
     /// episode). Empty only on the idle card.
     pub name: String,
-    /// The first body line.
+    /// The first body line. Always empty for a movie (no year, no genres).
     pub details: String,
-    /// The second body line.
+    /// The second body line. A movie carries runtime only, plus the paused
+    /// marker when paused; a series carries the episode code and title.
     pub state: String,
     /// The resolved https artwork URL, or empty when none resolved. Never the
     /// branded app mark.
     pub large_image: String,
-    /// The synopsis snippet (<=128, explicitly ellipsized), or empty.
+    /// Legacy compat: never populated by the composers (no hover slot on the
+    /// wire). The full synopsis stays in Potflix's own local hover panel.
     pub large_text: String,
     /// True for the parked pause card. The gate keys its once-and-park behaviour
     /// off this, not off `small_image`.
@@ -840,45 +842,6 @@ pub(crate) fn smart_trim_synopsis(s: &str, max: usize) -> String {
     format!("{base}\u{2026}")
 }
 
-/// The Discord artwork-tooltip snippet: the stored synopsis at
-/// [`LARGE_TEXT_BUDGET`] UTF-16 units. A note that fits rides whole; a longer
-/// note is cut on a character boundary (word-aware when the text has spaces)
-/// and ALWAYS ends with a single U+2026, so a truncated Discord tooltip is
-/// never mistaken for the complete note. The complete stored note stays in
-/// Potflix's own hover/focus tooltip; this function is only the snippet that
-/// fits Discord's 128-unit `large_text` cap.
-pub(crate) fn synopsis_snippet(s: &str) -> String {
-    let full = rp_text(s, HUGE);
-    if utf16_units(&full) <= LARGE_TEXT_BUDGET {
-        return full;
-    }
-    if LARGE_TEXT_BUDGET <= 1 {
-        return "\u{2026}".to_string();
-    }
-    let runes: Vec<char> = full.chars().collect();
-    let mut used = 0usize;
-    let mut end = 0usize;
-    for (i, r) in runes.iter().enumerate() {
-        let sz = r.len_utf16();
-        if used + sz > LARGE_TEXT_BUDGET - 1 {
-            break;
-        }
-        used += sz;
-        end = i + 1;
-    }
-    let mut prefix: String = runes[..end].iter().collect();
-    if let Some(pos) = prefix.rfind(' ') {
-        prefix.truncate(pos);
-    }
-    let base = strip_cut_trail(prefix.trim())
-        .trim_end_matches(['.', '!', '?'])
-        .trim_end();
-    if base.is_empty() {
-        return "\u{2026}".to_string();
-    }
-    format!("{base}\u{2026}")
-}
-
 /// The header identity: the canonical series/movie title, else the clean
 /// filename title. Empty only for the idle card (the caller returns early).
 fn compose_name_inner(raw_title: &str, r: &Resolved) -> String {
@@ -909,21 +872,13 @@ pub fn header_line(a: &Activity) -> String {
     format!("Watching {}", a.name)
 }
 
-/// The hover slot: the synopsis snippet, but ONLY when the note describes
-/// the work ([`Resolved::synopsis_is_work`]). Episode-pinned prose (the
-/// series latch's playing-episode summary) must never ride the tooltip -- it
-/// spoils the episode -- so where only episode prose exists this sends
-/// nothing. Discord has no dedicated synopsis field, so the complete stored
-/// note lives in Potflix's own hover/focus tooltip and this slot carries the
-/// <=128-unit, explicitly ellipsized snippet. A movie's note is work-level
-/// and rides; a series' episode pin never does. No work synopsis means no
-/// tooltip (empty, omitted on the wire), never a duplicate of the title.
-fn compose_large_text_inner(r: &Resolved, _is_movie: bool) -> String {
-    if r.synopsis_is_work {
-        synopsis_snippet(&r.synopsis)
-    } else {
-        String::new()
-    }
+/// The Discord hover slot is ALWAYS empty (owner decision 2026-12-06): no
+/// synopsis snippet rides `large_text` on any lane, movie, TV or anime. The
+/// complete synopsis and the full show/episode identity live only in Potflix's
+/// own local hover/focus panel. Kept as one call site so no future branch can
+/// populate this wire field.
+fn compose_large_text_inner(_r: &Resolved, _is_movie: bool) -> String {
+    String::new()
 }
 
 /// The artwork slot: the https URL when present and within
@@ -933,13 +888,31 @@ fn compose_large_text_inner(r: &Resolved, _is_movie: bool) -> String {
 /// truncated and never over budget (Discord rejects `large_image` longer than
 /// 300 chars); an over-budget signed URL is dropped for the same reason.
 fn compose_large_image_inner(r: &Resolved) -> String {
-    if (r.artwork.starts_with("http://") || r.artwork.starts_with("https://"))
-        && r.artwork.len() <= LARGE_IMAGE_BUDGET
-    {
-        r.artwork.clone()
-    } else {
+    if artwork_url_unusable(&r.artwork) {
         String::new()
+    } else {
+        r.artwork.clone()
     }
+}
+
+/// The same artwork rule the resolver and the paint-time cache use: empty,
+/// not http(s) with a host, over 300 chars, or signed/expiring is unusable.
+/// A shared
+/// helper crate would need a new `presence` dependency, so this rule is
+/// restated in all three crates and pinned by one shared-fixture test.
+#[must_use]
+pub fn artwork_url_unusable(artwork: &str) -> bool {
+    let art = artwork.trim();
+    let Some(rest) = art
+        .strip_prefix("https://")
+        .or_else(|| art.strip_prefix("http://"))
+    else {
+        return true;
+    };
+    if art.len() > LARGE_IMAGE_BUDGET || rest.is_empty() || rest.starts_with('/') {
+        return true;
+    }
+    art.contains("X-Amz-Signature") || art.contains("X-Amz-Credential") || art.contains("Expires=")
 }
 
 /// One state-ladder rung: the filename episode tag, or "" when absent. A
@@ -958,32 +931,6 @@ fn rung_tag(raw_title: &str, a: Option<&Action>) -> String {
         with_state_time(&tag, PAUSED_MARKER)
     } else {
         tag
-    }
-}
-
-/// One state-ladder rung: genres and length joined with [`JOINER`], or "" when
-/// both are absent.
-fn rung_genres_length(r: &Resolved, a: Option<&Action>) -> String {
-    let g = rp_text(&r.genres, HUGE);
-    let l = rp_text(&r.length, HUGE);
-    let mut parts: Vec<&str> = Vec::new();
-    if !g.is_empty() {
-        parts.push(&g);
-    }
-    if !l.is_empty() {
-        parts.push(&l);
-    }
-    let prefix = parts.join(JOINER);
-    if prefix.is_empty() {
-        return String::new();
-    }
-    if a.is_some_and(|x| x.paused) {
-        with_state_time(
-            &trim_word(&prefix, STATE_BUDGET - PAUSED_MARKER.len()),
-            PAUSED_MARKER,
-        )
-    } else {
-        trim_word(&prefix, STATE_BUDGET)
     }
 }
 
@@ -1023,39 +970,6 @@ fn rung_clean_title(raw_title: &str, a: Option<&Action>) -> String {
         with_state_time(&base, PAUSED_MARKER)
     } else {
         base
-    }
-}
-
-/// The shipped MOVIE details line: `<year> · <genre1>, <genre2>`. The title
-/// never appears here (the header already carries it). Over budget the line
-/// drops whole trailing genres first -- never an ellipsis: a cut genre list
-/// reads as the complete list, while `,…` would read as a truncation. The
-/// year alone always fits, so the line is empty only when both facts are
-/// missing.
-fn movie_details_line(r: &Resolved) -> String {
-    let year = if r.year > 0 {
-        r.year.to_string()
-    } else {
-        String::new()
-    };
-    let genres: Vec<&str> = r
-        .genres
-        .split(',')
-        .map(str::trim)
-        .filter(|g| !g.is_empty())
-        .collect();
-    let mut keep = genres.len();
-    loop {
-        let line = match (year.is_empty(), keep) {
-            (true, 0) => String::new(),
-            (true, _) => genres[..keep].join(", "),
-            (_, 0) => year.clone(),
-            _ => format!("{year}{JOINER}{}", genres[..keep].join(", ")),
-        };
-        if utf16_units(&line) <= DETAILS_BUDGET || keep == 0 {
-            return line;
-        }
-        keep -= 1;
     }
 }
 
@@ -1131,20 +1045,23 @@ fn unknown_code_state(raw_title: &str, r: &Resolved) -> String {
     rp_text(&tag, STATE_BUDGET)
 }
 
-/// The details fill ladder. Movie `default` is `<year> · <genres>` (whole
-/// genres dropped over budget, never ellipsized, never the title -- the
-/// header already carries it); series `default` is the canonical series
-/// title, else the clean filename title (blanked downstream when it would
-/// repeat the header). The episode title/code never reach line 1 under the
-/// default. The retired `title`/`series`/`episode` ids keep their legacy
-/// meanings for old in-flight specs. Movie branches never consult the episode
-/// code.
+/// The details fill ladder. A MOVIE line is ALWAYS empty under every preset:
+/// year and genres are excluded from every card line (owner decision
+/// 2026-12-06), and the header already carries the title. Series `default` is
+/// the canonical series title, else the clean filename title (blanked
+/// downstream when it would repeat the header). The episode title/code
+/// never reach line 1 under the default. The retired `title`/`series`/
+/// `episode` ids keep their legacy meanings for old in-flight series specs.
 pub(crate) fn compose_details_for(
     raw_title: &str,
     r: &Resolved,
     is_movie: bool,
     details_preset: &str,
 ) -> String {
+    // Movies never carry a details line: no year, no genres, no title repeat.
+    if is_movie {
+        return String::new();
+    }
     let raw = raw_title.strip_suffix(SUFFIX).unwrap_or(raw_title);
     let canonical_ep = if r.episode_name.is_empty() {
         String::new()
@@ -1156,11 +1073,6 @@ pub(crate) fn compose_details_for(
     } else {
         trunc(&r.series, DETAILS_BUDGET)
     };
-    let canonical_series_year = if !r.series.is_empty() && is_movie && r.year > 0 {
-        trunc(&format!("{} ({})", r.series, r.year), DETAILS_BUDGET)
-    } else {
-        canonical_series.clone()
-    };
     let title_base = if !r.series.is_empty() {
         r.series.clone()
     } else {
@@ -1171,11 +1083,7 @@ pub(crate) fn compose_details_for(
             t
         }
     };
-    let default_line = if is_movie {
-        movie_details_line(r)
-    } else {
-        trim_word(&title_base, DETAILS_BUDGET)
-    };
+    let default_line = trim_word(&title_base, DETAILS_BUDGET);
     match details_preset {
         cardspec::CARD_DETAILS_TITLE => {
             let header = compose_name_inner(raw_title, r);
@@ -1186,9 +1094,7 @@ pub(crate) fn compose_details_for(
             }
         }
         cardspec::CARD_DETAILS_EPISODE => {
-            if is_movie {
-                default_line
-            } else if !canonical_ep.is_empty() {
+            if !canonical_ep.is_empty() {
                 canonical_ep
             } else {
                 default_line
@@ -1196,7 +1102,7 @@ pub(crate) fn compose_details_for(
         }
         cardspec::CARD_DETAILS_SERIES => {
             if !canonical_series.is_empty() {
-                canonical_series_year
+                canonical_series
             } else {
                 default_line
             }
@@ -1210,16 +1116,15 @@ pub(crate) fn compose_details_for(
 /// `default` is `SxxEyy · Episode` (the filename tag when no code is available,
 /// the episode title else the filename's own episode name): over budget the
 /// episode title drops whole before the code is ever touched. The explicit
-/// `tag`/`synopsis` presets keep their legacy shapes. Movie `default` is the
-/// runtime alone, plus the paused marker; the year and genres live on the
-/// details line.
+/// `tag`/`synopsis` presets keep their legacy shapes for series.
+///
+/// A MOVIE state carries ONLY the runtime -- e.g. `2h 46m` -- plus the paused
+/// marker when paused, under every preset except `none`. Year, genres,
+/// synopsis and title never reach a movie body line (owner decision
+/// 2026-12-06). With no runtime the line stays empty, paused or not.
 /// The paused marker rides the last populated body line, placed by the caller
 /// (`CardSpec::render_kind`); an empty base stays empty here, never a bare
 /// marker.
-///
-/// The shipped MOVIE state line is the runtime alone -- e.g. `2h 46m` -- plus
-/// the paused marker when paused. Genres live on the details line, so they
-/// are never repeated here; the title never appears on either body line.
 fn default_movie_state(r: &Resolved, a: Option<&Action>) -> String {
     let paused = a.is_some_and(|x| x.paused);
     let base = rp_text(&r.length, STATE_BUDGET);
@@ -1340,37 +1245,12 @@ fn compose_state_inner(
     let synopsis = rung_synopsis_alone(r, a);
     let clean = rung_clean_title(raw_title, a);
     if is_movie {
-        match state_preset {
-            cardspec::CARD_STATE_TAG => {
-                if !tag.is_empty() {
-                    return tag;
-                }
-                let gl = rung_genres_length(r, a);
-                if !gl.is_empty() {
-                    return gl;
-                }
-                if !synopsis.is_empty() {
-                    return synopsis;
-                }
-                if !clean.is_empty() {
-                    return clean;
-                }
-            }
-            cardspec::CARD_STATE_SYNOPSIS => {
-                if !combined.is_empty() {
-                    return combined;
-                }
-                if !synopsis.is_empty() {
-                    return synopsis;
-                }
-                if !clean.is_empty() {
-                    return clean;
-                }
-            }
-            _ => {
-                return default_movie_state(r, a);
-            }
+        // Runtime only, regardless of the stored preset. No year, no genres,
+        // no synopsis and no title on a movie body line.
+        if state_preset == cardspec::CARD_STATE_NONE {
+            return String::new();
         }
+        return default_movie_state(r, a);
     } else {
         match state_preset {
             cardspec::CARD_STATE_TAG => {
@@ -1407,14 +1287,15 @@ fn compose_state_inner(
 }
 
 /// The single card composer the app's push path and the Card-view preview both
-/// call (`presence.go:662`): one card with a per-kind fill
-/// ladder (a bare movie default with no year/genres/length stays
-/// empty rather than repeating the title). `is_movie` drives the
-/// kind branches; the idle card keeps its shipped lines under any spec.
+/// call (`presence.go:662`): one card with a per-kind fill ladder. A movie
+/// carries an empty details line and a runtime-only state line; a series
+/// carries an empty details line and the episode code/title. `is_movie` drives
+/// the kind branches; the idle card keeps its shipped lines under any spec.
 ///
 /// The header (`name`) is always the media title, so the client renders
 /// `Watching <title>`; the artwork slot is the resolved poster URL or empty
-/// (never the branded mark), and the small status slot is never populated.
+/// (never the branded mark). The hover slot, small status slot and buttons are
+/// never populated.
 pub fn compose_card(
     raw_title: &str,
     a: Option<&Action>,
@@ -1465,27 +1346,25 @@ pub fn compose_card(
 /// [`compose_card`] with the stored kind and the shipped default spec
 /// (`presence.go:662`).
 ///
-/// Movie (`r.is_movie`): header is the movie title; details is
-/// `<year> · <genres>` (whole genres dropped over budget, never the title);
-/// state is the runtime alone, plus the paused marker when paused. Series:
-/// header is the series title (clean-title fallback); details blanks because
-/// the header already carries the title; state is `SxxEyy · Episode`, else
-/// the filename tag, else the episode title, plus the paused marker. The
-/// tooltip (`large_text`) carries the work-level synopsis only, as a
-/// <=128-unit, explicitly ellipsized snippet -- episode-pinned prose never
-/// rides; the complete note stays in Potflix's own tooltip. `large_image` is
-/// the resolved artwork URL or empty. Paused and unknown cards carry no
-/// timestamps at all.
+/// Movie (`r.is_movie`): header is the movie title; details is EMPTY (year and
+/// genres are excluded everywhere); state is the runtime alone, plus the
+/// paused marker when paused, and empty with no runtime. Series: header is the
+/// series title (clean-title fallback); details blanks because the header
+/// already carries the title; state is `SxxEyy · Episode`, else the filename
+/// tag, else the episode title, plus the paused marker. The tooltip
+/// (`large_text`) is always EMPTY: full synopsis and episode identity live in
+/// Potflix's own local tooltip. `large_image` is the resolved artwork URL or
+/// empty. Paused and unknown cards carry no timestamps at all.
 pub fn build_activity_resolved(raw_title: &str, a: Option<&Action>, r: &Resolved) -> Activity {
     compose_card(raw_title, a, r, r.is_movie, &cardspec::default_card_spec())
 }
 
-/// The synopsis-bearing state line: a movie joins genres, length and the
-/// synopsis with " \u{b7} "; a series joins the `SxxExx` episode code (the
-/// raw episode tag when no code is available) and the synopsis with a literal
-/// `" - "`, both capped word-aware at [`STATE_SYNOPSIS_BUDGET`]. It backs
-/// the explicit [`cardspec::CARD_STATE_SYNOPSIS`] preset only; the shipped
-/// default keeps the synopsis in `large_text`.
+/// The synopsis-bearing state line for the explicit
+/// [`cardspec::CARD_STATE_SYNOPSIS`] preset. A series joins the `SxxExx`
+/// episode code (the raw episode tag when no code is available) and the
+/// synopsis with a literal `" - "`, capped word-aware at
+/// [`STATE_SYNOPSIS_BUDGET`]. Movie cards never use this rung: their state is
+/// runtime-only under every preset, and the wire tooltip is always empty.
 /// With no synopsis the slot hides (`""`, `"Paused"` when paused), so the
 /// preset honors the empty-hides contract (`cardspec_test::card_spec_empty_hide`).
 pub(crate) fn synopsis_state(raw_title: &str, a: Option<&Action>, r: &Resolved) -> String {

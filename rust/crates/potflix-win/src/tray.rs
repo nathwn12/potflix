@@ -35,6 +35,11 @@ pub const MENU_ITEM_OPEN: usize = 2;
 pub const MENU_ITEM_EXIT: usize = 1;
 /// The Rust-only `Fix match...` row: a fresh id outside Go's `{1, 2}`.
 pub const MENU_ITEM_FIX_MATCH: usize = 3;
+/// The Rust-only `Credits` row: a fresh id outside Go's `{1, 2}`.
+pub const MENU_ITEM_CREDITS: usize = 4;
+
+/// The credits dialog caption.
+pub const CREDITS_TITLE: &str = "Potflix credits";
 
 /// `MFS_GRAYED` (`0x0003`, same value as `MFS_DISABLED`): the `fState` spelling
 /// of the menu's `MF_GRAYED` flag for `MENUITEMINFOW` (`MF_GRAYED` itself is the
@@ -466,29 +471,47 @@ pub fn message_loop() {
     }
 }
 
+/// `WM_LBUTTONDBLCLK` (0x0203). Kept local: `win32.rs` owns the re-export
+/// list and is outside this change. The shell sends this to the callback
+/// window on a notify-icon double-click; a single left click is deliberately
+/// not an actionable message.
+const WM_LBUTTONDBLCLK: u32 = 0x0203;
+
 /// `trayMouseMessage` (`go\tray.go:149-157`): the mouse/context message from a
-/// `Shell_NotifyIcon` callback, or [`WM_NULL`] when neither word is a
-/// menu-opening message.
+/// `Shell_NotifyIcon` callback, or [`WM_NULL`] when neither word is an
+/// actionable message (menu-opening or main-window-opening).
 ///
 /// `LOWORD(lParam)` is read first because that is what the shell sends without
 /// `NIM_SETVERSION`; `LOWORD(wParam)` is a defensive fallback. Only the low word
 /// is read, so `lParam`'s sign bit (Go passed `uintptr`, Win32 passes `LPARAM`)
-/// cannot matter.
+/// cannot matter. The first match wins, so one callback cannot fire both arms.
 pub fn tray_mouse_message(wparam: WPARAM, lparam: LPARAM) -> u16 {
     let low = (lparam as usize & 0xFFFF) as u16;
-    if opens_tray_menu(low) {
+    if is_dispatchable_tray_message(low) {
         return low;
     }
     let low = (wparam & 0xFFFF) as u16;
-    if opens_tray_menu(low) {
+    if is_dispatchable_tray_message(low) {
         return low;
     }
     WM_NULL as u16
 }
 
-/// `opensTrayMenu` (`go\tray.go:160-162`).
+/// `opensTrayMenu` (`go\tray.go:160-162`): unchanged Go rule.
 pub fn opens_tray_menu(m: u16) -> bool {
     m == WM_RBUTTON_UP as u16 || m == WM_CONTEXT_MENU as u16
+}
+
+/// Pure predicate for the Rust-only double-click route: a left double-click
+/// opens the main window through the same seam as the menu's `Open Potflix`.
+#[must_use]
+pub fn opens_main_window(m: u16) -> bool {
+    m == WM_LBUTTONDBLCLK as u16
+}
+
+/// The one extraction rule shared by both `WM_APP_TRAY` dispatch arms.
+fn is_dispatchable_tray_message(m: u16) -> bool {
+    opens_tray_menu(m) || opens_main_window(m)
 }
 
 /// `wndProc` (`go\tray.go:164-184`).
@@ -509,8 +532,15 @@ unsafe extern "system" fn wnd_proc(
     }
     match msg {
         WM_APP_TRAY => {
-            if opens_tray_menu(tray_mouse_message(wparam, lparam)) {
-                unsafe { show_tray_menu(hwnd) };
+            // TrackPopupMenu pumps messages, so a queued callback while the
+            // popup is up must not re-enter either dispatch arm.
+            if !tray_menu_is_open() {
+                let m = tray_mouse_message(wparam, lparam);
+                if opens_tray_menu(m) {
+                    unsafe { show_tray_menu(hwnd) };
+                } else if opens_main_window(m) {
+                    show_main_window();
+                }
             }
             0
         }
@@ -550,17 +580,54 @@ unsafe extern "system" fn wnd_proc(
     }
 }
 
+/// The credits dialog body: a short unofficial/attribution statement plus
+/// every source and its URL. Kept here, not in Settings or the main window,
+/// so neither screenshot changes.
+pub fn credits_text() -> &'static str {
+    "Potflix is unofficial and is not affiliated with these services.\n\
+     All metadata and artwork belong to their respective owners.\n\
+     \n\
+     Sources:\n\
+     TVMaze (CC BY-SA) - https://www.tvmaze.com/\n\
+     AniList - https://anilist.co/\n\
+     Tenrai - https://tenrai.org/\n\
+     Kitsu - https://kitsu.io/\n\
+     Cinemeta - https://cinemeta.strem.io/\n\
+     AnimeSchedule - https://animeschedule.net/\n\
+     Bangumi - https://bgm.tv/\n\
+     ANN - https://www.animenewsnetwork.com/\n\
+     EpisoDate - https://www.episodate.com/"
+}
+
+/// The credits handler: one modal information box, no navigation and no
+/// window state change. A null owner makes it application-modal.
+fn show_credits() {
+    crate::win32::message_box(null_mut(), credits_text(), CREDITS_TITLE);
+}
+
+/// Route one popup selection. The credits arm is injected so a headless test
+/// can prove the routing without opening a real message box.
+fn dispatch_menu_selection(selection: usize, credits: impl FnOnce()) {
+    match selection {
+        MENU_ITEM_OPEN => show_main_window(),
+        MENU_ITEM_FIX_MATCH => crate::window::open_fix_match(),
+        MENU_ITEM_CREDITS => credits(),
+        MENU_ITEM_EXIT => on_exit(),
+        _ => {}
+    }
+}
+
 /// The tray popup's items in display order: the label and the stable dispatch
 /// id. Ids, labels, order and dispatch are the Go contract (`go\tray.go`) --
 /// `Open` and `Exit` exactly as shipped -- plus the Rust-only `Fix match...`
-/// row between them, which opens the picker through
-/// [`crate::window::open_fix_match`]. Only the PAINT is new (owner-drawn dark
+/// and `Credits` rows between them. Only the PAINT is new (owner-drawn dark
 /// instead of the stock white popup). `dwItemData` carries the index into
 /// this table.
-pub fn tray_menu_items() -> [(&'static str, usize); 3] {
+pub fn tray_menu_items() -> [(&'static str, usize); 4] {
     [
         ("Open Potflix", MENU_ITEM_OPEN),
         ("Fix match\u{2026}", MENU_ITEM_FIX_MATCH),
+        ("Credits", MENU_ITEM_CREDITS),
         ("Exit Potflix", MENU_ITEM_EXIT),
     ]
 }
@@ -705,7 +772,7 @@ pub unsafe fn draw_menu_item(dis: *const DRAWITEMSTRUCT) {
 /// `Exit Potflix` = 1, and the selection dispatch.
 ///
 /// Rust-only paint: the popup interior is pinned dark (`SetMenuInfo` /
-/// `MIM_BACKGROUND`) and both items are `MFT_OWNERDRAW`, measured in
+/// `MIM_BACKGROUND`) and every item is `MFT_OWNERDRAW`, measured in
 /// `WM_MEASUREITEM` and painted in `WM_DRAWITEM` by this tray window.
 ///
 /// Re-entry: `TrackPopupMenu` pumps messages, so a queued `WM_APP_TRAY`
@@ -775,12 +842,7 @@ pub unsafe fn show_tray_menu(hwnd: HWND) {
         );
         PostMessageW(hwnd, WM_NULL, 0, 0);
 
-        match selection as usize {
-            MENU_ITEM_OPEN => show_main_window(),
-            MENU_ITEM_FIX_MATCH => crate::window::open_fix_match(),
-            MENU_ITEM_EXIT => on_exit(),
-            _ => {}
-        }
+        dispatch_menu_selection(selection as usize, show_credits);
         DestroyMenu(menu);
         crate::win32::DeleteObject(bg);
     }
@@ -822,6 +884,19 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
+    /// Tests that flip `TRAY_MENU_OPEN` serialize on this lock. libtest runs
+    /// tests in parallel; the re-entry test would otherwise change the gate
+    /// under the dispatch test.
+    static TRAY_STATE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// `SHOW_MAIN_WINDOW` is a `OnceLock`: exactly one test owns it. The
+    /// seam target must be a plain `fn`, so the counter is a static.
+    static SHOW_CALLS: AtomicUsize = AtomicUsize::new(0);
+
+    fn counting_show_main_window() {
+        SHOW_CALLS.fetch_add(1, Ordering::SeqCst);
+    }
+
     /// `go\tray_test.go:11-17` -- exactly what a real right-click delivers
     /// without `NIM_SETVERSION`: wParam = trayUID (1), lParam = WM_RBUTTONUP.
     #[test]
@@ -854,6 +929,81 @@ mod tests {
             assert!(
                 !opens_tray_menu(got),
                 "{name}: tray_mouse_message({wparam:#x}, {lparam:#x}) = {got:#06x} opens a menu, want none"
+            );
+        }
+    }
+
+    /// A left double-click is the one left-button callback the tray acts on.
+    /// Without `NIM_SETVERSION` the shell puts it in LOWORD(lParam); single
+    /// left clicks stay inert so a click never parks or unparks the window.
+    #[test]
+    fn left_double_click_is_extracted_but_single_clicks_are_not() {
+        const WM_LBUTTONDOWN: u16 = 0x0201;
+        const WM_LBUTTONUP: u16 = 0x0202;
+        const WM_LBUTTONDBLCLK: u16 = 0x0203;
+
+        let double = tray_mouse_message(TRAY_UID as WPARAM, WM_LBUTTONDBLCLK as LPARAM);
+        assert_eq!(double, WM_LBUTTONDBLCLK, "double-click must be extracted");
+        assert!(!opens_tray_menu(double), "a double-click opens no popup");
+        assert!(
+            opens_main_window(double),
+            "a double-click opens the main window"
+        );
+
+        for (name, m) in [("down", WM_LBUTTONDOWN), ("up", WM_LBUTTONUP)] {
+            let got = tray_mouse_message(TRAY_UID as WPARAM, m as LPARAM);
+            assert_eq!(got, WM_NULL as u16, "{name} must be ignored");
+            assert!(!opens_main_window(got), "{name} must not open the window");
+        }
+    }
+
+    /// The real tray wndproc opens the main window exactly once for the
+    /// shell's legacy double-click callback (wParam = trayUID, lParam =
+    /// WM_LBUTTONDBLCLK), opens no popup, and ignores single clicks.
+    /// Calling the wndproc with that payload is the synchronous equivalent of
+    /// PostMessageW(hwnd, WM_APP_TRAY, TRAY_UID, 0x0203) reaching this proc.
+    #[test]
+    fn left_double_click_dispatches_one_show_and_no_menu() {
+        const WM_LBUTTONDOWN: LPARAM = 0x0201;
+        const WM_LBUTTONUP: LPARAM = 0x0202;
+        const WM_LBUTTONDBLCLK: LPARAM = 0x0203;
+
+        let _state = TRAY_STATE_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        leave_tray_menu();
+        SHOW_CALLS.store(0, Ordering::SeqCst);
+        assert!(
+            set_show_main_window(counting_show_main_window).is_ok(),
+            "one test owns the show seam"
+        );
+
+        // SAFETY: these WM_APP_TRAY payloads touch no window. The double-click
+        // reaches the installed counter; single clicks reach neither arm.
+        unsafe {
+            wnd_proc(
+                null_mut(),
+                WM_APP_TRAY,
+                TRAY_UID as WPARAM,
+                WM_LBUTTONDBLCLK,
+            );
+            assert_eq!(
+                SHOW_CALLS.load(Ordering::SeqCst),
+                1,
+                "one double-click must show once"
+            );
+            assert!(!tray_menu_is_open(), "double-click must not open the popup");
+
+            wnd_proc(null_mut(), WM_APP_TRAY, TRAY_UID as WPARAM, WM_LBUTTONDOWN);
+            wnd_proc(null_mut(), WM_APP_TRAY, TRAY_UID as WPARAM, WM_LBUTTONUP);
+            assert_eq!(
+                SHOW_CALLS.load(Ordering::SeqCst),
+                1,
+                "single clicks must do nothing"
+            );
+            assert!(
+                !tray_menu_is_open(),
+                "single clicks must not open the popup"
             );
         }
     }
@@ -993,6 +1143,7 @@ mod tests {
         assert_eq!(MENU_ITEM_OPEN, 2);
         assert_eq!(MENU_ITEM_EXIT, 1);
         assert_eq!(MENU_ITEM_FIX_MATCH, 3);
+        assert_eq!(MENU_ITEM_CREDITS, 4);
         assert_eq!(crate::win32::MF_STRING, 0);
         assert_eq!(TPM_RIGHT_BUTTON | TPM_BOTTOM_ALIGN | TPM_RETURN_CMD, 0x0122);
         assert_eq!(WM_APP_TRAY, 0x8001);
@@ -1003,18 +1154,56 @@ mod tests {
     }
 
     /// The owner-drawn popup keeps the Go contract: same order, same labels,
-    /// same dispatch ids for `Open`/`Exit`, with the Rust-only picker row
-    /// between them; `dwItemData` is the index into this table.
+    /// same dispatch ids for `Open`/`Exit`, with the Rust-only picker and
+    /// credits rows between them; `dwItemData` is the index into this table.
     #[test]
     fn menu_model_matches_go() {
         let items = tray_menu_items();
-        assert_eq!(items.len(), 3);
+        assert_eq!(items.len(), 4);
         assert_eq!(items[0], ("Open Potflix", MENU_ITEM_OPEN));
         assert_eq!(items[1], ("Fix match\u{2026}", MENU_ITEM_FIX_MATCH));
-        assert_eq!(items[2], ("Exit Potflix", MENU_ITEM_EXIT));
+        assert_eq!(items[2], ("Credits", MENU_ITEM_CREDITS));
+        assert_eq!(items[3], ("Exit Potflix", MENU_ITEM_EXIT));
         assert_eq!(MENU_ITEM_OPEN, 2);
         assert_eq!(MENU_ITEM_FIX_MATCH, 3);
+        assert_eq!(MENU_ITEM_CREDITS, 4);
         assert_eq!(MENU_ITEM_EXIT, 1);
+    }
+
+    /// The credits body names every source, its URL and the attribution
+    /// statement. Headless: the text is the whole payload of the dialog.
+    #[test]
+    fn credits_text_names_every_source() {
+        let text = credits_text();
+        for phrase in [
+            "unofficial",
+            "All metadata and artwork belong to their respective owners",
+            "TVMaze (CC BY-SA) - https://www.tvmaze.com/",
+            "AniList - https://anilist.co/",
+            "Tenrai - https://tenrai.org/",
+            "Kitsu - https://kitsu.io/",
+            "Cinemeta - https://cinemeta.strem.io/",
+            "AnimeSchedule - https://animeschedule.net/",
+            "Bangumi - https://bgm.tv/",
+            "ANN - https://www.animenewsnetwork.com/",
+            "EpisoDate - https://www.episodate.com/",
+        ] {
+            assert!(text.contains(phrase), "credits lack {phrase:?}: {text:?}");
+        }
+        assert_eq!(CREDITS_TITLE, "Potflix credits");
+    }
+
+    /// The Credits row reaches its handler and returns without panicking.
+    /// The message box itself is injected with a no-op so this runs headless.
+    #[test]
+    fn credits_menu_item_routes_without_panicking() {
+        let handler: fn() = show_credits;
+        let _ = handler;
+        let mut shown = 0;
+        dispatch_menu_selection(MENU_ITEM_CREDITS, || shown += 1);
+        assert_eq!(shown, 1, "Credits selection must reach its handler");
+        dispatch_menu_selection(0xFFFF, || shown += 1);
+        assert_eq!(shown, 1, "an unknown id must reach no handler");
     }
 
     /// The picker row's enable rule mirrors the player: enabled while
@@ -1074,6 +1263,9 @@ mod tests {
     /// nested open, or the outer `HMENU` leaks.
     #[test]
     fn tray_menu_reentry_guard_refuses_nested_open() {
+        let _state = TRAY_STATE_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         leave_tray_menu();
         assert!(try_enter_tray_menu(), "first entry must succeed");
         assert!(tray_menu_is_open(), "menu reads open inside the guard");

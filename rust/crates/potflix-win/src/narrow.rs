@@ -1,9 +1,9 @@
 use windows_sys::Win32::Graphics::Gdi;
 
 use super::{
-    COL_ACCENT, COL_BORDER, COL_CARD, COL_MUTED, COL_ROW_HOVER, COL_SURFACE, COL_TEXT, FS_CHIP,
-    FS_HERO_META, FS_HERO_TITLE, FS_ROW_TITLE, R_CTRL, R_PANEL, Rect, SP_1, SP_2, SP_3,
-    STROKE_HAIR, fill_rect_solid, fill_round_rect, scale_px, stroke_round_rect_w,
+    COL_ACCENT, COL_BORDER, COL_CARD, COL_CONTROL_BORDER, COL_MUTED, COL_ROW_HOVER, COL_SURFACE,
+    COL_TEXT, FS_CHIP, FS_HERO_META, FS_HERO_TITLE, FS_ROW_TITLE, R_CTRL, R_PANEL, Rect, SP_1,
+    SP_2, SP_3, STROKE_HAIR, fill_rect_solid, fill_round_rect, scale_px, stroke_round_rect_w,
 };
 use crate::win32;
 
@@ -113,10 +113,10 @@ fn draw_center(hdc: Gdi::HDC, s: &str, rc: Rect, font: Gdi::HFONT, color: u32) {
 }
 
 /// Paint the narrow top bar: 20px mark left (the OS caption already carries
-/// the wordmark, so no in-app text label), 12px hairline chip plus 32px gear
-/// glyph right. The gear is never the primary action: its glyph is muted
-/// (`#A7ABB4`) at rest, body text (`#F2F3F5`) on hover/press, accent never --
-/// see [`gear_color`].
+/// the wordmark, so no in-app text label), 12px hairline chip plus a drawn
+/// gear right (in a 32px hit rect). The gear is never the primary action: its
+/// ink is muted (`#A7ABB4`) at rest, body text (`#F2F3F5`) on hover/press,
+/// accent never -- see [`gear_color`]. No font glyph is involved.
 pub fn bar(
     hdc: Gdi::HDC,
     bar_rc: Rect,
@@ -165,7 +165,6 @@ pub fn bar(
         }
     }
     let chip_font = crate::brand::ui(sc(FS_CHIP), crate::brand::UI_WEIGHT);
-    let gear_font = crate::brand::ui(sc(16), crate::brand::UI_WEIGHT);
     if !chip_text.is_empty() {
         let chip_pad_x = sc(10);
         let chip_w = text_width_px(hdc, chip_font, chip_text) + chip_pad_x * 2;
@@ -178,15 +177,20 @@ pub fn bar(
         };
         if chip_rc.right > chip_rc.left {
             fill_round_rect(hdc, chip_rc, COL_SURFACE, sc(R_CTRL));
-            stroke_round_rect_w(hdc, chip_rc, COL_BORDER, sc(R_CTRL), sc(STROKE_HAIR));
+            stroke_round_rect_w(
+                hdc,
+                chip_rc,
+                COL_CONTROL_BORDER,
+                sc(R_CTRL),
+                sc(STROKE_HAIR),
+            );
             draw_center(hdc, chip_text, chip_rc, chip_font, COL_MUTED);
         }
     }
-    draw_center(hdc, "⚙", gear_rc, gear_font, gear_color(gear_hovered));
-    // SAFETY: fonts created above.
+    super::paint_gear(hdc, gear_rc, gear_color(gear_hovered), COL_SURFACE);
+    // SAFETY: the font was created above.
     unsafe {
         Gdi::DeleteObject(chip_font);
-        Gdi::DeleteObject(gear_font);
     }
 }
 
@@ -237,7 +241,7 @@ pub fn hero(
             COL_CARD
         };
         fill_round_rect(hdc, fix_rc, fill, sc(R_CTRL));
-        stroke_round_rect_w(hdc, fix_rc, COL_BORDER, sc(R_CTRL), sc(STROKE_HAIR));
+        stroke_round_rect_w(hdc, fix_rc, COL_CONTROL_BORDER, sc(R_CTRL), sc(STROKE_HAIR));
         draw_center(hdc, fix_label, fix_rc, ghost_font, COL_TEXT);
     }
     // SAFETY: fonts created above.
@@ -364,7 +368,13 @@ pub fn settings_row(
         return Rect::default();
     }
     fill_round_rect(hdc, rc, COL_CARD, sc(super::R_ROW));
-    stroke_round_rect_w(hdc, rc, COL_BORDER, sc(super::R_ROW), sc(STROKE_HAIR));
+    stroke_round_rect_w(
+        hdc,
+        rc,
+        COL_CONTROL_BORDER,
+        sc(super::R_ROW),
+        sc(STROKE_HAIR),
+    );
     let label_font = crate::brand::ui(sc(13), crate::brand::UI_WEIGHT);
     let desc_font = crate::brand::ui(sc(12), crate::brand::UI_WEIGHT);
     let ctl_font = crate::brand::ui(sc(13), crate::brand::UI_WEIGHT);
@@ -414,7 +424,7 @@ pub fn settings_row(
             };
             fill_round_rect(hdc, pill, if on { COL_ACCENT } else { COL_SURFACE }, sc(10));
             if !on {
-                stroke_round_rect_w(hdc, pill, COL_BORDER, sc(10), sc(STROKE_HAIR));
+                stroke_round_rect_w(hdc, pill, COL_CONTROL_BORDER, sc(10), sc(STROKE_HAIR));
             }
             let knob = sc(14);
             let kx = if on {

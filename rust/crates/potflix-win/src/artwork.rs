@@ -1,9 +1,11 @@
 use std::collections::HashSet;
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
+use metadata_http::cancel::Cancel;
+use metadata_http::http::HttpClient;
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::Graphics::GdiPlus as gp;
 
@@ -19,6 +21,8 @@ const FETCH_TIMEOUT: Duration = Duration::from_secs(8);
 /// One background fetch's cancellation deadline (slightly longer than the
 /// transport timeout so the transport reports first).
 const FETCH_DEADLINE: Duration = Duration::from_secs(10);
+/// The Discord `large_image` budget, the same 300-byte cap the resolver uses.
+const ARTWORK_BUDGET: usize = 300;
 
 /// URLs currently being fetched. The live poll can call `ensure_async` on
 /// every tick; this set keeps it to one worker per URL.
@@ -93,12 +97,152 @@ pub fn put_cached(url: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
     Ok(path)
 }
 
-/// Start one background fetch for `url` unless it is cached or already in
-/// flight. The worker posts [`crate::window::WM_APP_ARTWORK_READY`] so the
-/// visible card repaints as soon as the bytes land. A failure leaves the cache
-/// absent; the preview stays collapsed instead of inventing a tile.
+/// The payload signatures GDI+ decodes on this host: JPEG, PNG, GIF and
+/// BMP. BMP is included because the capture harness seeds a real BMP cover
+/// and `preview_paints_supplied_cover_bytes_without_a_blank_tile` decodes it.
+/// WebP (`RIFF....WEBP`) is not a GDI+ format, so handing it to
+/// `GdipCreateBitmapFromFile` blanks the tile. Pure byte check: no network
+/// and no dependency, so the classification stays testable offline.
+#[must_use]
+fn gdiplus_magic_ok(bytes: &[u8]) -> bool {
+    bytes.starts_with(&[0xFF, 0xD8, 0xFF])
+        || bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A])
+        || bytes.starts_with(b"GIF")
+        || bytes.starts_with(b"BM")
+}
+
+/// The only two routes for a cached payload. `Decode` is the sole route that
+/// may reach `GdipCreateBitmapFromFile`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CoverRoute {
+    Decode,
+    SiblingJpeg,
+}
+
+#[must_use]
+fn cover_route(bytes: &[u8]) -> CoverRoute {
+    if gdiplus_magic_ok(bytes) {
+        CoverRoute::Decode
+    } else {
+        CoverRoute::SiblingJpeg
+    }
+}
+
+/// The JPEG twin of a bare `/img` poster path, for example the metahub
+/// `/poster/large/{id}/img` whose bare form answers WebP. A URL that already
+/// names an extension has no twin. The sibling keeps the original host and
+/// URL gates: it is the same request with a `.jpg` suffix.
+#[must_use]
+fn jpeg_sibling(url: &str) -> Option<String> {
+    url.ends_with("/img").then(|| format!("{url}.jpg"))
+}
+
+/// The resolver's `artworkUnusable` rule (`metadata/src/resolver.rs`): a
+/// signed, expiring, non-http(s), hostless, empty or over-budget URL can never survive
+/// Discord. Restated here (no new dependency: `presence` cannot reach a shared
+/// helper crate) and pinned to the other two gates by one shared-fixture test.
+/// Signed Backblaze URLs used to spawn a fresh worker on every paint and
+/// never fill a tile.
+#[must_use]
+pub fn unusable_url(url: &str) -> bool {
+    let art = url.trim();
+    let Some(rest) = art
+        .strip_prefix("https://")
+        .or_else(|| art.strip_prefix("http://"))
+    else {
+        return true;
+    };
+    if art.len() > ARTWORK_BUDGET || rest.is_empty() || rest.starts_with('/') {
+        return true;
+    }
+    art.contains("X-Amz-Signature") || art.contains("X-Amz-Credential") || art.contains("Expires=")
+}
+
+/// One bounded GET for a cover body. Shared by the primary fetch and the
+/// single JPEG-sibling fallback so both honor the same caps and gates.
+fn fetch_cover(cancel: &Cancel, client: &HttpClient, url: &str) -> Result<Vec<u8>, String> {
+    let response = client
+        .get_with_accept(cancel, url, "image/*")
+        .map_err(|e| format!("request failed: {e}"))?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(format!("HTTP {}", status.as_u16()));
+    }
+    let mut body = response.into_body();
+    let mut bytes = Vec::new();
+    body.as_reader()
+        .take(MAX_COVER_BYTES)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("body read failed: {e}"))?;
+    if bytes.is_empty() {
+        return Err("empty body".to_string());
+    }
+    Ok(bytes)
+}
+
+/// URLs whose `.jpg` sibling has already been attempted. Claimed before the
+/// request, so a failed fallback never spawns another worker on a later
+/// paint: one attempt per key, then give up cleanly.
+static SIBLING_TRIED: LazyLock<Mutex<HashSet<String>>> =
+    LazyLock::new(|| Mutex::new(HashSet::new()));
+
+/// The one allowed JPEG-sibling fetch. Good bytes land under the ORIGINAL key:
+/// the card and picker ask for that key, not for the sibling path.
+fn fetch_jpeg_sibling(cancel: &Cancel, client: &HttpClient, url: &str) -> Result<Vec<u8>, String> {
+    {
+        let mut tried = SIBLING_TRIED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !tried.insert(url.to_string()) {
+            return Err("JPEG sibling already attempted".to_string());
+        }
+    }
+    let sibling = jpeg_sibling(url).ok_or_else(|| "no JPEG sibling".to_string())?;
+    let bytes = fetch_cover(cancel, client, &sibling)?;
+    if !gdiplus_magic_ok(&bytes) {
+        return Err("JPEG sibling is not a GDI+ image".to_string());
+    }
+    Ok(bytes)
+}
+
+/// One fetch worker. A primary payload whose magic GDI+ cannot handle takes a
+/// single `.jpg` sibling fetch; nothing is cached until the bytes are known
+/// decodable. The normal path makes no sibling request.
+fn fetch_and_cache(url: &str, start_at_sibling: bool) -> Result<(), String> {
+    let cancel = metadata_http::Cancel::with_deadline(FETCH_DEADLINE);
+    let client = metadata_http::HttpClient::new(FETCH_TIMEOUT);
+    let bytes = if start_at_sibling {
+        fetch_jpeg_sibling(&cancel, &client, url)?
+    } else {
+        let bytes = fetch_cover(&cancel, &client, url)?;
+        if cover_route(&bytes) == CoverRoute::Decode {
+            bytes
+        } else {
+            fetch_jpeg_sibling(&cancel, &client, url)?
+        }
+    };
+    put_cached(url, &bytes).map_err(|e| format!("cache write failed: {e}"))?;
+    Ok(())
+}
+
+/// Ask the UI to repaint once fetched bytes have changed the cache.
+fn signal_artwork_ready() {
+    let hwnd = crate::window::ui().main_hwnd as HWND;
+    if !hwnd.is_null() {
+        // SAFETY: asynchronous post only; no window state is touched here.
+        unsafe {
+            win32::PostMessageW(hwnd, crate::window::WM_APP_ARTWORK_READY, 0, 0);
+        }
+    }
+}
+
+/// Start one background fetch for `url` unless it is cached, already in
+/// flight, or unusable for Discord. The worker posts
+/// [`crate::window::WM_APP_ARTWORK_READY`] so the visible card repaints as
+/// soon as the bytes land. A failure leaves the cache absent; the preview
+/// stays collapsed instead of inventing a tile.
 pub fn ensure_async(url: &str) {
-    if !is_http_url(url) || is_cached(url) {
+    if unusable_url(url) || !is_http_url(url) || is_cached(url) {
         return;
     }
     {
@@ -111,42 +255,29 @@ pub fn ensure_async(url: &str) {
     }
     let url = url.to_string();
     std::thread::spawn(move || {
-        let cancel = metadata_http::Cancel::with_deadline(FETCH_DEADLINE);
-        let client = metadata_http::HttpClient::new(FETCH_TIMEOUT);
-        let outcome = (|| -> Result<(), String> {
-            let response = client
-                .get_with_accept(&cancel, &url, "image/*")
-                .map_err(|e| format!("request failed: {e}"))?;
-            let status = response.status();
-            if !status.is_success() {
-                return Err(format!("HTTP {}", status.as_u16()));
-            }
-            let mut body = response.into_body();
-            let mut bytes = Vec::new();
-            body.as_reader()
-                .take(MAX_COVER_BYTES)
-                .read_to_end(&mut bytes)
-                .map_err(|e| format!("body read failed: {e}"))?;
-            if bytes.is_empty() {
-                return Err("empty body".to_string());
-            }
-            put_cached(&url, &bytes).map_err(|e| format!("cache write failed: {e}"))?;
-            Ok(())
-        })();
-        if let Err(reason) = outcome {
+        if let Err(reason) = fetch_and_cache(&url, false) {
             crate::window::app_logf(&format!("artwork: fetch {url}: {reason}"));
         }
         IN_FLIGHT
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(&url);
-        let hwnd = crate::window::ui().main_hwnd as HWND;
-        if !hwnd.is_null() {
-            // SAFETY: asynchronous post only; no window state is touched here.
-            unsafe {
-                win32::PostMessageW(hwnd, crate::window::WM_APP_ARTWORK_READY, 0, 0);
-            }
+        signal_artwork_ready();
+    });
+}
+
+/// The decode-time fallback: a cached payload with foreign magic triggers one
+/// `.jpg` sibling fetch. `#[cfg(not(test))]` keeps unit tests off the network;
+/// the URL was already gated when it entered the cache, so the sibling keeps
+/// the same host and budget.
+#[cfg(not(test))]
+fn ensure_jpeg_sibling_once(url: &str) {
+    let url = url.to_string();
+    std::thread::spawn(move || {
+        if let Err(reason) = fetch_and_cache(&url, true) {
+            crate::window::app_logf(&format!("artwork: JPEG sibling {url}: {reason}"));
         }
+        signal_artwork_ready();
     });
 }
 
@@ -192,50 +323,63 @@ pub struct Cover {
     pub height: u32,
 }
 
+/// Decode one cache file through GDI+. A failure leaves `path` untouched: it
+/// may be a pre-existing valid entry for that key. Downloaded bytes are
+/// magic-checked before `put_cached`, so a bad fetch never reaches the cache
+/// and there is no freshly downloaded file to discard here.
+fn decode_cache_file(path: &Path) -> Option<Cover> {
+    if !crate::window::gdiplus_start() {
+        return None;
+    }
+    let wide = utf16_z(&path.to_string_lossy());
+    let mut image: *mut gp::GpBitmap = std::ptr::null_mut();
+    // SAFETY: `wide` is a live null-terminated path; `image` is written only
+    // by GDI+ and checked before use.
+    let status = unsafe { win32::GdipCreateBitmapFromFile(wide.as_ptr(), &mut image) };
+    if status != 0 || image.is_null() {
+        return None;
+    }
+    let mut width = 0u32;
+    let mut height = 0u32;
+    // SAFETY: `image` is a live bitmap from the call above.
+    let ok = unsafe {
+        win32::GdipGetImageWidth(image as *mut gp::GpImage, &mut width) == 0
+            && win32::GdipGetImageHeight(image as *mut gp::GpImage, &mut height) == 0
+    };
+    if !ok || width == 0 || height == 0 {
+        // SAFETY: `image` is live and is released exactly once on failure.
+        unsafe { win32::GdipDisposeImage(image as *mut gp::GpImage) };
+        return None;
+    }
+    Some(Cover {
+        image,
+        width,
+        height,
+    })
+}
+
 impl Cover {
     /// Load a cached cover for `url`, or `None` when the cache has no decodable
-    /// image. A cache file that no longer decodes (truncated fetch, wrong
-    /// bytes) is deleted so the next paint retries the fetch instead of
-    /// serving a permanent absence. The caller owns the decoded handle for
-    /// the duration of one paint.
+    /// image. The leading bytes decide the route: only GDI+-handled magic is
+    /// ever passed to `GdipCreateBitmapFromFile`. Foreign magic (WebP) takes
+    /// one `.jpg` sibling fetch and leaves the file intact. A decode failure
+    /// likewise leaves the file intact, so a good cached image is never
+    /// blanked. The caller owns the decoded handle for one paint.
     #[must_use]
     pub fn load(url: &str) -> Option<Self> {
         if !is_cached(url) {
             return None;
         }
-        if !crate::window::gdiplus_start() {
-            return None;
-        }
         let path = cache_path(url);
-        let wide = utf16_z(&path.to_string_lossy());
-        let mut image: *mut gp::GpBitmap = std::ptr::null_mut();
-        // SAFETY: `wide` is a live null-terminated path; `image` is written only
-        // by GDI+ and checked before use.
-        let status = unsafe { win32::GdipCreateBitmapFromFile(wide.as_ptr(), &mut image) };
-        if status != 0 || image.is_null() {
-            let _ = std::fs::remove_file(&path);
+        let mut file = std::fs::File::open(&path).ok()?;
+        let mut header = [0u8; 12];
+        let _ = file.read(&mut header);
+        if cover_route(&header) == CoverRoute::SiblingJpeg {
+            #[cfg(not(test))]
+            ensure_jpeg_sibling_once(url);
             return None;
         }
-        if status != 0 || image.is_null() {
-            return None;
-        }
-        let mut width = 0u32;
-        let mut height = 0u32;
-        // SAFETY: `image` is a live bitmap from the call above.
-        let ok = unsafe {
-            win32::GdipGetImageWidth(image as *mut gp::GpImage, &mut width) == 0
-                && win32::GdipGetImageHeight(image as *mut gp::GpImage, &mut height) == 0
-        };
-        if !ok || width == 0 || height == 0 {
-            // SAFETY: `image` is live and is released exactly once on failure.
-            unsafe { win32::GdipDisposeImage(image as *mut gp::GpImage) };
-            return None;
-        }
-        Some(Self {
-            image,
-            width,
-            height,
-        })
+        decode_cache_file(&path)
     }
 
     /// Draw the cover into `rc` through the live GDI+ context. A rounded clip
@@ -319,8 +463,89 @@ mod tests {
         )));
     }
 
-    /// A cover must COVER its slot: the destination is the slot edge to edge
-    /// (no letterbox band, no stretch) and the source is a centre-biased crop
+    /// A signed or expiring poster cannot ride the Discord card. The resolver
+    /// already refuses it; the lazy paint-time fetch must refuse it too, or
+    /// every repaint starts one more doomed worker.
+    #[test]
+    fn unusable_poster_urls_start_no_background_fetch() {
+        assert!(unusable_url(""));
+        assert!(unusable_url("file:///cover.png"));
+        assert!(unusable_url(&format!(
+            "https://example.com/{}",
+            "x".repeat(300)
+        )));
+        assert!(unusable_url(
+            "https://example.com/poster.jpg?X-Amz-Signature=abc"
+        ));
+        assert!(unusable_url(
+            "https://example.com/poster.jpg?X-Amz-Credential=abc"
+        ));
+        assert!(unusable_url("https://example.com/poster.jpg?Expires=123"));
+        assert!(!unusable_url("https://example.com/poster.jpg"));
+
+        let signed = "https://example.com/poster.jpg?X-Amz-Signature=abc";
+        ensure_async(signed);
+        assert!(
+            !IN_FLIGHT
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .contains(signed),
+            "a signed URL must not leave a fetch worker in flight"
+        );
+    }
+
+    /// One fixture list pins all three gates: resolver backfill, presence card
+    /// wire, and the paint-time fetch. `presence` cannot depend on a shared
+    /// helper crate without a new dependency, so agreement is proven here:
+    /// `potflix-win` already depends on both `metadata` and `presence`.
+    #[test]
+    fn all_three_artwork_url_gates_agree() {
+        let exact = format!("https://example.com/{}", "x".repeat(280));
+        assert_eq!(exact.len(), 300);
+        let fixtures = [
+            ("empty", String::new()),
+            ("spaces", "   ".to_string()),
+            ("file scheme", "file:///cover.png".to_string()),
+            ("ftp scheme", "ftp://example.com/cover.png".to_string()),
+            ("relative", "/cover.png".to_string()),
+            ("scheme only", "https://".to_string()),
+            ("scheme slash", "https:///cover.png".to_string()),
+            (
+                "over budget",
+                format!("https://example.com/{}", "x".repeat(301)),
+            ),
+            ("exact budget", exact.clone()),
+            ("padded exact budget", format!("  {exact}  ")),
+            (
+                "signature",
+                "https://example.com/poster.jpg?X-Amz-Signature=abc".to_string(),
+            ),
+            (
+                "credential",
+                "https://example.com/poster.jpg?X-Amz-Credential=abc".to_string(),
+            ),
+            (
+                "expires",
+                "https://example.com/poster.jpg?Expires=123".to_string(),
+            ),
+            ("http", "http://example.com/poster.jpg".to_string()),
+            ("https", "https://example.com/poster.jpg".to_string()),
+        ];
+        for (name, url) in &fixtures {
+            let resolver = metadata::resolver::artwork_unusable(url);
+            let presence = presence::artwork_url_unusable(url);
+            let paint = unusable_url(url);
+            assert_eq!(resolver, presence, "presence gate disagrees: {name}");
+            assert_eq!(resolver, paint, "paint gate disagrees: {name}");
+        }
+        assert!(metadata::resolver::artwork_unusable(""));
+        assert!(metadata::resolver::artwork_unusable(
+            "https://example.com/poster.jpg?Expires=123"
+        ));
+        assert!(!metadata::resolver::artwork_unusable(&exact));
+    }
+
+    /// A cover must COVER its slot: the destination is the slot edge to edge    /// (no letterbox band, no stretch) and the source is a centre-biased crop
     /// that carries the slot's own aspect. The result rows and the hero cover
     /// both paint through this one geometry, so a landscape poster in a
     /// portrait tile cannot read as a different shape than its neighbours.
@@ -419,5 +644,53 @@ mod tests {
             assert!(!is_cached(b), "one URL never aliases another");
             assert_eq!(std::fs::read(&path).unwrap(), b"not an image yet");
         });
+    }
+
+    /// Owner defect (2026-12-06): the metahub `/img` payload is WebP, which
+    /// GDI+ cannot decode on this host. The magic check classifies those bytes
+    /// before any decode and routes them to the JPEG sibling. The `Decode`
+    /// variant is the only route that may touch `GdipCreateBitmapFromFile`.
+    #[test]
+    fn webp_magic_is_classified_as_not_gdiplus_decodable() {
+        let webp: &[u8] = b"RIFF\x24\x00\x00\x00WEBPVP8 ";
+        assert!(!gdiplus_magic_ok(webp), "RIFF+WEBP is not a GDI+ format");
+        assert_eq!(cover_route(webp), CoverRoute::SiblingJpeg);
+        assert!(gdiplus_magic_ok(&[0xFF, 0xD8, 0xFF, 0xE0]));
+        assert!(gdiplus_magic_ok(b"\x89PNG\r\n\x1a\n"));
+        assert!(gdiplus_magic_ok(b"GIF89a"));
+        assert!(
+            gdiplus_magic_ok(b"BM\x36\x00\x00\x00"),
+            "the capture harness seeds a BMP"
+        );
+        assert!(!gdiplus_magic_ok(b""));
+    }
+
+    /// A failed decode must not blank a good cached image. These bytes carry
+    /// JPEG magic but no valid body, so GDI+ refuses them. The old code
+    /// removed the cache file; the fix keeps it. This test uses a private
+    /// temp path, not the config dir, so it cannot race the ENV_SERIAL tests.
+    #[test]
+    fn a_failed_decode_preserves_an_existing_cache_file() {
+        let dir = std::env::temp_dir().join(format!(
+            "potflix-artwork-failed-decode-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("cached.jpg");
+        let corrupt: &[u8] = b"\xFF\xD8\xFF\xE0\x00\x10junk";
+        std::fs::write(&path, corrupt).unwrap();
+        assert!(
+            decode_cache_file(&path).is_none(),
+            "a truncated JPEG cannot decode"
+        );
+        assert!(
+            path.exists(),
+            "a failed decode must not delete the cache file"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), corrupt);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

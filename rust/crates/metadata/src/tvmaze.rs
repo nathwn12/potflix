@@ -358,3 +358,23 @@ fn show_media(show: &TvmazeShow) -> Media {
         fetched_at: crate::timefmt::now_rfc3339(),
     }
 }
+
+#[cfg(test)]
+mod poster_variant_tests {
+    use super::{TvmazeImage, tvmaze_art};
+
+    #[test]
+    fn tvmaze_prefers_image_original_over_medium() {
+        let image = TvmazeImage {
+            medium: "https://example.com/medium.jpg".to_string(),
+            original: "https://example.com/original.jpg".to_string(),
+        };
+        assert_eq!(tvmaze_art(Some(&image)), image.original);
+        let medium_only = TvmazeImage {
+            medium: "https://example.com/medium.jpg".to_string(),
+            original: String::new(),
+        };
+        assert_eq!(tvmaze_art(Some(&medium_only)), medium_only.medium);
+        assert_eq!(tvmaze_art(None), "");
+    }
+}

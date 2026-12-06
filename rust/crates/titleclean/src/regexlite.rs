@@ -572,31 +572,79 @@ impl Regex {
         None
     }
 
-    fn exec(&self, hay: &[char], pc: usize, pos: usize, caps: &mut [Option<usize>]) -> bool {
-        match self.insts[pc] {
-            Inst::Consume(c) => {
-                pos < hay.len() && hay[pos] == c && self.exec(hay, pc + 1, pos + 1, caps)
+    /// Depth-first backtracking VM. The explicit stack replaces one native
+    /// call frame per consumed character, so input length cannot overflow the
+    /// stack. Frame order and restore points mirror the former recursion.
+    fn exec(&self, hay: &[char], pc: usize, start: usize, caps: &mut [Option<usize>]) -> bool {
+        enum Frame {
+            /// Second branch of a Split, tried when the first fails.
+            Alt { pc: usize, pos: usize },
+            /// Capture value restored when a branch containing Save fails.
+            Restore { slot: usize, old: Option<usize> },
+        }
+
+        let mut pc = pc;
+        let mut pos = start;
+        let mut stack: Vec<Frame> = Vec::new();
+        loop {
+            match self.insts[pc] {
+                Inst::Consume(c) => {
+                    if pos < hay.len() && hay[pos] == c {
+                        pc += 1;
+                        pos += 1;
+                        continue;
+                    }
+                }
+                Inst::Class(i) => {
+                    if pos < hay.len() && self.classes[i].matches(hay[pos]) {
+                        pc += 1;
+                        pos += 1;
+                        continue;
+                    }
+                }
+                Inst::Split(a, b) => {
+                    stack.push(Frame::Alt { pc: b, pos });
+                    pc = a;
+                    continue;
+                }
+                Inst::Jmp(t) => {
+                    pc = t;
+                    continue;
+                }
+                Inst::Save(slot) => {
+                    let old = caps[slot];
+                    caps[slot] = Some(pos);
+                    stack.push(Frame::Restore { slot, old });
+                    pc += 1;
+                    continue;
+                }
+                Inst::Start => {
+                    if pos == 0 {
+                        pc += 1;
+                        continue;
+                    }
+                }
+                Inst::End => {
+                    if pos == hay.len() {
+                        pc += 1;
+                        continue;
+                    }
+                }
+                Inst::Match => return true,
             }
-            Inst::Class(i) => {
-                pos < hay.len()
-                    && self.classes[i].matches(hay[pos])
-                    && self.exec(hay, pc + 1, pos + 1, caps)
-            }
-            Inst::Split(a, b) => self.exec(hay, a, pos, caps) || self.exec(hay, b, pos, caps),
-            Inst::Jmp(t) => self.exec(hay, t, pos, caps),
-            Inst::Save(slot) => {
-                let old = caps[slot];
-                caps[slot] = Some(pos);
-                if self.exec(hay, pc + 1, pos, caps) {
-                    true
-                } else {
-                    caps[slot] = old;
-                    false
+            // Failure: unwind to the nearest alternative and restore every
+            // capture saved on the way out, as the recursive `||` did.
+            loop {
+                match stack.pop() {
+                    Some(Frame::Alt { pc: p, pos: q }) => {
+                        pc = p;
+                        pos = q;
+                        break;
+                    }
+                    Some(Frame::Restore { slot, old }) => caps[slot] = old,
+                    None => return false,
                 }
             }
-            Inst::Start => pos == 0 && self.exec(hay, pc + 1, pos, caps),
-            Inst::End => pos == hay.len() && self.exec(hay, pc + 1, pos, caps),
-            Inst::Match => true,
         }
     }
 }

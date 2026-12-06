@@ -55,12 +55,20 @@ pub const CARD_HOVER: u32 = rgb(0x2E, 0x31, 0x38);
 /// track that fails the gate is not a track.
 pub const TRACK: u32 = rgb(0x5F, 0x63, 0x6D);
 
-/// `(0x6E, 0x72, 0x7C)` -- the control BOUNDARY: the hairline that identifies a
-/// secondary control's shape. Not a brand hex; derived to clear the 3:1
-/// non-text gate against every surface it is drawn on (`BLACK` 4.09:1, `CHROME`
-/// 3.58:1, `CARD` 3.22:1), because a boundary that fails that gate is not a
-/// boundary. Measured by `brand_contrast_gate`, not asserted by eye.
+/// `(0x6E, 0x72, 0x7C)` -- a retained identity colour. The live app no longer
+/// paints with it: `EDGE_CONTROL` replaced it as the control boundary. Tests
+/// and `examples/uicapture.rs` still reference it. Its value stays unchanged
+/// so the identity sheet stays reproducible. Measured by
+/// `brand_contrast_gate`, not asserted by eye.
 pub const EDGE: u32 = rgb(0x6E, 0x72, 0x7C);
+
+/// `(0x75, 0x79, 0x83)` -- the control boundary used by the live app: `EDGE`
+/// lifted until it clears the 3:1 non-text gate on the narrow card `#2B2D33`
+/// (3.16:1) as well as on the canvas, chrome and both AMOLED planes.
+/// `COL_CONTROL_BORDER` points here. `EDGE` remains in tests and examples
+/// only, not in a paint path.
+/// Measured by `window::tests::control_border_clears_the_nontext_gate`.
+pub const EDGE_CONTROL: u32 = rgb(0x75, 0x79, 0x83);
 
 /// `(0xF2, 0x62, 0x6A)` -- destructive TEXT. The brand red on the card surface
 /// is 3.23:1, under the 4.5:1 body gate, so the destructive label is the brand
@@ -102,6 +110,41 @@ pub const SQUIRCLE_DEN: i32 = 512;
 #[must_use]
 pub const fn squircle(side: i32) -> i32 {
     (side * SQUIRCLE_NUM + SQUIRCLE_DEN / 2) / SQUIRCLE_DEN
+}
+
+/// The drawn settings gear's tooth count. Eight reads as a gear at the 20px
+/// glyph size; more teeth collapse into a cogwheel blur.
+pub const GEAR_TEETH: i32 = 8;
+
+/// The gear ring on a `side`-square: four vertices per tooth (inner start,
+/// outer start, outer end, inner end), so the silhouette has flat tooth tops
+/// instead of a sun's points. Pure: the paint path and its test read the same
+/// polygon, and no font supplies the shape.
+#[must_use]
+pub fn gear_vertices(side: i32) -> Vec<(i32, i32)> {
+    let side = side.max(4);
+    let c = side as f64 / 2.0;
+    let outer = c - 1.0; // a hairline inside the glyph box
+    let inner = outer * 0.70;
+    let step = std::f64::consts::TAU / GEAR_TEETH as f64;
+    let mut out = Vec::with_capacity((GEAR_TEETH * 4) as usize);
+    for tooth in 0..GEAR_TEETH {
+        let a = tooth as f64 * step;
+        for (frac, r) in [(-0.32, inner), (-0.16, outer), (0.16, outer), (0.32, inner)] {
+            let t = a + frac * step;
+            out.push((
+                (c + t.cos() * r).round() as i32,
+                (c + t.sin() * r).round() as i32,
+            ));
+        }
+    }
+    out
+}
+
+/// The hub hole's diameter: a third of the glyph box, visible at 20px.
+#[must_use]
+pub fn gear_hole_diameter(side: i32) -> i32 {
+    (side / 3).max(2)
 }
 
 /// `round(RED * 0.62)`, the identity pass's own derivation of `DARK`
@@ -406,6 +449,29 @@ mod tests {
         assert_eq!(squircle(64), 14);
         assert_eq!(squircle(32), 7);
         assert_eq!(squircle(18), 4);
+    }
+
+    /// The gear is geometry, not a font glyph: 32 vertices on an 8-tooth
+    /// ring, inside its box, with tooth tips outside their roots.
+    #[test]
+    fn gear_vertices_are_an_eight_tooth_ring() {
+        let side = 24;
+        let pts = gear_vertices(side);
+        assert_eq!(pts.len(), 32);
+        assert!(
+            pts.iter()
+                .all(|(x, y)| *x >= 0 && *x <= side && *y >= 0 && *y <= side)
+        );
+        let c = side as f64 / 2.0;
+        let (first, second) = (pts[0], pts[1]);
+        let d = |p: (i32, i32)| ((p.0 as f64 - c).powi(2) + (p.1 as f64 - c).powi(2)).sqrt();
+        assert!(d(second) > d(first), "tooth tip must sit outside its root");
+        assert!(gear_hole_diameter(side) < side / 2);
+        assert_eq!(
+            gear_vertices(0),
+            gear_vertices(4),
+            "degenerate side is clamped"
+        );
     }
 
     /// `DARK` is `round(RED * 0.62)` -- re-derived, not trusted.
