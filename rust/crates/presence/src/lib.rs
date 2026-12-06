@@ -934,7 +934,6 @@ fn rung_tag(raw_title: &str, a: Option<&Action>) -> String {
     }
 }
 
-
 /// One state-ladder rung: the synopsis alone at [`STATE_SYNOPSIS_BUDGET`], or
 /// "" when absent.
 fn rung_synopsis_alone(r: &Resolved, a: Option<&Action>) -> String {
@@ -973,7 +972,6 @@ fn rung_clean_title(raw_title: &str, a: Option<&Action>) -> String {
         base
     }
 }
-
 
 /// The one `SxxExx` formatter (T1): season+number renders `S01E02`
 /// (zero-padded to at least two digits, so `S12E34`). A season-0/absent

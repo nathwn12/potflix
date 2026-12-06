@@ -23,8 +23,7 @@ pub fn clear_cache_status(titles: i32, records: i32) -> String {
 }
 
 /// `clearMetadataStatus` (`go\settings_sections.go:57`).
-pub const CLEAR_METADATA_STATUS: &str =
-    "Cleared resolved metadata entries and saved search answers - artwork blobs and the file index are kept.";
+pub const CLEAR_METADATA_STATUS: &str = "Cleared resolved metadata entries and saved search answers - artwork blobs and the file index are kept.";
 
 /// `clearIndexStatus` (`go\settings_sections.go:61`).
 #[must_use]
@@ -976,7 +975,10 @@ mod tests {
             .as_bytes(),
         )
         .unwrap();
-        assert!(metadata::cache::cache_has(&meta_s, key), "fixture: stored entry");
+        assert!(
+            metadata::cache::cache_has(&meta_s, key),
+            "fixture: stored entry"
+        );
 
         let url = "https://example.com/office-poster.bmp";
         let blob = crate::artwork::cache_path(url)

@@ -995,11 +995,10 @@ fn artwork_title_matches(winner: &Media, hit: &Media) -> bool {
     }
     let wanted_aliases = chain_aliases(wanted);
     let offered_aliases = chain_aliases(offered);
-    wanted_aliases.iter().any(|alias| {
-        same(alias, offered) || offered_aliases.iter().any(|other| same(alias, other))
-    }) || offered_aliases
+    wanted_aliases
         .iter()
-        .any(|alias| same(alias, wanted))
+        .any(|alias| same(alias, offered) || offered_aliases.iter().any(|other| same(alias, other)))
+        || offered_aliases.iter().any(|alias| same(alias, wanted))
 }
 
 /// A provider may only lend its poster to the same work: exact (or alias)

@@ -458,15 +458,20 @@ mod tests {
         let side = 24;
         let pts = gear_vertices(side);
         assert_eq!(pts.len(), 32);
-        assert!(pts.iter().all(|(x, y)| *x >= 0 && *x <= side && *y >= 0 && *y <= side));
+        assert!(
+            pts.iter()
+                .all(|(x, y)| *x >= 0 && *x <= side && *y >= 0 && *y <= side)
+        );
         let c = side as f64 / 2.0;
         let (first, second) = (pts[0], pts[1]);
-        let d = |p: (i32, i32)| {
-            ((p.0 as f64 - c).powi(2) + (p.1 as f64 - c).powi(2)).sqrt()
-        };
+        let d = |p: (i32, i32)| ((p.0 as f64 - c).powi(2) + (p.1 as f64 - c).powi(2)).sqrt();
         assert!(d(second) > d(first), "tooth tip must sit outside its root");
         assert!(gear_hole_diameter(side) < side / 2);
-        assert_eq!(gear_vertices(0), gear_vertices(4), "degenerate side is clamped");
+        assert_eq!(
+            gear_vertices(0),
+            gear_vertices(4),
+            "degenerate side is clamped"
+        );
     }
 
     /// `DARK` is `round(RED * 0.62)` -- re-derived, not trusted.

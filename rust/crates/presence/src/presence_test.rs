@@ -954,11 +954,7 @@ fn build_activity_resolved_rich() {
         "default state must not carry the synopsis: {:?}",
         got.state
     );
-    assert_eq!(
-        got.large_text,
-        "",
-        "no synopsis on the Discord wire"
-    );
+    assert_eq!(got.large_text, "", "no synopsis on the Discord wire");
 
     let got = build_activity_resolved(
         MOVIE_RAW,
@@ -994,7 +990,10 @@ fn build_activity_resolved_rich() {
     assert_eq!(got.name, "Movie", "header");
     assert_eq!(got.details, "", "details blanks");
     assert_eq!(got.state, "", "state");
-    assert_eq!(got.large_text, "", "no synopsis snippet on the Discord wire");
+    assert_eq!(
+        got.large_text, "",
+        "no synopsis snippet on the Discord wire"
+    );
 }
 
 /// Discord rejects `large_image` longer than 300 chars (`code=4000`), which a
@@ -1376,7 +1375,10 @@ fn movie_tooltip_stays_empty_even_for_an_overlong_synopsis() {
     assert_eq!(got.details, "", "movie details stay empty");
     assert_eq!(got.state, "", "no runtime facts, so no state");
     assert_eq!(got.name, "Ready Player One", "header is the movie title");
-    assert_eq!(got.large_text, "", "no synopsis snippet in Discord's hover slot");
+    assert_eq!(
+        got.large_text, "",
+        "no synopsis snippet in Discord's hover slot"
+    );
 }
 
 #[test]
@@ -2093,7 +2095,10 @@ fn synopsis_state_trims_series_and_wire_tooltip_is_empty() {
         n <= STATE_SYNOPSIS_BUDGET,
         "over-cap: state length {n} exceeds {STATE_SYNOPSIS_BUDGET}"
     );
-    assert_eq!(over.large_text, "", "over-cap: Discord hover slot stays empty");
+    assert_eq!(
+        over.large_text, "",
+        "over-cap: Discord hover slot stays empty"
+    );
     assert_eq!(
         over.name, "Over Film",
         "over-cap: header is the movie title"
@@ -2136,11 +2141,7 @@ fn wire_hover_slot_never_duplicates_the_header() {
         "large_text {:?} duplicates name; want the synopsis",
         got.large_text
     );
-    assert_eq!(
-        got.large_text,
-        "",
-        "no synopsis on the Discord wire"
-    );
+    assert_eq!(got.large_text, "", "no synopsis on the Discord wire");
 }
 
 /// Without a synopsis the artwork tooltip is omitted (no title fallback): the
@@ -3109,10 +3110,7 @@ fn movie_t5a_tooltip_empty_tv_unchanged() {
             ..Resolved::default()
         },
     );
-    assert_eq!(
-        got.large_text, "",
-        "no synopsis on the Discord wire"
-    );
+    assert_eq!(got.large_text, "", "no synopsis on the Discord wire");
     let got = build_activity_resolved(
         MOVIE_RAW,
         Some(&run_act),
@@ -3434,8 +3432,20 @@ fn movie_genres_never_reach_details_even_over_budget() {
         ..Action::default()
     };
     let all = [
-        "Crime", "Drama", "Thriller", "Mystery", "Romance", "Comedy", "Horror", "Western",
-        "Fantasy", "Science Fiction", "Documentary", "Animation", "Adventure", "Musical",
+        "Crime",
+        "Drama",
+        "Thriller",
+        "Mystery",
+        "Romance",
+        "Comedy",
+        "Horror",
+        "Western",
+        "Fantasy",
+        "Science Fiction",
+        "Documentary",
+        "Animation",
+        "Adventure",
+        "Musical",
     ];
     let got = build_activity_resolved(
         MOVIE_RAW,
@@ -3639,7 +3649,10 @@ fn wire_hover_slot_is_empty_for_every_synopsis_shape() {
             ..Resolved::default()
         },
     );
-    assert_eq!(got.large_text, "", "work prose never rides the wire tooltip");
+    assert_eq!(
+        got.large_text, "",
+        "work prose never rides the wire tooltip"
+    );
     let got = build_activity_resolved(
         MOVIE_RAW,
         Some(&run_act),
@@ -3684,5 +3697,8 @@ fn wire_hover_slot_is_empty_for_every_synopsis_shape() {
             ..Resolved::default()
         },
     );
-    assert_eq!(got.large_text, "", "a long work note never rides the wire tooltip");
+    assert_eq!(
+        got.large_text, "",
+        "a long work note never rides the wire tooltip"
+    );
 }

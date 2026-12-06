@@ -1223,7 +1223,9 @@ fn mode_cardpaint(args: &[String]) -> Result<(), String> {
                     ));
                 }
                 if !st.select_candidate(idx) {
-                    return Err(format!("cardpaint: selection transition failed for pick={idx}"));
+                    return Err(format!(
+                        "cardpaint: selection transition failed for pick={idx}"
+                    ));
                 }
                 st.picker.open = false;
                 st.picker.status = String::new();

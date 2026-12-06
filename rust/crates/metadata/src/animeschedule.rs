@@ -284,22 +284,37 @@ fn kind_field(value: &serde_json::Value) -> Kind {
             .iter()
             .any(|k| obj.get(*k).and_then(|v| v.as_str()).is_some_and(movie))
     };
-    for key in ["type", "format", "subtype", "kind", "mediaType", "mediaTypes"] {
+    for key in [
+        "type",
+        "format",
+        "subtype",
+        "kind",
+        "mediaType",
+        "mediaTypes",
+    ] {
         let Some(found) = value.get(key) else {
             continue;
         };
-        if let Some(s) = found.as_str() && movie(s) {
+        if let Some(s) = found.as_str()
+            && movie(s)
+        {
             return Kind::MOVIE;
         }
-        if let Some(obj) = found.as_object() && category_is_movie(obj) {
+        if let Some(obj) = found.as_object()
+            && category_is_movie(obj)
+        {
             return Kind::MOVIE;
         }
         if let Some(arr) = found.as_array() {
             for item in arr {
-                if let Some(s) = item.as_str() && movie(s) {
+                if let Some(s) = item.as_str()
+                    && movie(s)
+                {
                     return Kind::MOVIE;
                 }
-                if let Some(obj) = item.as_object() && category_is_movie(obj) {
+                if let Some(obj) = item.as_object()
+                    && category_is_movie(obj)
+                {
                     return Kind::MOVIE;
                 }
             }
@@ -675,7 +690,11 @@ mod tests {
             )
             .expect("find_all live object movie row");
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].kind, Kind::MOVIE, "object mediaTypes must mean movie");
+        assert_eq!(
+            rows[0].kind,
+            Kind::MOVIE,
+            "object mediaTypes must mean movie"
+        );
         assert_eq!(rows[0].year, 2001);
         assert_eq!(
             rows[0].artwork,

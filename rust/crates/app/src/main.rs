@@ -98,8 +98,7 @@ fn cache_entry_matches(
     raw_title: &str,
     published_path: Option<&str>,
 ) -> bool {
-    cached_title == raw_title
-        && published_path.is_none_or(|published| published == cached_path)
+    cached_title == raw_title && published_path.is_none_or(|published| published == cached_path)
 }
 
 /// The cached query and playing-file path for `raw_title`; on a miss (or when
@@ -113,12 +112,7 @@ fn meta_cache_get_or_query(raw_title: &str) -> (metadata::Query, String) {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .as_ref()
-        && cache_entry_matches(
-            cached_title,
-            cached_path,
-            raw_title,
-            published.as_deref(),
-        )
+        && cache_entry_matches(cached_title, cached_path, raw_title, published.as_deref())
     {
         return (cached_query.clone(), cached_path.clone());
     }
@@ -3092,7 +3086,10 @@ mod tests {
 
         config::set_live_now_playing(None);
         let first = seed_playing_file(RAW, SEASON_1);
-        assert_eq!((first.kind, first.season, first.episode), (metadata::Kind::SERIES, 1, 5));
+        assert_eq!(
+            (first.kind, first.season, first.episode),
+            (metadata::Kind::SERIES, 1, 5)
+        );
 
         config::set_live_now_playing(Some(config::NowPlaying {
             raw_title: RAW.to_string(),
@@ -3178,7 +3175,11 @@ mod tests {
             (2, 5),
             "the resolved folder season must change"
         );
-        assert_eq!(playing_file_path(RAW), SEASON_2, "the latch path must change");
+        assert_eq!(
+            playing_file_path(RAW),
+            SEASON_2,
+            "the latch path must change"
+        );
 
         let _ = dc.close();
         let _ = reader.join();

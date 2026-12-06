@@ -451,7 +451,8 @@ mod poster_variant_tests {
             kitsu_poster(Some(&KitsuPoster {
                 large: String::new(),
                 original: poster.original,
-            })).len(),
+            }))
+            .len(),
             0,
             "a signed original with no large variant yields no usable poster"
         );

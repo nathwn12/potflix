@@ -1290,7 +1290,8 @@ pub fn compute_settings_layout_with_presets(
                 )
             })
             .collect();
-        l.btns.extend(segments(margin, margin + content_w, y, sc(32), &si));
+        l.btns
+            .extend(segments(margin, margin + content_w, y, sc(32), &si));
     }
 
     l.btns.push(UiButton {
@@ -1436,15 +1437,7 @@ pub fn settings_layout_scrolled_with_presets(
     scroll: i32,
     presets: &SettingsPresets,
 ) -> SettingsLayout {
-    let l = compute_settings_layout_with_presets(
-        cw,
-        ch,
-        dpi,
-        startup,
-        scan_speed,
-        theme,
-        presets,
-    );
+    let l = compute_settings_layout_with_presets(cw, ch, dpi, startup, scan_speed, theme, presets);
     apply_settings_scroll(l, scroll, ch, dpi)
 }
 
@@ -2625,13 +2618,8 @@ pub fn compute_card_layout_with_presets(
             presets.available.timers,
         ));
         if !field_items.is_empty() {
-            l.btns.extend(segments(
-                panel.left,
-                panel.right,
-                top,
-                sc(32),
-                &field_items,
-            ));
+            l.btns
+                .extend(segments(panel.left, panel.right, top, sc(32), &field_items));
             top += sc(32) + sc(SP_2);
         }
         if presets.available.state {
@@ -2656,7 +2644,8 @@ pub fn compute_card_layout_with_presets(
                     )
                 })
                 .collect();
-            l.btns.extend(segments(panel.left, panel.right, top, sc(32), &si));
+            l.btns
+                .extend(segments(panel.left, panel.right, top, sc(32), &si));
             top += sc(32);
         }
         let _ = top;
@@ -4928,7 +4917,11 @@ fn picker_search_run(
 
 /// Latch memo entry: path, store mtime, and the resolved provider/scope.
 /// The mtime is part of the key so a Fix match save clears a stale `None`.
-type LatchMemo = Option<(String, Option<std::time::SystemTime>, Option<(String, Scope)>)>;
+type LatchMemo = Option<(
+    String,
+    Option<std::time::SystemTime>,
+    Option<(String, Scope)>,
+)>;
 
 /// The scanner the UI seam owns. Every mutable value the Go root package held as
 /// a process global lives here, so Rust tests construct an isolated instance
@@ -6117,7 +6110,11 @@ pub fn client_area_animation_enabled() -> bool {
 /// its start: the busy strip and its label stay painted, but nothing travels.
 #[must_use]
 pub fn progress_phase_after_tick(phase: u32, client_animation: bool) -> u32 {
-    if client_animation { phase.wrapping_add(1) } else { 0 }
+    if client_animation {
+        phase.wrapping_add(1)
+    } else {
+        0
+    }
 }
 
 /// The live picker window, or null: set while the modal dialog exists. The
@@ -7760,7 +7757,11 @@ fn paint_fix_match_field_frame(hdc: Gdi::HDC, rc: Rect, dpi: i32, focused: bool)
     stroke_round_rect(
         hdc,
         rc,
-        if focused { COL_ACCENT } else { COL_CONTROL_BORDER },
+        if focused {
+            COL_ACCENT
+        } else {
+            COL_CONTROL_BORDER
+        },
         sc(R_CTRL),
     );
 }
@@ -8695,8 +8696,10 @@ pub unsafe extern "system" fn fix_match_wnd_proc(
         if msg == WM_TIMER {
             let ptr = fix_match_state_ptr(hwnd);
             if !ptr.is_null() && wparam == FIX_MATCH_TIMER_ID && (*ptr).busy {
-                (*ptr).progress_phase =
-                    progress_phase_after_tick((*ptr).progress_phase, client_area_animation_enabled());
+                (*ptr).progress_phase = progress_phase_after_tick(
+                    (*ptr).progress_phase,
+                    client_area_animation_enabled(),
+                );
                 crate::win32::InvalidateRect((*ptr).h(FM_ID_PROGRESS), std::ptr::null(), 1);
                 crate::win32::InvalidateRect((*ptr).h(FM_ID_EMPTY), std::ptr::null(), 1);
             }
@@ -11266,9 +11269,8 @@ impl UiState {
     /// key: a Fix match save changes it and clears a `None` memo for the same
     /// path, so the lane label cannot keep claiming "no latch".
     fn latch_memo_hit(memo: &LatchMemo, path: &str, stamp: Option<std::time::SystemTime>) -> bool {
-        memo.as_ref().is_some_and(|(seen, seen_stamp, _)| {
-            seen == path && *seen_stamp == stamp
-        })
+        memo.as_ref()
+            .is_some_and(|(seen, seen_stamp, _)| seen == path && *seen_stamp == stamp)
     }
 
     /// The persisted latch for the current playing file, read at most once per
@@ -12130,10 +12132,7 @@ fn paint_gear(hdc: Gdi::HDC, rc: Rect, color: u32, bg: u32) {
     // SAFETY: both brushes are created, selected and deleted within this call.
     unsafe {
         use windows_sys::Win32::Foundation::POINT;
-        let gp_pts: Vec<POINT> = pts
-            .iter()
-            .map(|(x, y)| POINT { x: *x, y: *y })
-            .collect();
+        let gp_pts: Vec<POINT> = pts.iter().map(|(x, y)| POINT { x: *x, y: *y }).collect();
         let br = Gdi::CreateSolidBrush(color);
         let old = Gdi::SelectObject(hdc, br);
         Gdi::Polygon(hdc, gp_pts.as_ptr(), gp_pts.len() as i32);
@@ -14052,7 +14051,11 @@ fn paint_picker_field(
     stroke_round_rect_w(
         hdc,
         rc,
-        if focused { STATE_FOCUS } else { COL_CONTROL_BORDER },
+        if focused {
+            STATE_FOCUS
+        } else {
+            COL_CONTROL_BORDER
+        },
         sc(R_CTRL),
         sc(STROKE_HAIR),
     );
@@ -14747,7 +14750,11 @@ fn paint_card_view(hdc: Gdi::HDC, rc: Rect, dpi: i32, st: &UiState) {
             b.label = format!(
                 "{} {}",
                 presets_disclosure_label(&presets),
-                if st.advanced_open { "\u{25be}" } else { "\u{25b8}" }
+                if st.advanced_open {
+                    "\u{25be}"
+                } else {
+                    "\u{25b8}"
+                }
             );
         }
         if b.id == BTN_PICKER_SEARCH {
@@ -14877,7 +14884,10 @@ fn paint_card_view(hdc: Gdi::HDC, rc: Rect, dpi: i32, st: &UiState) {
             ),
             "card.presets_defaults" => draw_ui_text(
                 hdc,
-                presets.lane.map(PresetLane::defaults_text).unwrap_or_default(),
+                presets
+                    .lane
+                    .map(PresetLane::defaults_text)
+                    .unwrap_or_default(),
                 lab.rc,
                 fmt_left,
                 hint_font,
@@ -18693,7 +18703,11 @@ mod tests {
         );
         let (card, _) = st.preview_activity();
         assert_eq!(card.large_text, "", "no synopsis snippet on the wire");
-        assert_eq!(st.preview_synopsis(), long, "local panel keeps the full note");
+        assert_eq!(
+            st.preview_synopsis(),
+            long,
+            "local panel keeps the full note"
+        );
         assert!(!st.synopsis_visible(), "hidden by default");
         st.hover_btn = BTN_SYNOPSIS;
         assert!(st.synopsis_visible(), "hover reveals");
@@ -23107,8 +23121,7 @@ mod tests {
             app_support::config::set_live_now_playing(Some(now.clone()));
             let prefill = fix_match_prefill_name(&now.raw_title, &now.path);
             let (title, year) = parse_title_year(&prefill);
-            let key =
-                crate::search::search_cache_key(&title, year, crate::search::KindFilter::All);
+            let key = crate::search::search_cache_key(&title, year, crate::search::KindFilter::All);
             let seeded = |provider: &str| metadata::Candidate {
                 kind: Kind::MOVIE,
                 title: "Dune: Part Two".to_string(),
@@ -24709,7 +24722,14 @@ mod tests {
         );
         // The static order includes the Card Presets controls. Runtime order
         // filters them by the current item's availability.
-        let full = compute_settings_layout(MAIN_CLIENT_W, MAIN_CLIENT_H, 96, false, "balanced", "amoled");
+        let full = compute_settings_layout(
+            MAIN_CLIENT_W,
+            MAIN_CLIENT_H,
+            96,
+            false,
+            "balanced",
+            "amoled",
+        );
         for id in [
             BTN_FIELD_DETAILS,
             BTN_FIELD_STATE,
@@ -24717,8 +24737,14 @@ mod tests {
             BTN_FIELD_TIMERS,
             card_state_button(0),
         ] {
-            assert!(full.settings_btn(id).is_some(), "preset control {id} visible");
-            assert!(settings_focus_order().contains(&id), "preset control {id} reachable");
+            assert!(
+                full.settings_btn(id).is_some(),
+                "preset control {id} visible"
+            );
+            assert!(
+                settings_focus_order().contains(&id),
+                "preset control {id} reachable"
+            );
         }
     }
 
@@ -24927,7 +24953,14 @@ mod tests {
     /// the full sane-default shape.
     #[test]
     fn click_settings_field_toggles_are_visible_and_wired() {
-        let l = compute_settings_layout(MAIN_CLIENT_W, MAIN_CLIENT_H, 96, false, "balanced", "amoled");
+        let l = compute_settings_layout(
+            MAIN_CLIENT_W,
+            MAIN_CLIENT_H,
+            96,
+            false,
+            "balanced",
+            "amoled",
+        );
         for id in [
             BTN_FIELD_DETAILS,
             BTN_FIELD_STATE,
@@ -24935,12 +24968,18 @@ mod tests {
             BTN_FIELD_TIMERS,
         ] {
             assert!(l.settings_btn(id).is_some(), "field toggle {id} laid out");
-            assert!(settings_focus_order().contains(&id), "field toggle {id} is a Tab stop");
+            assert!(
+                settings_focus_order().contains(&id),
+                "field toggle {id} is a Tab stop"
+            );
         }
         let mut st = settings_click_state();
         let before = st.designer.state;
         assert_eq!(st.do_settings_action(NULL, BTN_FIELD_STATE), None);
-        assert_ne!(st.designer.state, before, "Settings toggle flips the live designer");
+        assert_ne!(
+            st.designer.state, before,
+            "Settings toggle flips the live designer"
+        );
         assert_eq!(presence::live_designer().state, st.designer.state);
         presence::set_live_designer(presence::DesignerSpec::default());
     }
@@ -25230,16 +25269,27 @@ mod tests {
         claimed.preload.rows = vec![dune_movie()];
         let label = presets_disclosure_label(&claimed.presets_context());
         assert_eq!(label, "Presets · Movie");
-        assert!(!label.contains('?'), "an authoritative lane has no doubt mark");
+        assert!(
+            !label.contains('?'),
+            "an authoritative lane has no doubt mark"
+        );
 
         let movie = PresetLane::Movie.defaults_text();
         let tv = PresetLane::Tv.defaults_text();
         let anime = PresetLane::Anime.defaults_text();
-        assert!(movie.contains("runtime") && !movie.contains("year"), "{movie}");
-        assert!(tv.contains("SxxEyy") && !tv.contains("year"), "{tv}");
-        assert!(anime.contains("E##") && !anime.contains("SxxEyy"), "{anime}");
         assert!(
-            [movie, tv, anime].iter().all(|s| s.contains("no details") && s.contains("timers on")),
+            movie.contains("runtime") && !movie.contains("year"),
+            "{movie}"
+        );
+        assert!(tv.contains("SxxEyy") && !tv.contains("year"), "{tv}");
+        assert!(
+            anime.contains("E##") && !anime.contains("SxxEyy"),
+            "{anime}"
+        );
+        assert!(
+            [movie, tv, anime]
+                .iter()
+                .all(|s| s.contains("no details") && s.contains("timers on")),
             "empty details and the one timer pair are the shipped defaults"
         );
         assert!(
@@ -25272,10 +25322,7 @@ mod tests {
             "the panel still names itself"
         );
         assert!(
-            empty
-                .labels
-                .iter()
-                .all(|l| l.id != "card.presets_defaults"),
+            empty.labels.iter().all(|l| l.id != "card.presets_defaults"),
             "no lane means no defaults claim"
         );
 
@@ -25323,7 +25370,10 @@ mod tests {
             }
         );
         let l = st.layout_card_for(1180, 700, 96);
-        assert!(l.card_btn(BTN_FIELD_DETAILS).is_none(), "movies have no details line");
+        assert!(
+            l.card_btn(BTN_FIELD_DETAILS).is_none(),
+            "movies have no details line"
+        );
         for id in [BTN_FIELD_STATE, BTN_FIELD_SYNOPSIS, BTN_FIELD_TIMERS] {
             assert!(l.card_btn(id).is_some(), "available toggle {id} is offered");
         }
@@ -25336,7 +25386,11 @@ mod tests {
         };
 
         assert_eq!(style_of(card_state_button(1)), BTN_TAB_SEL, "Tag is saved");
-        assert_ne!(style_of(card_state_button(0)), BTN_TAB_SEL, "Default is not");
+        assert_ne!(
+            style_of(card_state_button(0)),
+            BTN_TAB_SEL,
+            "Default is not"
+        );
         assert_eq!(st.card_specs_state.movie.state, "tag", "no config rewrite");
         assert!(!st.designer.details, "no designer rewrite");
         presence::set_live_designer(presence::DesignerSpec::default());

@@ -415,7 +415,10 @@ mod poster_variant_tests {
                 large_image_url: String::new(),
             }),
         };
-        assert_eq!(tenrai_art(Some(&small_only)), "https://example.com/image.jpg");
+        assert_eq!(
+            tenrai_art(Some(&small_only)),
+            "https://example.com/image.jpg"
+        );
         assert_eq!(tenrai_art(None), "");
     }
 }

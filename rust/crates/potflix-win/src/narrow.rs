@@ -177,7 +177,13 @@ pub fn bar(
         };
         if chip_rc.right > chip_rc.left {
             fill_round_rect(hdc, chip_rc, COL_SURFACE, sc(R_CTRL));
-            stroke_round_rect_w(hdc, chip_rc, COL_CONTROL_BORDER, sc(R_CTRL), sc(STROKE_HAIR));
+            stroke_round_rect_w(
+                hdc,
+                chip_rc,
+                COL_CONTROL_BORDER,
+                sc(R_CTRL),
+                sc(STROKE_HAIR),
+            );
             draw_center(hdc, chip_text, chip_rc, chip_font, COL_MUTED);
         }
     }
@@ -362,7 +368,13 @@ pub fn settings_row(
         return Rect::default();
     }
     fill_round_rect(hdc, rc, COL_CARD, sc(super::R_ROW));
-    stroke_round_rect_w(hdc, rc, COL_CONTROL_BORDER, sc(super::R_ROW), sc(STROKE_HAIR));
+    stroke_round_rect_w(
+        hdc,
+        rc,
+        COL_CONTROL_BORDER,
+        sc(super::R_ROW),
+        sc(STROKE_HAIR),
+    );
     let label_font = crate::brand::ui(sc(13), crate::brand::UI_WEIGHT);
     let desc_font = crate::brand::ui(sc(12), crate::brand::UI_WEIGHT);
     let ctl_font = crate::brand::ui(sc(13), crate::brand::UI_WEIGHT);

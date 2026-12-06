@@ -1003,14 +1003,8 @@ fn default_state_carries_synopsis_for_series() {
         "movie state duplicates the synopsis: {:?}",
         got.state
     );
-    assert_eq!(
-        got.details, "",
-        "movie details stay empty"
-    );
-    assert_eq!(
-        got.large_text, "",
-        "the Discord hover slot is empty"
-    );
+    assert_eq!(got.details, "", "movie details stay empty");
+    assert_eq!(got.large_text, "", "the Discord hover slot is empty");
     let (d, s) = default_card_spec().render(
         "Dune.Part.Two.2024.1080p.mkv - PotPlayer",
         Some(&run),
@@ -1141,7 +1135,10 @@ fn synopsis_preset_keeps_old_line_shapes() {
             ..Resolved::default()
         },
     );
-    assert_eq!(s, "", "movie state is runtime-only even under the synopsis preset");
+    assert_eq!(
+        s, "",
+        "movie state is runtime-only even under the synopsis preset"
+    );
     let syn = "Allsafe is controlled; the Dark Army is ready to meet Elliot; the fsociety plan falls apart at midnight somehow";
     let (_, s) = syn_spec.render(
         "Show.S02E04.Episode.1080p.mkv - PotPlayer",
@@ -1168,7 +1165,10 @@ fn synopsis_preset_keeps_old_line_shapes() {
             ..Resolved::default()
         },
     );
-    assert_eq!(s, "2h 46m", "long movie synopsis never reaches the state line");
+    assert_eq!(
+        s, "2h 46m",
+        "long movie synopsis never reaches the state line"
+    );
 }
 
 /// The slot-completeness gate: over {series, anime, movie} x {full with

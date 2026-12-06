@@ -510,7 +510,10 @@ mod tests {
             ("relative", "/cover.png".to_string()),
             ("scheme only", "https://".to_string()),
             ("scheme slash", "https:///cover.png".to_string()),
-            ("over budget", format!("https://example.com/{}", "x".repeat(301))),
+            (
+                "over budget",
+                format!("https://example.com/{}", "x".repeat(301)),
+            ),
             ("exact budget", exact.clone()),
             ("padded exact budget", format!("  {exact}  ")),
             (
@@ -655,7 +658,10 @@ mod tests {
         assert!(gdiplus_magic_ok(&[0xFF, 0xD8, 0xFF, 0xE0]));
         assert!(gdiplus_magic_ok(b"\x89PNG\r\n\x1a\n"));
         assert!(gdiplus_magic_ok(b"GIF89a"));
-        assert!(gdiplus_magic_ok(b"BM\x36\x00\x00\x00"), "the capture harness seeds a BMP");
+        assert!(
+            gdiplus_magic_ok(b"BM\x36\x00\x00\x00"),
+            "the capture harness seeds a BMP"
+        );
         assert!(!gdiplus_magic_ok(b""));
     }
 
@@ -676,8 +682,14 @@ mod tests {
         let path = dir.join("cached.jpg");
         let corrupt: &[u8] = b"\xFF\xD8\xFF\xE0\x00\x10junk";
         std::fs::write(&path, corrupt).unwrap();
-        assert!(decode_cache_file(&path).is_none(), "a truncated JPEG cannot decode");
-        assert!(path.exists(), "a failed decode must not delete the cache file");
+        assert!(
+            decode_cache_file(&path).is_none(),
+            "a truncated JPEG cannot decode"
+        );
+        assert!(
+            path.exists(),
+            "a failed decode must not delete the cache file"
+        );
         assert_eq!(std::fs::read(&path).unwrap(), corrupt);
         let _ = std::fs::remove_dir_all(&dir);
     }

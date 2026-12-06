@@ -111,7 +111,11 @@ fn run(
     dir: &TempDir,
     winner: FakeSource,
     extras: Vec<FakeSource>,
-) -> (Query, crate::Resolution, Vec<Arc<std::sync::atomic::AtomicI32>>) {
+) -> (
+    Query,
+    crate::Resolution,
+    Vec<Arc<std::sync::atomic::AtomicI32>>,
+) {
     let counters: Vec<_> = extras.iter().map(FakeSource::counter).collect();
     let mut sources = vec![winner.shared()];
     sources.extend(extras.into_iter().map(FakeSource::shared));
@@ -138,9 +142,16 @@ fn backfill_replaces_signed_artwork_with_the_ranked_cover() {
         ],
     );
     assert!(res.found, "lookup = {res:?}, want found");
-    assert_eq!(res.artwork, SECOND_COVER, "TV rank: Cinemeta before AniList");
+    assert_eq!(
+        res.artwork, SECOND_COVER,
+        "TV rank: Cinemeta before AniList"
+    );
     assert_eq!(calls[0].load(Ordering::SeqCst), 1, "one Cinemeta backfill");
-    assert_eq!(calls[1].load(Ordering::SeqCst), 0, "AniList is not in TV rank");
+    assert_eq!(
+        calls[1].load(Ordering::SeqCst),
+        0,
+        "AniList is not in TV rank"
+    );
     let entry = cache_load_entry(&dir.path(), &cache_key(&q)).expect("cache entry");
     assert_eq!(
         entry.media.expect("cached media").artwork,
@@ -164,7 +175,10 @@ fn bad_fallback_answers_leave_artwork_untouched() {
             "wrong year",
             hit("cinemeta", WINNER_TITLE, SECOND_COVER, WINNER_YEAR + 1),
         ),
-        ("absent cover", hit("cinemeta", WINNER_TITLE, "", WINNER_YEAR)),
+        (
+            "absent cover",
+            hit("cinemeta", WINNER_TITLE, "", WINNER_YEAR),
+        ),
         (
             "dead scheme",
             hit("cinemeta", WINNER_TITLE, "https://", WINNER_YEAR),
@@ -210,7 +224,11 @@ fn backfill_usable_artwork_makes_no_fallback_call() {
     );
     assert!(res.found, "lookup = {res:?}, want found");
     assert_eq!(res.artwork, usable, "artwork untouched");
-    assert_eq!(calls[0].load(Ordering::SeqCst), 0, "usable art needs no call");
+    assert_eq!(
+        calls[0].load(Ordering::SeqCst),
+        0,
+        "usable art needs no call"
+    );
 }
 
 /// A provider error moves to the next ranked provider. The anime rank has
@@ -276,7 +294,9 @@ fn alias_title_match_lends_a_cover() {
     let cinemeta = hit("cinemeta", "Re:ZERO", SECOND_COVER, 2016);
     let calls = cinemeta.counter();
     let resolver = resolver_with(&dir.path(), vec![winner.shared(), cinemeta.shared()]);
-    let res = resolver.lookup_now(&Cancel::background(), &q).expect("LookupNow");
+    let res = resolver
+        .lookup_now(&Cancel::background(), &q)
+        .expect("LookupNow");
     assert!(res.found, "lookup = {res:?}");
     assert_eq!(res.artwork, SECOND_COVER, "alias head matched");
     assert_eq!(calls.load(Ordering::SeqCst), 1);
@@ -331,7 +351,11 @@ fn cancelled_backfill_makes_no_fallback_call() {
         .expect("LookupNowForce");
     assert!(res.found, "lookup = {res:?}");
     assert_ne!(res.artwork, SECOND_COVER, "cancelled art is not backfilled");
-    assert_eq!(calls.load(Ordering::SeqCst), 0, "no call under cancellation");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        0,
+        "no call under cancellation"
+    );
 }
 /// A resolver whose art-only list differs from its title chain. The dormant
 /// fake is NOT in `sources`, so any call to it can only come from backfill.
@@ -375,7 +399,9 @@ fn dormant_bangumi_supplies_art_without_joining_title_resolution() {
         .collect();
     assert!(!names.iter().any(|n| n == "bangumi"), "chain = {names:?}");
 
-    let res = resolver.lookup_now(&Cancel::background(), &q).expect("LookupNow");
+    let res = resolver
+        .lookup_now(&Cancel::background(), &q)
+        .expect("LookupNow");
     assert!(res.found, "lookup = {res:?}");
     assert_eq!(res.artwork, BANGUMI_COVER, "dormant Bangumi cover adopted");
     assert_eq!(res.series, WINNER_TITLE, "winner title unchanged");

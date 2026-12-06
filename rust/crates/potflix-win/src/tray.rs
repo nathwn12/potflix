@@ -981,7 +981,12 @@ mod tests {
         // SAFETY: these WM_APP_TRAY payloads touch no window. The double-click
         // reaches the installed counter; single clicks reach neither arm.
         unsafe {
-            wnd_proc(null_mut(), WM_APP_TRAY, TRAY_UID as WPARAM, WM_LBUTTONDBLCLK);
+            wnd_proc(
+                null_mut(),
+                WM_APP_TRAY,
+                TRAY_UID as WPARAM,
+                WM_LBUTTONDBLCLK,
+            );
             assert_eq!(
                 SHOW_CALLS.load(Ordering::SeqCst),
                 1,
@@ -996,7 +1001,10 @@ mod tests {
                 1,
                 "single clicks must do nothing"
             );
-            assert!(!tray_menu_is_open(), "single clicks must not open the popup");
+            assert!(
+                !tray_menu_is_open(),
+                "single clicks must not open the popup"
+            );
         }
     }
 

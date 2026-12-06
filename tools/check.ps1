@@ -173,6 +173,13 @@ try {
     exit 1
   }
 
+  Write-Host '[check] rustfmt'
+  cargo fmt --all --check
+  if ($LASTEXITCODE -ne 0) {
+    Write-Host "CHECK FAILED: rustfmt (exit $LASTEXITCODE)" -ForegroundColor Red
+    exit 1
+  }
+
   Write-Host '[check] test'
   & (Join-Path $root 'tools\rust-test.ps1') -MaxJobs 8
   if ($LASTEXITCODE -ne 0) {
