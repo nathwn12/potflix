@@ -177,15 +177,23 @@ fn display_and_aliases(attrs: &KitsuAnimeAttrs) -> (String, Vec<String>) {
     (display, aliases)
 }
 
-/// `kitsuPoster` prefers the large poster, falling back to the original.
+/// `kitsuPoster`: the documented `original` is the full-size image, so it
+/// wins when present and usable. Live Kitsu originals are often signed
+/// Backblaze URLs that no Discord card can carry; there the resized `large`
+/// is the largest USABLE variant and wins instead.
 fn kitsu_poster(poster: Option<&KitsuPoster>) -> String {
     let Some(poster) = poster else {
         return String::new();
     };
-    if !poster.large.trim().is_empty() {
-        return poster.large.trim().to_string();
+    let original = poster.original.trim();
+    let large = poster.large.trim();
+    if !original.is_empty() && !crate::resolver::artwork_unusable(original) {
+        return original.to_string();
     }
-    poster.original.trim().to_string()
+    if !large.is_empty() {
+        return large.to_string();
+    }
+    String::new()
 }
 
 fn build_episode(attrs: &KitsuEpisodeAttrs) -> Option<Episode> {
@@ -413,5 +421,39 @@ fn kitsu_media(anime: &KitsuAnime, attrs: &KitsuAnimeAttrs, title: String, kind:
         episodes: Vec::new(),
         episode_count: 0,
         fetched_at: crate::timefmt::now_rfc3339(),
+    }
+}
+
+#[cfg(test)]
+mod poster_variant_tests {
+    use super::{KitsuPoster, kitsu_poster};
+
+    #[test]
+    fn kitsu_prefers_a_usable_original_over_the_resized_large() {
+        let poster = KitsuPoster {
+            large: "https://media.kitsu.io/anime/poster_images/11/large.jpg".to_string(),
+            original: "https://media.kitsu.io/anime/poster_images/11/original.jpg".to_string(),
+        };
+        assert_eq!(kitsu_poster(Some(&poster)), poster.original);
+    }
+
+    #[test]
+    fn kitsu_falls_back_to_large_when_the_original_is_signed() {
+        let poster = KitsuPoster {
+            large: "https://media.kitsu.io/anime/poster_images/11/large.jpg".to_string(),
+            original: format!(
+                "https://f000.backblazeb2.com/file/kitsu-prod/11.jpg?Expires=900&X-Amz-Signature={}",
+                "a".repeat(300)
+            ),
+        };
+        assert_eq!(kitsu_poster(Some(&poster)), poster.large);
+        assert_eq!(
+            kitsu_poster(Some(&KitsuPoster {
+                large: String::new(),
+                original: poster.original,
+            })).len(),
+            0,
+            "a signed original with no large variant yields no usable poster"
+        );
     }
 }

@@ -245,7 +245,7 @@ mod tests {
     fn movie_episode_identity_and_episode_state_survive_the_designer() {
         let movie = movie_card();
         assert_eq!(movie.name, "Dune: Part Two");
-        assert_eq!(movie.details, "2024 \u{b7} Sci-Fi, Adventure");
+        assert_eq!(movie.details, "", "movie details stay empty");
 
         let episode = series_card();
         assert_eq!(episode.name, "Breaking Bad", "episode header is the series");

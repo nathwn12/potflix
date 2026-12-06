@@ -1340,3 +1340,34 @@ fn retry_after_capped_by_request_budget() {
     );
     let _ = http_client();
 }
+
+/// The three dormant art-only providers join the DEFAULT art list but never
+/// the title chain. `Options` stays backward compatible: no call site edits.
+#[test]
+fn dormant_art_sources_stay_out_of_the_default_chain() {
+    let dir = TempDir::new();
+    let resolver = Resolver::new(Options {
+        dir: dir.path(),
+        ..Options::default()
+    });
+    for q in [
+        show_query(1, 1),
+        Query {
+            kind: Kind::MOVIE,
+            title: "Inception".to_string(),
+            ..Query::default()
+        },
+    ] {
+        let names: Vec<String> = resolver
+            .ordered_sources(&q)
+            .iter()
+            .map(|s| s.name().to_string())
+            .collect();
+        for dormant in ["bangumi", "ann", "episodate"] {
+            assert!(
+                !names.iter().any(|n| n == dormant),
+                "{dormant} must stay out of title resolution: {names:?}"
+            );
+        }
+    }
+}

@@ -395,3 +395,27 @@ fn tenrai_media(entry: &TenraiEntry, title: String, kind: Kind) -> Media {
         fetched_at: crate::timefmt::now_rfc3339(),
     }
 }
+
+#[cfg(test)]
+mod poster_variant_tests {
+    use super::{TenraiImageSet, TenraiImages, tenrai_art};
+
+    #[test]
+    fn tenrai_prefers_jpg_large_image_url() {
+        let images = TenraiImages {
+            jpg: Some(TenraiImageSet {
+                image_url: "https://example.com/image.jpg".to_string(),
+                large_image_url: "https://example.com/large.jpg".to_string(),
+            }),
+        };
+        assert_eq!(tenrai_art(Some(&images)), "https://example.com/large.jpg");
+        let small_only = TenraiImages {
+            jpg: Some(TenraiImageSet {
+                image_url: "https://example.com/image.jpg".to_string(),
+                large_image_url: String::new(),
+            }),
+        };
+        assert_eq!(tenrai_art(Some(&small_only)), "https://example.com/image.jpg");
+        assert_eq!(tenrai_art(None), "");
+    }
+}

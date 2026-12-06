@@ -28,15 +28,21 @@ const NO_PLAYER_SLEEP: Duration = Duration::from_millis(1000);
 /// closed to the tray) looks exactly like this, and the last movie must not stay
 /// parked on the card for as long as the window lives (`sustained_stop`).
 const STOP_GRACE_MS: i64 = 15_000;
+/// Bounded re-read of the playing file's path. A file change inside one window
+/// with an unchanged title can produce no tracker action. This bounds how long
+/// an old path, and its folder season or latch, can stay published.
+const PATH_REREAD_MS: i64 = 2_000;
 
 /// The single metadata resolver for the poll loop, set once in [`run_ui`] before
 /// the loop starts (unset in tests, which keep the clean card) (`go\main.go:42`).
 static META_RESOLVER: OnceLock<metadata::Resolver> = OnceLock::new();
 
-/// The folder-aware query cache keyed by the current raw title
-/// (`go\main.go:81-85`): the poll loop is the only writer. The playing file's
-/// path rides beside the query, so ONE window query per title change serves
-/// both the ladder's query and the latch lookup.
+/// The folder-aware query cache: one slot holding (raw title, query, playing
+/// file path) (`go\main.go:81-85`). The poll loop is the only writer. A title
+/// match alone is NOT enough: two files with the same window title (e.g.
+/// `05.mkv` in different `Season N` folders) must not share a query or latch
+/// path. The poll loop reads the path on a file-change action or a bounded
+/// periodic refresh, then publishes it; the cache consumes that publication.
 static META_CACHE: LazyLock<Mutex<Option<(String, metadata::Query, String)>>> =
     LazyLock::new(|| Mutex::new(None));
 
@@ -56,28 +62,84 @@ fn live_card_specs() -> app_support::config::CardSpecs {
     config::live_card_specs()
 }
 
-/// The cached query and playing-file path for `raw_title`; on a miss, queries
-/// the playing-file path from the player window once and caches both by raw
-/// title (`go\main.go:89-102`).
-fn meta_cache_get_or_query(raw_title: &str) -> (metadata::Query, String) {
-    if let Some((cached_title, cached_query, cached_path)) = META_CACHE
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .as_ref()
-        && cached_title == raw_title
-    {
-        return (cached_query.clone(), cached_path.clone());
-    }
+/// The one authoritative read of the playing file's path: the player window's
+/// `WM_COPYDATA` answer (800 ms timeout, `player::pathquery`). Empty when no
+/// window answers; callers treat that as "no usable path", never as a new
+/// file, so a stopped player cannot evict a good cached entry.
+fn query_playing_file_path() -> String {
     let mut path = String::new();
     if let Some(hwnd) = player::window::find_first()
         && let Ok(p) = player::pathquery::current_file(hwnd)
     {
         path = p;
     }
+    path
+}
+
+/// The path published for this frame by `config::live_now_playing`, when it
+/// belongs to `raw_title`. An empty published path is not authority: the
+/// window read failed, so the cached path (or the fallback query) stays in
+/// charge.
+fn published_path_for(raw_title: &str) -> Option<String> {
+    config::live_now_playing()
+        .filter(|np| np.raw_title == raw_title && !np.path.trim().is_empty())
+        .map(|np| np.path)
+}
+
+/// The cache-validity decision, kept pure so it can be tested with no player
+/// window. A published path is authoritative for the frame: if it differs
+/// from the cached path the entry is stale even though the title matches.
+/// With no published path (stopped or unpublished frames) the title is the
+/// only key and the cached path stays usable -- that is the 800 ms fallback's
+/// contract: do not re-query the window on every poll.
+fn cache_entry_matches(
+    cached_title: &str,
+    cached_path: &str,
+    raw_title: &str,
+    published_path: Option<&str>,
+) -> bool {
+    cached_title == raw_title
+        && published_path.is_none_or(|published| published == cached_path)
+}
+
+/// The cached query and playing-file path for `raw_title`; on a miss (or when
+/// the frame's published path differs from the cached one), re-resolves.
+/// A published path wins over a fresh window query: that frame already did
+/// the read, so this must not issue another one. Without a published path the
+/// 800 ms `WM_COPYDATA` fallback supplies it (`go\main.go:89-102`).
+fn meta_cache_get_or_query(raw_title: &str) -> (metadata::Query, String) {
+    let published = published_path_for(raw_title);
+    if let Some((cached_title, cached_query, cached_path)) = META_CACHE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        && cache_entry_matches(
+            cached_title,
+            cached_path,
+            raw_title,
+            published.as_deref(),
+        )
+    {
+        return (cached_query.clone(), cached_path.clone());
+    }
+    let path = published.unwrap_or_else(query_playing_file_path);
     let query = metadata_core::context::resolve_query(raw_title, &path);
     *META_CACHE.lock().unwrap_or_else(|e| e.into_inner()) =
         Some((raw_title.to_string(), query.clone(), path.clone()));
     (query, path)
+}
+
+/// The cached path for `raw_title` WITHOUT querying the window. Used when the
+/// authoritative read fails: publication keeps the last good path and never
+/// blocks on a second 800 ms query in the same frame.
+fn cached_path_for(raw_title: &str) -> String {
+    META_CACHE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .filter(|(title, _, _)| title == raw_title)
+        .map(|(_, _, path)| path.clone())
+        .unwrap_or_default()
 }
 
 /// The folder-aware query for `raw_title` (`go\main.go:89-102`).
@@ -85,9 +147,9 @@ fn meta_query_for(raw_title: &str) -> metadata::Query {
     meta_cache_get_or_query(raw_title).0
 }
 
-/// The playing file's full path for `raw_title`: the same window query the
-/// card already performs, cached against it -- never a second window query per
-/// poll.
+/// The playing file's full path for `raw_title`: the same authoritative path
+/// the card's query uses, cached against it -- never a second window query per
+/// frame.
 fn playing_file_path(raw_title: &str) -> String {
     meta_cache_get_or_query(raw_title).1
 }
@@ -457,6 +519,10 @@ trait PlayerProbe {
     fn matches(&self, title: &str) -> bool;
     /// The decoded play state.
     fn status(&self, id: Self::Handle) -> PlayStatus;
+    /// The playing file's full path from the window. Empty when the read
+    /// fails. This seam lets a test script two same-title files with
+    /// different paths without a real player window.
+    fn path(&self, id: Self::Handle) -> String;
     /// The current playback position (ms).
     fn current_time(&self, id: Self::Handle) -> i64;
     /// The media duration (ms).
@@ -489,6 +555,10 @@ impl PlayerProbe for SystemProbe {
         player::control::get_play_status(id)
     }
 
+    fn path(&self, id: Self::Handle) -> String {
+        player::pathquery::current_file(id).unwrap_or_default()
+    }
+
     fn current_time(&self, id: Self::Handle) -> i64 {
         player::control::get_current_time(id)
     }
@@ -505,6 +575,9 @@ struct PollSegment<H> {
     id: H,
     tracker: Tracker,
     gate: Gate,
+    /// Epoch ms of the last authoritative path read. Zero forces one on the
+    /// first frame. A new window, or a generation reset, starts at zero.
+    path_read_at: i64,
 }
 
 /// The poll loop's cross-iteration state: the clear/last-generation anchors and
@@ -581,6 +654,7 @@ fn poll_step<P: PlayerProbe>(
             id,
             tracker: Tracker::new(),
             gate: Gate::new(),
+            path_read_at: 0,
         });
     }
 
@@ -594,6 +668,7 @@ fn poll_step<P: PlayerProbe>(
                 state.last_gen = dc.generation();
                 seg.tracker = Tracker::new();
                 seg.gate = Gate::new();
+                seg.path_read_at = 0;
             }
             let title = probe.title(seg.id);
             if !probe.matches(&title) {
@@ -641,9 +716,32 @@ fn poll_step<P: PlayerProbe>(
                     if let Some(a) = cur.as_ref()
                         && (a.running || a.paused)
                     {
+                        // Publish an authoritative path for this frame. It
+                        // must not come from `playing_file_path`: that reads
+                        // the title-keyed cache, which can carry an earlier
+                        // file's path. Read the window on a tracker action,
+                        // when nothing is published, or when the bounded
+                        // refresh is due. The refresh catches a file change
+                        // that leaves the title, status and seek signal
+                        // unchanged; two files named `05.mkv` can switch without an
+                        // action. Other frames reuse the published path. A
+                        // failed read keeps the last good cached path.
+                        let already = published_path_for(&title);
+                        let refresh_due = now.saturating_sub(seg.path_read_at) >= PATH_REREAD_MS;
+                        let path = if action.is_some() || already.is_none() || refresh_due {
+                            let fresh = probe.path(seg.id);
+                            seg.path_read_at = now;
+                            if fresh.trim().is_empty() {
+                                already.unwrap_or_else(|| cached_path_for(&title))
+                            } else {
+                                fresh
+                            }
+                        } else {
+                            already.unwrap_or_default()
+                        };
                         config::set_live_now_playing(Some(config::NowPlaying {
                             raw_title: title.clone(),
-                            path: playing_file_path(&title),
+                            path,
                         }));
                         potflix_win::window::prefetch_now_playing();
                     }
@@ -2950,6 +3048,145 @@ mod tests {
         query
     }
 
+    /// The invalidation decision is pure: a published path is authoritative,
+    /// so a differing path drops an otherwise title-matching entry. With no
+    /// publication the title alone keeps the entry (800 ms fallback frames).
+    #[test]
+    fn cache_entry_matches_invalidation_decision() {
+        let cases: &[(&str, &str, &str, Option<&str>, bool)] = &[
+            ("05.mkv", r"M:\S\Season 1\05.mkv", "05.mkv", None, true),
+            (
+                "05.mkv",
+                r"M:\S\Season 1\05.mkv",
+                "05.mkv",
+                Some(r"M:\S\Season 1\05.mkv"),
+                true,
+            ),
+            (
+                "05.mkv",
+                r"M:\S\Season 1\05.mkv",
+                "05.mkv",
+                Some(r"M:\S\Season 2\05.mkv"),
+                false,
+            ),
+            ("05.mkv", r"M:\S\Season 1\05.mkv", "06.mkv", None, false),
+        ];
+        for (cached_title, cached_path, raw, published, want) in cases {
+            assert_eq!(
+                cache_entry_matches(cached_title, cached_path, raw, *published),
+                *want,
+                "cached=({cached_title:?},{cached_path:?}) raw={raw:?} published={published:?}"
+            );
+        }
+    }
+
+    /// End-to-end: the SAME raw title under a different published path
+    /// re-resolves to the new folder's season and never reuses the old path.
+    /// A title-only cache would return season 1 and the first path here.
+    #[test]
+    fn meta_cache_re_resolves_when_published_path_changes() {
+        let _live_serial = LIVE_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        const RAW: &str = "05.mkv";
+        const SEASON_1: &str = r"M:\2SERIES\Show\Season 1\05.mkv";
+        const SEASON_2: &str = r"M:\2SERIES\Show\Season 2\05.mkv";
+
+        config::set_live_now_playing(None);
+        let first = seed_playing_file(RAW, SEASON_1);
+        assert_eq!((first.kind, first.season, first.episode), (metadata::Kind::SERIES, 1, 5));
+
+        config::set_live_now_playing(Some(config::NowPlaying {
+            raw_title: RAW.to_string(),
+            path: SEASON_2.to_string(),
+        }));
+        let (query, path) = meta_cache_get_or_query(RAW);
+        assert_eq!(
+            (query.kind, query.season, query.episode),
+            (metadata::Kind::SERIES, 2, 5),
+            "published path invalidated the season-1 entry: {query:?}"
+        );
+        assert_eq!(path, SEASON_2, "latch lookup must see the new file's path");
+        assert_eq!(meta_query_for(RAW), query, "query and path agree");
+        assert_eq!(playing_file_path(RAW), SEASON_2, "no second resolution");
+
+        config::set_live_now_playing(None);
+        *META_CACHE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    /// F1 regression: two files named `05.mkv` in different `Season N` folders.
+    /// Title, status and position stay steady, so the tracker emits no action.
+    /// The bounded refresh must still re-read the path, publish the second
+    /// file, and re-resolve the folder season through the REAL poll loop.
+    #[test]
+    fn poll_same_title_file_switch_reseasons_without_action() {
+        let _live_serial = LIVE_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        config::set_live_card_specs(config::CardSpecs::default());
+        const RAW: &str = "05.mkv - PotPlayer";
+        const SEASON_1: &str = r"M:\2SERIES\Show\Season 1\05.mkv";
+        const SEASON_2: &str = r"M:\2SERIES\Show\Season 2\05.mkv";
+        const NOW: i64 = 1_000_000_000_000;
+
+        let srv = discord::FakeServer::new(0);
+        let dc = poll_test_client(srv.base.clone());
+        dc.start();
+        let sc = accept_ready(&srv, &dc, 1);
+        let (ftx, _frx) = mpsc::channel::<PeerFrame>();
+        let reader = spawn_frame_reader(sc, 1, true, ftx);
+        let dir = unique_dir("poll-same-title-switch");
+        let log = Logger::new(dir.join("poll-same-title-switch.log"), 0, 1);
+        let now_clock = std::cell::Cell::new(NOW);
+        let clock = || now_clock.get();
+        let sleep = |_: Duration| {};
+        let player = ScriptedPlayer::new(RAW);
+        let mut state = PollState::new();
+
+        config::set_live_now_playing(None);
+        *META_CACHE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+
+        // First file. The initial tracker action reads the Season 1 path.
+        player.set(|w| {
+            w.present = true;
+            w.alive = true;
+            w.title = RAW.to_string();
+            w.status = PlayStatus::RUNNING;
+            w.path = SEASON_1.to_string();
+            w.ct = 1000;
+        });
+        poll_steps(&log, &dc, &player, &clock, &mut state, &sleep, 1);
+        assert_eq!(
+            (meta_query_for(RAW).season, playing_file_path(RAW)),
+            (1, SEASON_1.to_string()),
+            "first file resolves to Season 1"
+        );
+
+        // Same title and status; position advances only 250 ms, so there is
+        // no tracker action. The clock crosses the refresh interval and the
+        // probe reports the second file's path.
+        now_clock.set(NOW + PATH_REREAD_MS);
+        player.set(|w| {
+            w.path = SEASON_2.to_string();
+            w.ct = 1250;
+        });
+        poll_steps(&log, &dc, &player, &clock, &mut state, &sleep, 1);
+
+        assert_eq!(
+            config::live_now_playing().map(|np| np.path),
+            Some(SEASON_2.to_string()),
+            "the poll loop must publish the second file's path"
+        );
+        assert_eq!(
+            (meta_query_for(RAW).season, meta_query_for(RAW).episode),
+            (2, 5),
+            "the resolved folder season must change"
+        );
+        assert_eq!(playing_file_path(RAW), SEASON_2, "the latch path must change");
+
+        let _ = dc.close();
+        let _ = reader.join();
+        let _ = std::fs::remove_dir_all(&dir);
+        config::set_live_now_playing(None);
+        *META_CACHE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
     /// Stamps an explicit mtime on the fixture store, so a later rewrite is
     /// always a visible change to the mtime-driven reload.
     fn set_store_mtime(path: &std::path::Path, secs: u64) {
@@ -3075,9 +3312,9 @@ mod tests {
     }
 
     /// A latched movie renders FROM its `media` snapshot for identity -- but
-    /// the owner's latch poster wins over the snapshot poster. Rewriting the
-    /// store -- the snapshot loses its artwork, or the poster changes -- only
-    /// takes effect through the mtime-driven reload, so this one test pins
+    /// the card carries no year or genres and no Discord hover note, and the
+    /// owner's latch poster wins over the snapshot poster. Rewriting the store
+    /// only takes effect through the mtime-driven reload, so this test pins
     /// all three.
     #[test]
     fn latched_movie_file_renders_its_media_snapshot() {
@@ -3161,8 +3398,8 @@ mod tests {
         );
         assert_eq!(
             a["details"].as_str().unwrap_or(""),
-            "2019 \u{b7} Action",
-            "the snapshot's year and genres lead the card: {v}"
+            "",
+            "the movie card carries no year or genres: {v}"
         );
         assert_eq!(
             a["state"].as_str().unwrap_or(""),
@@ -3171,8 +3408,8 @@ mod tests {
         );
         assert_eq!(
             a["assets"]["large_text"].as_str().unwrap_or(""),
-            "The media snapshot's synopsis.",
-            "the snapshot's synopsis is the artwork tooltip: {v}"
+            "",
+            "no synopsis snippet on the Discord wire: {v}"
         );
         assert_eq!(
             a["assets"]["large_image"].as_str().unwrap_or(""),
@@ -3230,6 +3467,9 @@ mod tests {
         alive: bool,
         title: String,
         status: PlayStatus,
+        /// The file path the probe returns for this frame. The test changes it
+        /// to simulate a new file under the same window title.
+        path: String,
         ct: i64,
         total: i64,
     }
@@ -3243,6 +3483,7 @@ mod tests {
                     alive: false,
                     title: title.to_string(),
                     status: PlayStatus::RUNNING,
+                    path: String::new(),
                     ct: 0,
                     total: 2_832_979,
                 }),
@@ -3275,6 +3516,10 @@ mod tests {
 
         fn status(&self, _id: Self::Handle) -> PlayStatus {
             self.state.borrow().status
+        }
+
+        fn path(&self, _id: Self::Handle) -> String {
+            self.state.borrow().path.clone()
         }
 
         fn current_time(&self, _id: Self::Handle) -> i64 {

@@ -114,6 +114,10 @@ fn count(counts: &HashMap<String, i32>, name: &str) -> i32 {
 /// query kind. These are Find invocations, not network calls: each source
 /// self-gates a ruled-out kind before touching the wire, so a series miss still
 /// INVOKES cinemeta.Find but a movie miss still INVOKES the series-only fakes.
+/// A found winner has EMPTY artwork, so its ranked artwork backfill also
+/// counts here: TV adds TVmaze+EpisoDate+Cinemeta, anime adds
+/// AniList+Tenrai+Kitsu+Bangumi+ANN+TVmaze (up to five extras), movie adds
+/// Cinemeta+AniList. Each winner's own source is skipped.
 #[test]
 fn chain_call_counts() {
     let tv_q = resolve_query("Breaking Bad S01E01.mkv", "");
@@ -144,7 +148,12 @@ fn chain_call_counts() {
             name: "tv hit at first provider",
             q: tv_q.clone(),
             answer_at: "tvmaze",
-            want: vec![("tvmaze", 1), ("anilist", 1)],
+            want: vec![
+                ("tvmaze", 1),
+                ("anilist", 0),
+                ("episodate", 1),
+                ("cinemeta", 1),
+            ],
         },
         Case {
             name: "movie hit at cinemeta",
@@ -157,7 +166,7 @@ fn chain_call_counts() {
             q: movie_q.clone(),
             answer_at: "justwatch",
             want: vec![
-                ("cinemeta", 1),
+                ("cinemeta", 2),
                 ("anilist", 2),
                 ("tenrai", 1),
                 ("kitsu", 1),
@@ -187,30 +196,51 @@ fn chain_call_counts() {
             name: "anime hit at anilist",
             q: anime_q.clone(),
             answer_at: "anilist",
-            want: vec![("tvmaze", 1), ("anilist", 1)],
+            want: vec![
+                ("tvmaze", 2),
+                ("anilist", 1),
+                ("tenrai", 1),
+                ("kitsu", 1),
+                ("bangumi", 1),
+                ("ann", 1),
+            ],
         },
         Case {
             name: "anime hit at tenrai walks past tvmaze and anilist",
             q: anime_q.clone(),
             answer_at: "tenrai",
-            want: vec![("tvmaze", 1), ("anilist", 2), ("tenrai", 1)],
+            want: vec![
+                ("tvmaze", 2),
+                ("anilist", 2),
+                ("tenrai", 1),
+                ("kitsu", 1),
+                ("bangumi", 1),
+                ("ann", 1),
+            ],
         },
         Case {
             name: "anime hit at kitsu walks past tvmaze, anilist and tenrai",
             q: anime_q.clone(),
             answer_at: "kitsu",
-            want: vec![("tvmaze", 1), ("anilist", 2), ("tenrai", 1), ("kitsu", 1)],
+            want: vec![
+                ("tvmaze", 2),
+                ("anilist", 2),
+                ("tenrai", 2),
+                ("kitsu", 1),
+                ("bangumi", 1),
+                ("ann", 1),
+            ],
         },
         Case {
             name: "series hit at episodate walks past the first five legs",
             q: anime_q.clone(),
             answer_at: "episodate",
             want: vec![
-                ("tvmaze", 1),
-                ("anilist", 2),
+                ("tvmaze", 2),
+                ("anilist", 1),
                 ("tenrai", 1),
                 ("kitsu", 1),
-                ("cinemeta", 1),
+                ("cinemeta", 2),
                 ("episodate", 1),
             ],
         },
@@ -219,13 +249,13 @@ fn chain_call_counts() {
             q: anime_q.clone(),
             answer_at: "ann",
             want: vec![
-                ("tvmaze", 1),
+                ("tvmaze", 2),
                 ("anilist", 2),
-                ("tenrai", 1),
-                ("kitsu", 1),
+                ("tenrai", 2),
+                ("kitsu", 2),
                 ("cinemeta", 1),
                 ("episodate", 1),
-                ("bangumi", 1),
+                ("bangumi", 2),
                 ("livechart", 1),
                 ("ann", 1),
             ],

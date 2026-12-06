@@ -230,8 +230,8 @@ fn card_spec_default_golden_independent() {
         },
     );
     assert!(
-        d == "2024 \u{b7} Sci-Fi" && s == "2h 46m",
-        "movie render = ({d:?}, {s:?}), want goldens"
+        d.is_empty() && s == "2h 46m",
+        "movie render = ({d:?}, {s:?}), want empty details over runtime"
     );
     let (d, s) = def.render("", Some(&Action::default()), &Resolved::default());
     assert!(
@@ -455,37 +455,37 @@ fn card_spec_kind_adapt() {
     let dash = |a: &str, b: &str| format!("{a}{DASH}{b}");
     let cases = vec![
         Case {
-            name: "movie default",
+            name: "movie default has empty details",
             raw: m_raw,
             res: movie.clone(),
             spec: default_card_spec(),
-            want_d: "2024 \u{b7} Sci-Fi",
+            want_d: "",
             want_s: "2h 46m".to_string(),
         },
         Case {
-            name: "movie episode keeps base",
+            name: "movie episode keeps empty details",
             raw: m_raw,
             res: movie.clone(),
             spec: CardSpec {
                 details: CARD_DETAILS_EPISODE.to_string(),
                 state: CARD_STATE_DEFAULT.to_string(),
             },
-            want_d: "2024 \u{b7} Sci-Fi",
+            want_d: "",
             want_s: "2h 46m".to_string(),
         },
         Case {
-            name: "movie series appends year",
+            name: "movie series drops year and genres",
             raw: m_raw,
             res: movie.clone(),
             spec: CardSpec {
                 details: CARD_DETAILS_SERIES.to_string(),
                 state: CARD_STATE_DEFAULT.to_string(),
             },
-            want_d: "Dune: Part Two (2024)",
+            want_d: "",
             want_s: "2h 46m".to_string(),
         },
         Case {
-            name: "movie title drops year",
+            name: "movie title preset has empty details and runtime state",
             raw: m_raw,
             res: movie,
             spec: CardSpec {
@@ -493,10 +493,10 @@ fn card_spec_kind_adapt() {
                 state: CARD_STATE_TAG.to_string(),
             },
             want_d: "",
-            want_s: mid("Sci-Fi", "2h 46m"),
+            want_s: "2h 46m".to_string(),
         },
         Case {
-            name: "movie synopsis",
+            name: "movie synopsis preset still shows runtime only",
             raw: m_raw,
             res: Resolved {
                 series: "Dune: Part Two".to_string(),
@@ -511,8 +511,8 @@ fn card_spec_kind_adapt() {
                 details: CARD_DETAILS_DEFAULT.to_string(),
                 state: CARD_STATE_SYNOPSIS.to_string(),
             },
-            want_d: "2024 \u{b7} Sci-Fi",
-            want_s: mid("Sci-Fi", "2h 46m") + MID + "Paul unites the Fremen",
+            want_d: "",
+            want_s: "2h 46m".to_string(),
         },
         Case {
             name: "series default",
@@ -633,22 +633,22 @@ fn card_spec_empty_hide() {
     };
     let cases = vec![
         Case {
-            name: "movie default details stays empty, tag falls to clean title",
+            name: "movie tag preset falls to empty state",
             raw: m_raw,
             act: run.clone(),
             res: bare_movie.clone(),
             spec: spec(CARD_DETAILS_DEFAULT, CARD_STATE_TAG),
             want_d: "",
-            want_s: "Movie",
+            want_s: "",
         },
         Case {
-            name: "movie default details stays empty, synopsis falls to clean title",
+            name: "movie synopsis preset falls to empty state",
             raw: m_raw,
             act: run.clone(),
             res: bare_movie.clone(),
             spec: spec(CARD_DETAILS_DEFAULT, CARD_STATE_SYNOPSIS),
             want_d: "",
-            want_s: "Movie",
+            want_s: "",
         },
         Case {
             name: "movie none hides",
@@ -701,22 +701,22 @@ fn card_spec_empty_hide() {
             want_s: "",
         },
         Case {
-            name: "paused tag with no tag reads clean title paused",
+            name: "paused movie with no runtime carries no marker",
             raw: m_raw,
             act: paused.clone(),
             res: bare_movie.clone(),
             spec: spec(CARD_DETAILS_DEFAULT, CARD_STATE_TAG),
             want_d: "",
-            want_s: "Movie \u{b7} Paused",
+            want_s: "",
         },
         Case {
-            name: "paused synopsis with none reads clean title paused",
+            name: "paused movie synopsis preset carries no marker without runtime",
             raw: m_raw,
             act: paused.clone(),
             res: bare_movie.clone(),
             spec: spec(CARD_DETAILS_DEFAULT, CARD_STATE_SYNOPSIS),
             want_d: "",
-            want_s: "Movie \u{b7} Paused",
+            want_s: "",
         },
         Case {
             name: "paused none still hides",
@@ -764,6 +764,11 @@ fn card_spec_empty_hide() {
 /// (possibly empty) output.
 fn assert_details_from_fixture(c: &CardSpecCase, preset: &str, got: &str) {
     let r = &c.res;
+    // A movie never carries a details line: no year, no genres, no title repeat.
+    if r.is_movie {
+        assert_eq!(got, "", "{} {preset}: movie details stay empty", c.name);
+        return;
+    }
     if preset == CARD_DETAILS_TITLE {
         assert_eq!(got, "", "{} {preset}: title preset must blank", c.name);
         return;
@@ -999,12 +1004,12 @@ fn default_state_carries_synopsis_for_series() {
         got.state
     );
     assert_eq!(
-        got.details, "2024 \u{b7} Sci-Fi",
-        "movie details is year and genres"
+        got.details, "",
+        "movie details stay empty"
     );
     assert_eq!(
-        got.large_text, "Paul unites the Fremen",
-        "the movie tooltip carries the synopsis snippet"
+        got.large_text, "",
+        "the Discord hover slot is empty"
     );
     let (d, s) = default_card_spec().render(
         "Dune.Part.Two.2024.1080p.mkv - PotPlayer",
@@ -1065,10 +1070,7 @@ fn default_state_carries_synopsis_for_series() {
         "bare movie state must not duplicate the synopsis: {:?}",
         got.state
     );
-    assert_eq!(
-        got.large_text, "Paul unites the Fremen",
-        "the synopsis lives in the tooltip"
-    );
+    assert_eq!(got.large_text, "", "no synopsis on the Discord wire");
     let (d, s) = default_card_spec().render("Movie.mkv - PotPlayer", Some(&run), &bare_movie);
     assert_eq!(
         (d.as_str(), s.as_str()),
@@ -1111,9 +1113,9 @@ fn synopsis_preset_renders_inline() {
     );
 }
 
-/// S3: the opt-in SYNOPSIS preset keeps the old synopsis-bearing line shapes --
-/// clause cuts end on the word with the ellipsis terminator, long lines end at
-/// a word boundary, all within the 128-unit ceiling.
+/// S3: the opt-in SYNOPSIS preset keeps the series synopsis-bearing line shape
+/// (clause cuts end on the word with an ellipsis). Movie state stays runtime
+/// only under the same preset: no synopsis reaches a movie body line.
 #[test]
 fn synopsis_preset_keeps_old_line_shapes() {
     let run = Action {
@@ -1139,10 +1141,7 @@ fn synopsis_preset_keeps_old_line_shapes() {
             ..Resolved::default()
         },
     );
-    assert_eq!(
-        s, "Years after the battle with Earth's greatest enemy, Majin Buu\u{2026}",
-        "comma-cut preset state"
-    );
+    assert_eq!(s, "", "movie state is runtime-only even under the synopsis preset");
     let syn = "Allsafe is controlled; the Dark Army is ready to meet Elliot; the fsociety plan falls apart at midnight somehow";
     let (_, s) = syn_spec.render(
         "Show.S02E04.Episode.1080p.mkv - PotPlayer",
@@ -1169,17 +1168,7 @@ fn synopsis_preset_keeps_old_line_shapes() {
             ..Resolved::default()
         },
     );
-    assert!(
-        s.ends_with('\u{2026}'),
-        "long preset state = {s:?}, want trailing ellipsis"
-    );
-    let n = s.encode_utf16().count();
-    assert!(n <= 128, "long preset state length {n} exceeds 128: {s:?}");
-    let body = s.trim_end_matches('\u{2026}');
-    assert!(
-        body.ends_with("epic") || body.ends_with("finale"),
-        "long preset state ends mid-word: {s:?}"
-    );
+    assert_eq!(s, "2h 46m", "long movie synopsis never reaches the state line");
 }
 
 /// The slot-completeness gate: over {series, anime, movie} x {full with
@@ -1438,10 +1427,9 @@ fn slot_completeness_gate() {
                                 "{ctx}: details repeats the header"
                             );
                             assert!(
-                                !card.large_text.is_empty()
-                                    || res.synopsis.is_empty()
-                                    || !res.synopsis_is_work,
-                                "{ctx}: large_text blank"
+                                card.large_text.is_empty(),
+                                "{ctx}: Discord hover slot must stay empty: {:?}",
+                                card.large_text
                             );
                             if poster {
                                 assert_eq!(
@@ -1455,40 +1443,39 @@ fn slot_completeness_gate() {
                                     card.large_image
                                 );
                             }
-                            if spreset == CARD_STATE_NONE {
-                                assert!(
-                                    card.state.is_empty(),
-                                    "{ctx}: none state = {:?}, want empty",
-                                    card.state
-                                );
-                            } else if kind.is_movie
-                                && spreset == CARD_STATE_DEFAULT
-                                && card.state.is_empty()
-                            {
-                                if !playing {
+                            if kind.is_movie {
+                                // A movie state is runtime-only under every preset,
+                                // except `none`, which hides the line entirely.
+                                if spreset == CARD_STATE_NONE {
                                     assert!(
-                                        card.details.ends_with(PAUSED_MARKER),
-                                        "{ctx}: paused movie with empty state must park the marker on the details, got {:?}/{:?}",
-                                        card.details,
+                                        card.state.is_empty(),
+                                        "{ctx}: none hides the movie state: {:?}",
                                         card.state
                                     );
+                                } else if res.length.is_empty() {
+                                    assert!(
+                                        card.state.is_empty(),
+                                        "{ctx}: no runtime means no movie state: {:?}",
+                                        card.state
+                                    );
+                                } else {
+                                    assert!(
+                                        card.state.starts_with(&crate::rp_text(&res.length, 128)),
+                                        "{ctx}: movie state must lead with the runtime: {:?}",
+                                        card.state
+                                    );
+                                    if !playing {
+                                        assert!(
+                                            card.state.ends_with(PAUSED_MARKER),
+                                            "{ctx}: paused movie state keeps the marker: {:?}",
+                                            card.state
+                                        );
+                                    }
                                 }
-                            } else if kind.is_movie
-                                && (spreset == CARD_STATE_TAG || spreset == CARD_STATE_SYNOPSIS)
-                                && card.state.is_empty()
-                                && res.synopsis.is_empty()
-                                && res.year <= 0
-                                && res.genres.is_empty()
-                                && res.length.is_empty()
-                            {
+                                assert_eq!(card.details, "", "{ctx}: movie details stay empty");
+                            } else if spreset == CARD_STATE_NONE || card.state.is_empty() {
                                 assert!(
-                                    playing,
-                                    "{ctx}: paused header-equal movie state = {:?}, want Paused",
-                                    card.state
-                                );
-                            } else if !kind.is_movie && card.state.is_empty() {
-                                assert!(
-                                    playing,
+                                    spreset == CARD_STATE_NONE || playing,
                                     "{ctx}: paused series state = {:?}, want Paused",
                                     card.state
                                 );
@@ -1503,10 +1490,14 @@ fn slot_completeness_gate() {
                                     );
                                 }
                             }
+                            assert!(
+                                card.large_text.is_empty(),
+                                "{ctx}: Discord hover slot must stay empty: {:?}",
+                                card.large_text
+                            );
                             for (slot, line, budget) in [
                                 ("name", card.name.as_str(), 128usize),
                                 ("details", card.details.as_str(), 128usize),
-                                ("large_text", card.large_text.as_str(), 128usize),
                             ] {
                                 let n = line.encode_utf16().count();
                                 assert!(
@@ -1531,13 +1522,11 @@ fn slot_completeness_gate() {
                             if (vlabel == "nospace" || vlabel == "cjk")
                                 && spreset != CARD_STATE_NONE
                             {
-                                if !kind.is_movie {
-                                    assert!(
-                                        card.large_text.ends_with('\u{2026}'),
-                                        "{ctx}: large_text = {:?}, want trailing ellipsis",
-                                        card.large_text
-                                    );
-                                }
+                                assert!(
+                                    card.large_text.is_empty(),
+                                    "{ctx}: large_text stays empty for long prose: {:?}",
+                                    card.large_text
+                                );
                                 if state_carries_synopsis(&card.state, &res.synopsis) {
                                     if playing {
                                         assert!(
@@ -1556,26 +1545,10 @@ fn slot_completeness_gate() {
                             }
                             if vlabel == "sentence" && spreset != CARD_STATE_NONE && !kind.is_movie
                             {
-                                let want = "x".repeat(120) + "\u{2026}";
-                                assert_eq!(
-                                    card.large_text, want,
-                                    "{ctx}: large_text, want the cut sentence body plus the ellipsis"
-                                );
-                                assert!(
-                                    card.large_text.contains('\u{2026}'),
-                                    "{ctx}: large_text = {:?}, want the explicit ellipsis",
-                                    card.large_text
-                                );
+                                assert_eq!(card.large_text, "", "{ctx}: hover slot stays empty");
                             }
                             if !res.synopsis.is_empty() {
-                                if !kind.is_movie {
-                                    assert_gate_signal(
-                                        "large_text",
-                                        &card.large_text,
-                                        &res.synopsis,
-                                        &ctx,
-                                    );
-                                }
+                                assert_eq!(card.large_text, "", "{ctx}: hover slot stays empty");
                                 if spreset != CARD_STATE_NONE
                                     && state_carries_synopsis(&card.state, &res.synopsis)
                                 {
@@ -1776,7 +1749,7 @@ fn kept_line_combos_compose_without_repeating_the_header() {
         "series episode+synopsis"
     );
     let card = compose_card(MOVIE_RAW, Some(&run), &movie, true, &default_card_spec());
-    assert_eq!(card.details, "2024 \u{b7} Sci-Fi", "movie default details");
+    assert_eq!(card.details, "", "movie default details stay empty");
     assert_eq!(card.state, "2h 46m", "movie default state");
     assert_eq!(card.name, "Dune: Part Two", "the header keeps the title");
     assert!(
@@ -1789,8 +1762,5 @@ fn kept_line_combos_compose_without_repeating_the_header() {
         state: CARD_STATE_SYNOPSIS.to_string(),
     };
     let card = compose_card(MOVIE_RAW, Some(&run), &movie, true, &kept);
-    assert_eq!(
-        card.state, "Sci-Fi \u{b7} 2h 46m \u{b7} Paul unites the Fremen",
-        "movie synopsis state"
-    );
+    assert_eq!(card.state, "2h 46m", "movie synopsis state is runtime only");
 }

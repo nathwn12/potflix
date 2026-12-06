@@ -24,7 +24,7 @@ pub fn clear_cache_status(titles: i32, records: i32) -> String {
 
 /// `clearMetadataStatus` (`go\settings_sections.go:57`).
 pub const CLEAR_METADATA_STATUS: &str =
-    "Cleared metadata cache - titles refetch on the next scan; the file index is kept.";
+    "Cleared resolved metadata entries and saved search answers - artwork blobs and the file index are kept.";
 
 /// `clearIndexStatus` (`go\settings_sections.go:61`).
 #[must_use]
@@ -233,16 +233,20 @@ pub fn clear_library_cache(
 }
 
 /// `clearMetadataCache` (`go\settings_sections.go:217`). The clear's SCOPE is
-/// every saved match the app holds, not one file: the metadata store AND the
-/// picker's own answer cache ([`metadata::search_cache_clear_at`]), which
-/// answers a typed search with no network at all. Clearing only the store left
-/// the picker replaying `search-cache.json`, so the owner's "Drop every saved
-/// match" visibly did nothing until that file happened to be replaced.
+/// the saved answers: resolved metadata entries in the store and the picker's
+/// own saved search answers ([`metadata::search_cache_clear_at`]), which answer
+/// a typed search with no network at all. Clearing only the store left the
+/// picker replaying `search-cache.json`; clearing the whole meta root instead
+/// also deleted the `meta/artwork/<hash>.img` blobs, so a live card lost its
+/// poster until someone searched again. [`metadata::cache::clear_cache_entries`]
+/// empties the store and leaves its directory, and therefore the blobs, whole.
 ///
 /// Both locations are explicit, so a test drives temp paths and can never
-/// delete the owner's real cache.
+/// delete the owner's real cache. The file index is never touched here.
 pub fn clear_metadata_cache(meta_dir: &str, search_cache: &Path) -> Result<(), repair::Error> {
-    metadata::cache::clear_cache(meta_dir).map_err(|e| repair::Error::new(e.message()))?;
+    metadata::cache::clear_cache_entries(meta_dir)
+        .map(|_| ())
+        .map_err(|e| repair::Error::new(e.message()))?;
     metadata::search_cache_clear_at(search_cache).map_err(|e| repair::Error::new(e.message()))
 }
 
@@ -393,7 +397,7 @@ pub fn confirm_clear(owner: HWND, title: &str, text: &str) -> bool {
 /// `clearMetadataConfirmText` (`go\settings_sections.go:373`).
 #[must_use]
 pub fn clear_metadata_confirm_text() -> &'static str {
-    "Delete every cached title? They will be fetched again from the internet. Your folders and the file index are kept."
+    "Delete resolved metadata entries and saved search answers? Artwork blobs, your folders and the file index are kept."
 }
 
 /// `clearIndexConfirmText` (`go\settings_sections.go:377`).
@@ -950,17 +954,40 @@ mod tests {
         assert!(err.is_ok(), "missing index must not error");
     }
 
-    /// `QA4-D1` (cache scope): "Clear metadata" promises "Drop every saved
-    /// match", and the picker's own saved answers are part of that set -- a
-    /// stored search answers a typed query with no network at all. Pre-fix the
-    /// action cleared the metadata store only, so `search-cache.json` kept
-    /// serving the very rows the user just cleared.
+    /// `QA4-D1` (cache scope): "Clear metadata" drops the saved answers, but
+    /// the artwork blobs beside the store are not answers. Removing the whole
+    /// meta root used to blank a live card's poster; the clear must leave the
+    /// `artwork` directory intact while dropping both the resolved metadata
+    /// entries and the picker's `search-cache.json` answers.
     #[test]
-    fn clear_metadata_cache_drops_the_pickers_saved_answers() {
+    fn clear_metadata_cache_drops_answers_but_keeps_artwork() {
         let scratch = Scratch::new("clear-meta-search");
         let meta = scratch.path().join("meta");
         std::fs::create_dir_all(&meta).unwrap();
+        let meta_s = meta.to_string_lossy().into_owned();
         let key = "the office|2005|series";
+        metadata::cache::cache_put_raw(
+            &meta_s,
+            key,
+            format!(
+                "{{\"key\":\"{key}\",\"schema\":{},\"media\":{{\"title\":\"The Office\"}}}}",
+                metadata::cache::CACHE_SCHEMA
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+        assert!(metadata::cache::cache_has(&meta_s, key), "fixture: stored entry");
+
+        let url = "https://example.com/office-poster.bmp";
+        let blob = crate::artwork::cache_path(url)
+            .file_name()
+            .map(std::ffi::OsStr::to_os_string)
+            .map(|name| meta.join("artwork").join(name))
+            .unwrap();
+        std::fs::create_dir_all(blob.parent().unwrap()).unwrap();
+        std::fs::write(&blob, b"seeded cover bytes").unwrap();
+        assert!(blob.is_file(), "fixture: artwork blob under meta");
+
         let path = scratch.path().join("search-cache.json");
         let rows = [metadata::Candidate {
             kind: metadata::Kind::SERIES,
@@ -981,11 +1008,19 @@ mod tests {
             "fixture: the picker cache holds one saved answer"
         );
 
-        clear_metadata_cache(&meta.to_string_lossy(), &path).expect("ClearMetadataCache");
+        clear_metadata_cache(&meta_s, &path).expect("ClearMetadataCache");
 
+        assert!(
+            !metadata::cache::cache_has(&meta_s, key),
+            "resolved metadata entries must be dropped"
+        );
         assert!(
             metadata::SearchCache::load_from(&path).get(key).is_none(),
             "the picker still serves its saved answer after Clear metadata"
+        );
+        assert!(
+            blob.is_file() && std::fs::read(&blob).unwrap() == b"seeded cover bytes",
+            "Clear metadata must keep artwork blobs and their bytes"
         );
     }
 

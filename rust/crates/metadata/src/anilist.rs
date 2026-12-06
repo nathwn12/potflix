@@ -698,3 +698,32 @@ mod episode_count_tests {
         assert_eq!(media.episode_count, 0);
     }
 }
+
+#[cfg(test)]
+mod poster_variant_tests {
+    use super::{AnilistCover, AnilistMedia, Kind, anilist_media};
+
+    #[test]
+    fn anilist_prefers_cover_extra_large() {
+        let media = AnilistMedia {
+            cover_image: Some(AnilistCover {
+                extra_large: "https://example.com/extra-large.jpg".to_string(),
+                large: "https://example.com/large.jpg".to_string(),
+            }),
+            banner_image: "https://example.com/banner.jpg".to_string(),
+            ..AnilistMedia::default()
+        };
+        let out = anilist_media(&media, "Show".to_string(), Kind::SERIES);
+        assert_eq!(out.artwork, "https://example.com/extra-large.jpg");
+
+        let large_only = AnilistMedia {
+            cover_image: Some(AnilistCover {
+                extra_large: String::new(),
+                large: "https://example.com/large.jpg".to_string(),
+            }),
+            ..AnilistMedia::default()
+        };
+        let out = anilist_media(&large_only, "Show".to_string(), Kind::SERIES);
+        assert_eq!(out.artwork, "https://example.com/large.jpg");
+    }
+}

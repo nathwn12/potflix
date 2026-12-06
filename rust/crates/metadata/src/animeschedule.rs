@@ -16,6 +16,22 @@ use crate::urlutil::query_escape;
 /// below so a test server takes the bare host).
 pub const ANIMESCHEDULE_DEFAULT_BASE: &str = "https://animeschedule.net";
 
+/// The documented base for `imageVersionRoute` slugs. The API docs give the
+/// slug separately from the site host: appending it to the site host 404s,
+/// while this CDN serves the poster (verified live on `Frieren`).
+pub const ANIMESCHEDULE_IMAGE_CDN: &str =
+    "https://img.animeschedule.net/production/assets/public/img/";
+
+/// A relative poster slug against the documented image CDN. Absolute http(s)
+/// URLs pass through untouched; a leading slash on a slug is harmless.
+fn cdn_poster(s: &str) -> String {
+    normalize_url(&format!(
+        "{}{}",
+        ANIMESCHEDULE_IMAGE_CDN,
+        s.trim().trim_start_matches('/')
+    ))
+}
+
 /// `animescheduleSource`.
 pub struct AnimescheduleSource {
     base: String,
@@ -133,7 +149,7 @@ fn genres_field(value: &serde_json::Value) -> String {
     String::new()
 }
 
-fn poster_field(base: &str, value: &serde_json::Value) -> String {
+fn poster_field(value: &serde_json::Value) -> String {
     for key in [
         "poster",
         "posterImage",
@@ -155,10 +171,7 @@ fn poster_field(base: &str, value: &serde_json::Value) -> String {
             if s.starts_with("http://") || s.starts_with("https://") {
                 return normalize_url(s);
             }
-            if s.starts_with('/') {
-                return normalize_url(&format!("{base}{s}"));
-            }
-            return normalize_url(&format!("{base}/{s}"));
+            return cdn_poster(s);
         }
         if let Some(obj) = found.as_object() {
             for inner in ["original", "large", "url", "src"] {
@@ -169,10 +182,7 @@ fn poster_field(base: &str, value: &serde_json::Value) -> String {
                     if s.starts_with("http://") || s.starts_with("https://") {
                         return normalize_url(s);
                     }
-                    if s.starts_with('/') {
-                        return normalize_url(&format!("{base}{s}"));
-                    }
-                    return normalize_url(&format!("{base}/{s}"));
+                    return cdn_poster(s);
                 }
             }
         }
@@ -262,13 +272,37 @@ fn year_field(value: &serde_json::Value) -> i32 {
     0
 }
 
+/// The live API carries `mediaTypes` as ONE category object
+/// (`{"name":"Movie","route":"movie"}`), while older answers carry an array
+/// of those objects or a plain string. All three spellings must classify a
+/// movie row as a movie so the picker and the chain see its own kind before
+/// any episode question is asked.
 fn kind_field(value: &serde_json::Value) -> Kind {
-    for key in ["type", "format", "subtype", "kind", "mediaType"] {
-        if let Some(found) = value.get(key)
-            && let Some(s) = found.as_str()
-            && s.trim().eq_ignore_ascii_case("movie")
-        {
+    let movie = |s: &str| s.trim().eq_ignore_ascii_case("movie");
+    let category_is_movie = |obj: &serde_json::Map<String, serde_json::Value>| {
+        ["name", "route", "title"]
+            .iter()
+            .any(|k| obj.get(*k).and_then(|v| v.as_str()).is_some_and(movie))
+    };
+    for key in ["type", "format", "subtype", "kind", "mediaType", "mediaTypes"] {
+        let Some(found) = value.get(key) else {
+            continue;
+        };
+        if let Some(s) = found.as_str() && movie(s) {
             return Kind::MOVIE;
+        }
+        if let Some(obj) = found.as_object() && category_is_movie(obj) {
+            return Kind::MOVIE;
+        }
+        if let Some(arr) = found.as_array() {
+            for item in arr {
+                if let Some(s) = item.as_str() && movie(s) {
+                    return Kind::MOVIE;
+                }
+                if let Some(obj) = item.as_object() && category_is_movie(obj) {
+                    return Kind::MOVIE;
+                }
+            }
         }
     }
     Kind::SERIES
@@ -337,7 +371,7 @@ fn entry_from_value(base: &str, value: &serde_json::Value) -> Option<ScheduleEnt
         aliases,
         year: year_field(value),
         synopsis,
-        poster: poster_field(base, value),
+        poster: poster_field(value),
         genres: genres_field(value),
         kind: kind_field(value),
         page_url,
@@ -522,7 +556,9 @@ mod tests {
 
     /// Recorded `/api/v3/anime` fixture: array shape with the documented
     /// fields plus genre/poster spellings the tolerant parser must accept.
-    const SCHEDULE_FIXTURE: &str = r#"[{"id":"21","title":"One Piece","premier":"1999-10-20","episodes":1000,"description":"Pirates chase the ultimate treasure.","season":{"title":"Fall 1999"},"imageVersionRoute":"/images/one-piece.jpg","genres":[{"name":"Action"},{"name":"Adventure"}]},{"id":"5114","title":"Fullmetal Alchemist: Brotherhood","premier":"2009-04-05","episodes":64,"description":"Two brothers seek the stone.","season":{"title":"Spring 2009"},"imageVersionRoute":"https://cdn.animeschedule.net/images/fma.jpg","genres":["Action","Drama"]}]"#;
+    /// Recorded shape from the live `/api/v3/anime` answer: a versioned CDN
+    /// slug, category-object `mediaTypes`, and one movie row.
+    const SCHEDULE_FIXTURE: &str = r#"[{"id":"21","title":"One Piece","premier":"1999-10-20","episodes":1000,"description":"Pirates chase the ultimate treasure.","season":{"title":"Fall 1999"},"imageVersionRoute":"anime/jpg/default/one-piece-abc123.jpg","mediaTypes":[{"name":"TV","route":"tv"}],"genres":[{"name":"Action"},{"name":"Adventure"}]},{"id":"5114","title":"Fullmetal Alchemist: Brotherhood","premier":"2009-04-05","episodes":64,"description":"Two brothers seek the stone.","season":{"title":"Spring 2009"},"imageVersionRoute":"https://cdn.animeschedule.net/images/fma.jpg","genres":["Action","Drama"]},{"id":"5115","title":"Sen to Chihiro no Kamikakushi","premier":"2001-07-20","description":"A girl wanders the spirit world.","imageVersionRoute":"anime/jpg/default/sen-to-chihiro-7706878438.jpg","mediaTypes":[{"name":"Movie","route":"movie"}],"genres":["Fantasy"]}]"#;
 
     fn server() -> FakeServer {
         FakeServer::start(|req: &Request| match req.path.as_str() {
@@ -551,12 +587,11 @@ mod tests {
         assert_eq!(media.year, 1999);
         assert_eq!(media.kind, Kind::SERIES);
         assert!(!media.synopsis.is_empty());
-        assert!(
-            media.artwork.starts_with("https://"),
-            "poster = {:?}",
-            media.artwork
+        assert_eq!(
+            media.artwork,
+            "https://img.animeschedule.net/production/assets/public/img/anime/jpg/default/one-piece-abc123.jpg",
+            "the imageVersionRoute slug must use the documented CDN"
         );
-        assert!(media.artwork.contains("one-piece.jpg"));
         assert!(media.genres.contains("Action"));
         assert_eq!(source.path(), SearchPath::Anime);
         let rows = source.find_all(&cancel, &q).expect("find_all");
@@ -579,8 +614,76 @@ mod tests {
         );
     }
 
-    /// LIVE: the real AnimeSchedule endpoint answers `Frieren` with year,
-    /// poster and description. Real network, real input.
+    /// The LIVE `mediaTypes` shape is ONE category object, not an array. A
+    /// movie row with that object still has to classify as a movie.
+    #[test]
+    fn kind_field_accepts_live_mediatypes_object() {
+        let live = serde_json::json!({"mediaTypes": {"name": "Movie", "route": "movie"}});
+        assert_eq!(kind_field(&live), Kind::MOVIE);
+    }
+
+    /// The live `mediaTypes` array of category objects classifies a movie row;
+    /// its poster slug rides the same CDN as a series row.
+    #[test]
+    fn animeschedule_mediatypes_movie_row_uses_the_image_cdn() {
+        let server = server();
+        let source = AnimescheduleSource::new(server.url(), http_client());
+        let rows = source
+            .find_all(
+                &Cancel::background(),
+                &Query {
+                    kind: Kind::SERIES,
+                    title: "Sen to Chihiro no Kamikakushi".to_string(),
+                    ..Query::default()
+                },
+            )
+            .expect("find_all movie row");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].kind, Kind::MOVIE);
+        assert_eq!(
+            rows[0].artwork,
+            "https://img.animeschedule.net/production/assets/public/img/anime/jpg/default/sen-to-chihiro-7706878438.jpg"
+        );
+        assert_eq!(rows[0].year, 2001);
+    }
+
+    /// The current live payload: `mediaTypes` is ONE category object, not the
+    /// array the older fixture uses. The movie row otherwise matches it.
+    const SCHEDULE_OBJECT_FIXTURE: &str = r#"[{"id":"5115","title":"Sen to Chihiro no Kamikakushi","premier":"2001-07-20","description":"A girl wanders the spirit world.","imageVersionRoute":"anime/jpg/default/sen-to-chihiro-7706878438.jpg","mediaTypes":{"name":"Movie","route":"movie"},"genres":["Fantasy"]}]"#;
+
+    fn object_server() -> FakeServer {
+        FakeServer::start(|req: &Request| match req.path.as_str() {
+            "/api/v3/anime" => Response::json(SCHEDULE_OBJECT_FIXTURE),
+            _ => Response::error(404, "not found"),
+        })
+    }
+
+    /// The live object shape reaches the same movie verdict as the array
+    /// fixture: parser, year and CDN poster all survive the spelling change.
+    #[test]
+    fn animeschedule_live_object_mediatypes_movie_row() {
+        let server = object_server();
+        let source = AnimescheduleSource::new(server.url(), http_client());
+        let rows = source
+            .find_all(
+                &Cancel::background(),
+                &Query {
+                    kind: Kind::SERIES,
+                    title: "Sen to Chihiro no Kamikakushi".to_string(),
+                    ..Query::default()
+                },
+            )
+            .expect("find_all live object movie row");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].kind, Kind::MOVIE, "object mediaTypes must mean movie");
+        assert_eq!(rows[0].year, 2001);
+        assert_eq!(
+            rows[0].artwork,
+            "https://img.animeschedule.net/production/assets/public/img/anime/jpg/default/sen-to-chihiro-7706878438.jpg"
+        );
+    }
+
+    /// LIVE: the real AnimeSchedule endpoint answers `Frieren` with year,    /// poster and description. Real network, real input.
     #[test]
     #[ignore = "live network; run with --ignored"]
     fn animeschedule_live_frieren_round_trip() {

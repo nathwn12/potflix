@@ -1,5 +1,148 @@
+use crate::context::resolve_query;
 use crate::parse::{date_year, parse, parse_raw};
 use crate::types::{Kind, Query};
+
+/// The six library shapes the resolver must classify, as one table. A row
+/// without a path goes through `parse_raw`; a row with one goes through
+/// `resolve_query` (the folder supplies the show and, for a bare-number file,
+/// the season). The two `tv-multiple-seasons` rows deliberately use the SAME
+/// raw filename (`05.mkv`) under different `Season N` folders: that is the
+/// shape the path-aware cache must not collapse into one title-only key.
+///
+/// Documented limitations, deliberately NOT encoded as passing expectations
+/// and NOT fixed here (changing `parse.rs` semantics would require a
+/// CACHE_SCHEMA bump, which is outside this lane):
+///   * `Madagascar 3 Europes Most Wanted 2012.mkv` currently resolves to
+///     SERIES "Madagascar" E3 (absolute), not MOVIE "Madagascar 3". The
+///     numbered-sequel row below uses a shape the current parser handles
+///     (`Now You See Me 2 (2016)`), not a silent expectation change.
+///   * `[Group] Show S02 - 01 (1080p)` keeps "S02" in the title and reads as
+///     absolute E1; the anime season-tagged row below uses the SxxEyy shape.
+///   * The reported `Cars 3 (2017) (1080p...)` -> "Cars" E3 was NOT
+///     reproducible: the current parser yields MOVIE "Cars 3", year 2017 for
+///     the parenthesised-year spellings tried. No expectation was changed.
+#[test]
+fn parse_six_shape_matrix() {
+    let cases: &[(&str, &str, &str, Query)] = &[
+        (
+            "movie-singular",
+            "Inception (2010).mkv",
+            "",
+            Query {
+                kind: Kind::MOVIE,
+                title: "Inception".into(),
+                year: 2010,
+                ..Query::default()
+            },
+        ),
+        (
+            "movie-sequel-variant",
+            "Now You See Me 2 (2016).mkv",
+            "",
+            Query {
+                kind: Kind::MOVIE,
+                title: "Now You See Me 2".into(),
+                year: 2016,
+                ..Query::default()
+            },
+        ),
+        (
+            "tv-single-season",
+            "Show.S01E02.Pilot.1080p.mkv",
+            "",
+            Query {
+                kind: Kind::SERIES,
+                title: "Show".into(),
+                season: 1,
+                episode: 2,
+                ..Query::default()
+            },
+        ),
+        (
+            "tv-multiple-seasons",
+            "05.mkv",
+            r"M:\2SERIES\Show\Season 1\05.mkv",
+            Query {
+                kind: Kind::SERIES,
+                title: "Show".into(),
+                season: 1,
+                episode: 5,
+                ..Query::default()
+            },
+        ),
+        (
+            "tv-multiple-seasons",
+            "05.mkv",
+            r"M:\2SERIES\Show\Season 2\05.mkv",
+            Query {
+                kind: Kind::SERIES,
+                title: "Show".into(),
+                season: 2,
+                episode: 5,
+                ..Query::default()
+            },
+        ),
+        (
+            "anime-series",
+            "[SubsPlease] Frieren - 01 (1080p).mkv",
+            "",
+            Query {
+                kind: Kind::SERIES,
+                title: "Frieren".into(),
+                episode: 1,
+                absolute: true,
+                ..Query::default()
+            },
+        ),
+        (
+            "anime-series",
+            "Frieren.S02E01.1080p.mkv",
+            "",
+            Query {
+                kind: Kind::SERIES,
+                title: "Frieren".into(),
+                season: 2,
+                episode: 1,
+                ..Query::default()
+            },
+        ),
+        (
+            "anime-movie",
+            "[Anime Time] Dragon Ball Super Movie 01 - Broly.mkv",
+            "",
+            Query {
+                kind: Kind::MOVIE,
+                title: "Dragon Ball Super: Broly".into(),
+                ..Query::default()
+            },
+        ),
+        (
+            "anime-movie",
+            "[Anime Time] Dragon Ball Super Movie 02.mkv",
+            "",
+            Query {
+                kind: Kind::MOVIE,
+                title: "Dragon Ball Super".into(),
+                ..Query::default()
+            },
+        ),
+    ];
+    let mut shapes = std::collections::BTreeSet::new();
+    for (shape, raw, path, want) in cases {
+        let got = if path.is_empty() {
+            parse_raw(raw)
+        } else {
+            resolve_query(raw, path)
+        };
+        assert_eq!(&got, want, "shape {shape}: raw={raw:?} path={path:?}");
+        shapes.insert(*shape);
+    }
+    assert_eq!(
+        shapes.len(),
+        6,
+        "matrix must cover exactly six shapes, got {shapes:?}"
+    );
+}
 
 /// Shorthand for the Go table rows: a query with only the named fields set.
 fn q(kind: Kind, title: &str) -> Query {

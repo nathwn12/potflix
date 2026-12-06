@@ -20,7 +20,7 @@ pub use windows_sys::Win32::UI::Shell::{
 pub use windows_sys::Win32::Graphics::Gdi::{BeginPaint, DrawTextW, EndPaint, UpdateWindow};
 pub use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 pub use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetClientRect, GetDlgItem, LoadCursorW, SendMessageW, SetWindowTextW, ShowWindow,
+    GetClientRect, GetDlgItem, LoadCursorW, MessageBoxW, SendMessageW, SetWindowTextW, ShowWindow,
 };
 
 pub use windows_sys::Win32::Graphics::Gdi::{
@@ -138,6 +138,28 @@ pub const MIIM_DATA: u32 = 0x0020;
 pub const MFT_STRING: u32 = 0x0000;
 pub const MFT_OWNERDRAW: u32 = 0x0100;
 pub const MFS_ENABLED: u32 = 0x0000;
+
+/// `MB_OK` with an information icon: the credits dialog has one dismissal
+/// path and no yes/no decision.
+pub const MB_OK: u32 = 0x0000_0000;
+pub const MB_ICONINFORMATION: u32 = 0x0000_0040;
+
+/// Show a modal message box. `owner` may be null; `text` and `caption` are
+/// copied into NUL-terminated buffers that live across the call.
+pub(crate) fn message_box(owner: HWND, text: &str, caption: &str) {
+    let text = utf16_z(text);
+    let caption = utf16_z(caption);
+    // SAFETY: both pointers are live, NUL-terminated UTF-16 buffers; Win32
+    // reads them only during the call. A null owner uses MB_APPLMODAL.
+    unsafe {
+        MessageBoxW(
+            owner,
+            text.as_ptr(),
+            caption.as_ptr(),
+            MB_OK | MB_ICONINFORMATION,
+        );
+    }
+}
 
 /// `WM_MEASUREITEM` / `WM_DRAWITEM`: sent to the menu-owner window for each
 /// owner-drawn item before display and on every paint.

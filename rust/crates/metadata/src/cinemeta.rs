@@ -100,6 +100,33 @@ struct CinemetaMetaResp {
     meta: Option<CinemetaDetails>,
 }
 
+/// The provider's poster service offers three sizes for one IMDb id. Measured
+/// live on two ids (2026-12-06): small 300x450, medium 500x750, large
+/// 780x1170, all real images. Cinemeta's `/meta` still advertises the small
+/// URL, so the larger variant is derived from that same documented path.
+const METAHUB_SMALL_POSTER: &str = "https://images.metahub.space/poster/small/";
+const METAHUB_LARGE_POSTER: &str = "https://images.metahub.space/poster/large/";
+
+/// Prefer the largest usable poster variant in a format GDI+ can decode.
+/// Only a metahub `small/.../img` or `large/.../img` URL is rewritten to
+/// `large/.../img.jpg`: the bare `/img` answers WebP on this host, while
+/// `/img.jpg` is a JPEG that decodes. An arbitrary poster URL from a test
+/// server or a future provider response is left alone.
+fn cinemeta_poster(poster: &str) -> String {
+    let url = poster.trim();
+    let id = url
+        .strip_prefix(METAHUB_SMALL_POSTER)
+        .or_else(|| url.strip_prefix(METAHUB_LARGE_POSTER))
+        .and_then(|rest| rest.strip_suffix("/img"));
+    let Some(id) = id else {
+        return normalize_url(url);
+    };
+    if id.is_empty() || id.contains('/') || id.contains('?') || id.contains('#') {
+        return normalize_url(url);
+    }
+    format!("{METAHUB_LARGE_POSTER}{id}/img.jpg")
+}
+
 /// `releaseYear`: the leading year of a catalog `releaseInfo` (`"2010"` or
 /// `"2008-2013"`) or a meta `year` (`"2010"`); 0 when unknown.
 fn release_year(s: &str) -> i32 {
@@ -267,7 +294,7 @@ impl CinemetaSource {
             kind: Kind::MOVIE,
             title: title.to_string(),
             year,
-            artwork: normalize_url(&details.poster),
+            artwork: cinemeta_poster(&details.poster),
             synopsis: cap_synopsis(&strip_html(&details.description)),
             genres: join_genres(&details.genre),
             length: runtime_length(runtime_minutes(&details.runtime)),
@@ -359,7 +386,7 @@ fn series_media(q: &Query, picked: &CinemetaMeta, details: CinemetaDetails) -> O
         kind: Kind::SERIES,
         title: title.to_string(),
         year,
-        artwork: normalize_url(&details.poster),
+        artwork: cinemeta_poster(&details.poster),
         synopsis: cap_synopsis(&strip_html(&details.description)),
         genres: join_genres(&details.genre),
         length: String::new(),
@@ -453,5 +480,31 @@ fn catalog_media(meta: &CinemetaMeta, kind: Kind) -> Media {
         episodes: Vec::new(),
         fetched_at: crate::timefmt::now_rfc3339(),
         ..Media::default()
+    }
+}
+
+#[cfg(test)]
+mod poster_variant_tests {
+    use super::cinemeta_poster;
+
+    #[test]
+    fn cinemeta_poster_requests_the_jpeg_variant() {
+        assert_eq!(
+            cinemeta_poster("https://images.metahub.space/poster/small/tt1375666/img"),
+            "https://images.metahub.space/poster/large/tt1375666/img.jpg"
+        );
+        assert_eq!(
+            cinemeta_poster("https://images.metahub.space/poster/large/tt1375666/img"),
+            "https://images.metahub.space/poster/large/tt1375666/img.jpg"
+        );
+        assert_eq!(
+            cinemeta_poster("https://images.metahub.space/poster/large/tt1375666/img.jpg"),
+            "https://images.metahub.space/poster/large/tt1375666/img.jpg"
+        );
+        assert_eq!(
+            cinemeta_poster("https://example.com/poster.jpg"),
+            "https://example.com/poster.jpg"
+        );
+        assert_eq!(cinemeta_poster(""), "");
     }
 }
