@@ -12,7 +12,10 @@ pub use windows_sys::Win32::UI::WindowsAndMessaging::{
 pub use windows_sys::Win32::Storage::FileSystem::CreateFileW;
 pub use windows_sys::Win32::System::Console::{AttachConsole, GetStdHandle};
 pub use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use std::sync::OnceLock;
+use std::sync::{
+    OnceLock,
+    atomic::{AtomicUsize, Ordering},
+};
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 
 pub use windows_sys::Win32::UI::Shell::{
@@ -46,7 +49,9 @@ type GetThreadDpiAwarenessContextFn = unsafe extern "system" fn() -> DpiAwarenes
 type GetAwarenessFromDpiAwarenessContextFn =
     unsafe extern "system" fn(DpiAwarenessContext) -> i32;
 
-static USER32_MODULE: OnceLock<usize> = OnceLock::new();
+// 0 = unresolved (or last resolution failed; next call retries). Only a
+// non-null module is stored, so a transient failure is never cached.
+static USER32_MODULE: AtomicUsize = AtomicUsize::new(0);
 static GET_DPI_FOR_WINDOW: OnceLock<Option<GetDpiForWindowFn>> = OnceLock::new();
 static GET_DPI_FOR_SYSTEM: OnceLock<Option<GetDpiForSystemFn>> = OnceLock::new();
 static GET_THREAD_DPI_AWARENESS_CONTEXT: OnceLock<Option<GetThreadDpiAwarenessContextFn>> =
@@ -56,18 +61,26 @@ static GET_AWARENESS_FROM_DPI_AWARENESS_CONTEXT: OnceLock<
 > = OnceLock::new();
 
 fn user32_module() -> usize {
-    *USER32_MODULE.get_or_init(|| {
-        let name = utf16_z("user32.dll");
-        // SAFETY: name is a NUL-terminated wide string that outlives both
-        // calls. LoadLibraryW is the fallback when user32 is not yet loaded.
-        unsafe {
-            let mut module = GetModuleHandleW(name.as_ptr());
-            if module.is_null() {
-                module = LoadLibraryW(name.as_ptr());
-            }
-            module as usize
+    let cached = USER32_MODULE.load(Ordering::Acquire);
+    if cached != 0 {
+        return cached;
+    }
+    let name = utf16_z("user32.dll");
+    // SAFETY: name is a NUL-terminated wide string that outlives both
+    // calls. LoadLibraryW is the fallback when user32 is not yet loaded.
+    let module = unsafe {
+        let mut module = GetModuleHandleW(name.as_ptr());
+        if module.is_null() {
+            module = LoadLibraryW(name.as_ptr());
         }
-    })
+        module as usize
+    };
+    if module != 0 {
+        // Concurrent first callers may both load and store the same
+        // refcounted handle value; benign, and never freed.
+        USER32_MODULE.store(module, Ordering::Release);
+    }
+    module
 }
 
 fn resolve_dpi_proc<F>(proc_name: &[u8]) -> Option<F> {
@@ -88,19 +101,31 @@ fn resolve_dpi_proc<F>(proc_name: &[u8]) -> Option<F> {
 }
 
 fn get_dpi_for_window_proc() -> Option<GetDpiForWindowFn> {
+    if user32_module() == 0 {
+        return None;
+    }
     *GET_DPI_FOR_WINDOW.get_or_init(|| resolve_dpi_proc(b"GetDpiForWindow\x00"))
 }
 
 fn get_dpi_for_system_proc() -> Option<GetDpiForSystemFn> {
+    if user32_module() == 0 {
+        return None;
+    }
     *GET_DPI_FOR_SYSTEM.get_or_init(|| resolve_dpi_proc(b"GetDpiForSystem\x00"))
 }
 
 fn get_thread_dpi_awareness_context_proc() -> Option<GetThreadDpiAwarenessContextFn> {
+    if user32_module() == 0 {
+        return None;
+    }
     *GET_THREAD_DPI_AWARENESS_CONTEXT
         .get_or_init(|| resolve_dpi_proc(b"GetThreadDpiAwarenessContext\x00"))
 }
 
 fn get_awareness_from_dpi_awareness_context_proc() -> Option<GetAwarenessFromDpiAwarenessContextFn> {
+    if user32_module() == 0 {
+        return None;
+    }
     *GET_AWARENESS_FROM_DPI_AWARENESS_CONTEXT
         .get_or_init(|| resolve_dpi_proc(b"GetAwarenessFromDpiAwarenessContext\x00"))
 }

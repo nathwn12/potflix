@@ -287,6 +287,7 @@ struct State {
     artwork_inflight: HashMap<String, Arc<Done>>,
     neg: HashMap<String, SystemTime>,
     probed: HashSet<String>,
+    race_handles: Vec<std::thread::JoinHandle<()>>,
 }
 
 struct Inner {
@@ -354,6 +355,28 @@ impl Resolver {
             .mu
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Reaps only finished race workers in the registry. A worker still
+    /// blocked in its provider keeps its handle for a later pass and never
+    /// blocks the current lookup. A panicked worker joins as Err and is
+    /// discarded.
+    pub(crate) fn reap_race_threads(&self) {
+        let mut handles = {
+            let mut state = self.lock();
+            std::mem::take(&mut state.race_handles)
+        };
+        let mut pending: Vec<std::thread::JoinHandle<()>> = Vec::new();
+        for handle in handles.drain(..) {
+            if handle.is_finished() {
+                let _ = handle.join();
+            } else {
+                pending.push(handle);
+            }
+        }
+        if !pending.is_empty() {
+            self.lock().race_handles.extend(pending);
+        }
     }
 
     fn log(&self, message: &str) {
@@ -679,17 +702,40 @@ impl Resolver {
         Ok((resolve_from_media(&media, q), false))
     }
 
+    /// Removes one cache entry from memory and disk under the State lock, so
+    /// the delete is serialized against the probed-live revalidation path and
+    /// a probe-warmed entry never survives its own delete. The disk delete
+    /// runs under the lock; callers are infrequent clears, never a hot lookup
+    /// path. An absent or empty key is a no-op, and a disk error leaves memory
+    /// untouched.
+    pub fn cache_delete(&self, key: &str) -> Result<(), Error> {
+        let mut state = self.lock();
+        let _ = crate::cache::cache_delete(&self.inner.dir, key)?;
+        state.mem.remove(key);
+        state.neg.remove(key);
+        state.probed.remove(key);
+        Ok(())
+    }
+
     /// `(*Resolver).CacheLive`: probes the resolver's own cache directory for a
-    /// valid live answer to `key`.
+    /// header-live answer to `key`. The [`cache_live`] gate reads only the
+    /// record header (key, schema, not_found, checked_at freshness, and media
+    /// source). Corrupt non-header payloads still report live here and heal on
+    /// the next full lookup. See [`Resolver::probe_cache`].
     pub fn cache_live(&self, key: &str) -> bool {
         cache_live(&self.inner.dir, key)
     }
 
     /// `ProbeCache`: whether `key` has a live cache answer without ever fetching,
     /// warming the in-memory fast path so a later lookup for the same key is
-    /// served without another store read. The verdict matches [`cache_live`]
-    /// exactly; only the side effect differs. Warmed entries are marked probed so
-    /// an entry removed after the probe is never served from memory.
+    /// served without another store read. This verdict is stricter than
+    /// [`cache_live`]: the entry is fully decoded here, so a header-valid entry
+    /// with a corrupt episode payload reports false here while `cache_live`
+    /// reports true. That split is intentional. `cache_live` is a header gate
+    /// for scan-and-skip callers. A corrupt payload is never warmed into
+    /// memory; it falls through to a full lookup, which re-fetches and
+    /// self-heals the record. Warmed entries are marked probed so an entry
+    /// removed after the probe is never served from memory.
     pub fn probe_cache(&self, key: &str) -> bool {
         if key.is_empty() {
             return false;
@@ -732,6 +778,12 @@ impl Resolver {
     #[cfg(test)]
     pub(crate) fn neg_expiry(&self, key: &str) -> Option<SystemTime> {
         self.lock().neg.get(key).copied()
+    }
+
+    /// Registered race-worker handles not yet reaped (the reap test seam).
+    #[cfg(test)]
+    pub(crate) fn race_thread_count(&self) -> usize {
+        self.lock().race_handles.len()
     }
 }
 
@@ -1067,6 +1119,7 @@ impl Resolver {
     /// walk; two or more sources race concurrently under the priority and
     /// grace rules in fetch_chain_race.
     fn fetch_chain(&self, cancel: &Cancel, q: &Query) -> Chain {
+        self.reap_race_threads();
         let sources = self.ordered_sources(q);
         if sources.len() <= 1 {
             return self.fetch_chain_sequential(cancel, q, &sources);
@@ -1156,6 +1209,7 @@ impl Resolver {
         let start = Instant::now();
         let mut scopes: Vec<Cancel> = Vec::with_capacity(n);
         let mut spawn_errors: Vec<(usize, Error)> = Vec::new();
+        let mut race_handles: Vec<std::thread::JoinHandle<()>> = Vec::new();
         for (rank, source) in sources.iter().enumerate() {
             let scope = child_scope(cancel, self.inner.timeout * 4);
             scopes.push(scope.clone());
@@ -1201,9 +1255,15 @@ impl Resolver {
                     };
                     let _ = worker_tx.send(RaceMsg { rank, outcome });
                 });
-            if spawned.is_err() {
-                spawn_errors.push((rank, Error::other("metadata: source thread spawn failed")));
+            match spawned {
+                Ok(handle) => race_handles.push(handle),
+                Err(_) => {
+                    spawn_errors.push((rank, Error::other("metadata: source thread spawn failed")))
+                }
             }
+        }
+        if !race_handles.is_empty() {
+            self.lock().race_handles.extend(race_handles);
         }
         drop(tx);
         let normalized_query = normalize_title(&q.title);
@@ -1313,6 +1373,7 @@ impl Resolver {
             }
             if let Some(media) = settle {
                 cancel_scopes(&scopes);
+                self.reap_race_threads();
                 return Chain::found(media);
             }
             gate_finished
@@ -1321,6 +1382,7 @@ impl Resolver {
                 .insert(rank);
         }
         cancel_scopes(&scopes);
+        self.reap_race_threads();
         let grace_expired = remaining > 0
             && !cancelled
             && !disconnected

@@ -179,6 +179,14 @@ fn url_host_is_blocked(url: &str) -> bool {
     }
 }
 
+/// The single public-host predicate for artwork URLs: the initial fetch gate
+/// and the redirect guard judge a URL by this one rule, so a redirect onto
+/// a private, loopback, link-local, localhost or obfuscated-IP host is
+/// refused by the same check that refused it as a starting URL.
+fn artwork_url_is_public(url: &str) -> bool {
+    !url_host_is_blocked(url)
+}
+
 /// Whether `url` is an artwork URL the Discord card can actually carry: http(s)
 /// with a non-private literal host and within the wire budget. Empty/invalid
 /// answers are an absence.
@@ -192,7 +200,7 @@ pub fn is_http_url(url: &str) -> bool {
         && !rest.starts_with('/')
         && !rest.chars().any(char::is_whitespace)
         && url.len() <= 300
-        && !artwork_host_is_blocked(rest)
+        && artwork_url_is_public(url)
 }
 
 /// The cache file for one URL. It is deterministic, so a completed fetch is
@@ -322,9 +330,12 @@ pub fn unusable_url(url: &str) -> bool {
 /// One bounded GET for a cover body. Shared by the primary fetch and the
 /// single JPEG-sibling fallback so both honor the same caps and gates.
 fn fetch_cover(cancel: &Cancel, client: &HttpClient, url: &str) -> Result<Vec<u8>, String> {
-    if url_host_is_blocked(url) {
+    if !artwork_url_is_public(url) {
         return Err("artwork: blocked non-public host".to_string());
     }
+    let client = client
+        .clone()
+        .with_redirect_guard(|next| artwork_url_is_public(next));
     let response = client
         .get_with_accept(cancel, url, "image/*")
         .map_err(|e| format!("request failed: {e}"))?;
@@ -678,6 +689,22 @@ mod tests {
         for url in allowed {
             assert!(is_http_url(url), "must allow: {url}");
         }
+        for url in blocked {
+            assert!(
+                !artwork_url_is_public(url),
+                "redirect guard must block: {url}"
+            );
+        }
+        for url in allowed {
+            assert!(
+                artwork_url_is_public(url),
+                "redirect guard must allow: {url}"
+            );
+        }
+        assert!(
+            !artwork_url_is_public("file:///cover.png"),
+            "the redirect guard refuses non-http(s) targets"
+        );
         let cancel = Cancel::with_deadline(FETCH_DEADLINE);
         let client = HttpClient::new(FETCH_TIMEOUT);
         let private_url = "http://127.0.0.1/cover.jpg";

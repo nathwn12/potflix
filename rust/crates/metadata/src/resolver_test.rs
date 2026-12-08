@@ -996,6 +996,116 @@ fn probed_entry_deleted_not_served() {
     assert!(ncalls.load(Ordering::SeqCst) > 0, "want the fetch");
 }
 
+/// `TestResolverCacheDelete`: the delete removes memory, disk, and the
+/// probed mark under the State lock, so a probe-warmed entry is never served
+/// after its delete and the next lookup re-fetches.
+#[test]
+fn resolver_cache_delete_clears_mem_and_disk() {
+    let dir = TempDir::new();
+    let d = dir.path();
+    let q = show_query(1, 1);
+    let key = cache_key(&q);
+    let media = race_media("tvmaze", "Pilot");
+    cache_store(&d, &key, &media).expect("cacheStore");
+    let fake = FakeSource::new("fake");
+    let calls = fake.counter();
+    let resolver = resolver_with(&d, vec![fake.shared()]);
+    assert!(resolver.probe_cache(&key), "ProbeCache on a live positive");
+    resolver.cache_delete(&key).expect("cacheDelete");
+    assert!(!crate::cache::cache_has(&d, &key), "disk record must be gone");
+    assert!(!cache_live(&d, &key), "deleted entry must not be live");
+    assert!(!resolver.neg_suppressed(&key), "delete must clear suppression marks");
+    let res = resolver
+        .lookup_now_force_src(&Cancel::background(), &q, false)
+        .expect("lookup after delete");
+    assert!(!res.0.found, "deleted entry must never serve warmed memory");
+    assert!(
+        calls.load(Ordering::SeqCst) > 0,
+        "the lookup after delete must re-fetch"
+    );
+}
+
+/// A header-valid entry with a corrupt episode payload is live to the shallow
+/// `cache_live` header gate but is never warmed by `probe_cache`. The full
+/// decode in `probe_cache` rejects the payload, so a later lookup misses,
+/// re-fetches, and self-heals the record.
+#[test]
+fn cache_live_header_gate_ignores_corrupt_episodes() {
+    let dir = TempDir::new();
+    let d = dir.path();
+    let q = show_query(1, 1);
+    let key = cache_key(&q);
+    let media = Media {
+        source: "tvmaze".to_string(),
+        source_id: "1".to_string(),
+        kind: Kind::SERIES,
+        title: "Show".to_string(),
+        episodes: vec![Episode {
+            season: 1,
+            number: 1,
+            title: "Pilot".to_string(),
+            ..Episode::default()
+        }],
+        fetched_at: now_rfc3339(),
+        ..Media::default()
+    };
+    cache_store(&d, &key, &media).expect("cacheStore");
+    let stored = cache_record(&d, &key).expect("stored record");
+    let mut value: serde_json::Value = serde_json::from_slice(&stored).expect("stored JSON");
+    value["media"]["episodes"] = serde_json::Value::String("corrupt".to_string());
+    let raw = serde_json::to_vec(&value).expect("encode corrupt record");
+    crate::cache::cache_put_raw(&d, &key, &raw).expect("put corrupt record");
+    assert!(cache_live(&d, &key), "the header gate must stay live");
+    assert!(
+        cache_load_entry(&d, &key).is_none(),
+        "the full decode must reject the payload"
+    );
+    let resolver = Resolver::new(crate::resolver::Options {
+        dir: d.clone(),
+        sources: Some(vec![FakeSource::new("fake").shared()]),
+        offline: true,
+        ..crate::resolver::Options::default()
+    });
+    assert!(resolver.cache_live(&key), "the resolver header gate must stay live");
+    assert!(!resolver.probe_cache(&key), "probe must not warm a corrupt payload");
+    assert!(
+        resolver.resolve_cached(&q).is_none(),
+        "a corrupt payload must miss, never serve"
+    );
+}
+
+/// Finished race workers are reaped from the registry. After a completed
+/// race and a reap pass the registry is empty. Reaping joins only finished
+/// handles, so it never waits on a worker that has not finished.
+#[test]
+fn race_finished_threads_are_reaped() {
+    let dir = TempDir::new();
+    let d = dir.path();
+    let resolver = resolver_with(
+        &d,
+        vec![
+            FakeSource::new("fake-first").shared(),
+            FakeSource::new("fake-second").shared(),
+        ],
+    );
+    let res = resolver
+        .lookup_now(&Cancel::background(), &show_query(1, 1))
+        .expect("clean all-miss race");
+    assert!(!res.found, "resolution = {res:?}, want a definitive miss");
+    for _ in 0..10_000 {
+        resolver.reap_race_threads();
+        if resolver.race_thread_count() == 0 {
+            break;
+        }
+        std::thread::yield_now();
+    }
+    assert_eq!(
+        resolver.race_thread_count(),
+        0,
+        "finished race handles must be reaped"
+    );
+}
+
 /// `Source` is object-safe: the chain holds `Arc<dyn Source>`.
 #[test]
 fn source_trait_is_object_safe() {

@@ -471,6 +471,28 @@ pub fn cache_has(dir: &str, key: &str) -> bool {
     cache_record(&d, key).is_some()
 }
 
+/// `cacheDelete`: removes the single stored record for `key` and reports
+/// whether one was present. An empty key or an absent cache is a no-op, never
+/// an error, and a miss never creates the cache.
+pub fn cache_delete(dir: &str, key: &str) -> Result<bool, Error> {
+    if key.is_empty() {
+        return Ok(false);
+    }
+    let d = resolve_cache_dir(dir);
+    if d.is_empty() || !cache_exists(&d) {
+        return Ok(false);
+    }
+    let mut deleted = false;
+    with_cache_write(&d, |db| {
+        deleted = db.get(key).is_some();
+        if deleted {
+            db.delete(key)?;
+        }
+        Ok(())
+    })?;
+    Ok(deleted)
+}
+
 /// The header fields [`cache_live`] gates on; the episode table and every
 /// other `Media` field are skipped, never decoded.
 #[derive(Debug, Default, Deserialize)]
@@ -493,12 +515,18 @@ struct MediaHead {
     source: String,
 }
 
-/// `CacheLive`: whether `key` has a VALID LIVE answer in the cache under `dir`.
-/// Unlike the presence-only [`cache_has`], this decodes and validates the stored
-/// record header: a positive entry is live only while its TTL has not expired; a
-/// negative entry is live only while its TTL has not expired; corrupt /
-/// wrong-schema / wrong-key / truncated records are not. The episode table is
-/// never decoded, so its cost stays out of this boolean gate.
+/// `CacheLive`: whether `key` has a header-live answer in the cache under
+/// `dir`. Unlike the presence-only [`cache_has`], this decodes and validates
+/// only the stored record header (key, schema, not_found, checked_at
+/// freshness, and media source for positives): a positive entry is live only
+/// while its TTL has not expired, and a negative only while its TTL has not
+/// expired. Corrupt non-header fields (for example a corrupt episode payload
+/// that the full decode in [`decode_cache_entry`] rejects) do not make an
+/// entry not-live here. That header-gate semantics is intentional.
+/// Scan-and-skip callers treat the entry as live, and a later full lookup
+/// misses on the corrupt payload, re-fetches, and self-heals the record. A
+/// corrupt or truncated header, a wrong schema, and a wrong key are not live.
+/// The episode table is never decoded, so its cost stays out of this gate.
 pub fn cache_live(dir: &str, key: &str) -> bool {
     let Some(data) = cache_record(dir, key) else {
         return false;
