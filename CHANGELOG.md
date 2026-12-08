@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-12-08
+
+### Fixed
+
+- Native-script titles parse as titles, so files and folders such as `你好，李焕英.mkv` and `葬送のフリーレン` resolve instead of losing their non-ASCII letters.
+- Numeric sequels in sentence-style names keep their number in the title: `Madagascar 3 Europes Most Wanted 2012` queries with its year instead of reading as episode 3.
+- An `Episode N` word no longer takes the title: `Episode 5 2019` and `Show Episode 3 2020` name the right show and episode.
+- Season packs such as `Show.S01.COMPLETE.1080p.mkv` resolve as a series season and render one `Season 1` card, instead of a movie or a duplicated season label.
+- Folder years are handled correctly: a spaced year in a folder name stays in the title (`Show 2021`, `Blade Runner 2049`), while a release year in parentheses or dot form is stripped.
+
 ## [1.3.1] - 2026-12-08
 
 ### Added
