@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-08
+
+### Added
+
+- Bangumi in the manual `Fix match` search. A picked subject carries its episode table, so the latch resolves episodes and the cover for that subject. Bangumi stays out of automatic matching and artwork fallback.
+- Licence facts and terms links for every source in [Third-party notices](THIRD-PARTY-NOTICES.md). The README source table now points at that file instead of repeating the terms.
+
+### Changed
+
+- Retry waits end at the HTTP client's total deadline, so a provider that keeps answering `429` or `503` cannot extend a search past its timeout.
+- Bangumi search reads the v0 subject API. Theatrical subjects classify as movies from their platform field, and a subject with no public episode table keeps numbered episode stubs.
+
 ## [1.3.0] - 2026-12-06
 
 ### Added
