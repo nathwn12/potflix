@@ -3702,3 +3702,38 @@ fn wire_hover_slot_is_empty_for_every_synopsis_shape() {
         "a long work note never rides the wire tooltip"
     );
 }
+
+#[test]
+fn season_pack_card_body_is_season_label_once() {
+    const RAW: &str = "Show.S01.COMPLETE.1080p.mkv";
+    const ART: &str = "https://example.com/poster.jpg";
+    let r = Resolved {
+        series: "Show".to_string(),
+        episode_name: "Season 1".to_string(),
+        season: 1,
+        number: 0,
+        synopsis: "A season synopsis".to_string(),
+        artwork: ART.to_string(),
+        ..Resolved::default()
+    };
+
+    let act = build_activity_resolved(RAW, None, &r);
+    assert_eq!(act.name, "Show", "header is the show title");
+    assert_eq!(
+        act.details, "",
+        "details blank: the header carries the title"
+    );
+    assert_eq!(act.state, "Season 1", "state carries the season label");
+    assert_eq!(act.large_image, ART, "poster");
+    assert_eq!(
+        format!("{}{}", act.details, act.state)
+            .matches("Season 1")
+            .count(),
+        1,
+        "the season label must render once"
+    );
+
+    let (details, state) = CardSpec::default().render(RAW, None, &r);
+    assert_eq!(details, "");
+    assert_eq!(state, "Season 1");
+}
