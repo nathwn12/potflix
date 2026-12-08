@@ -1248,11 +1248,11 @@ fn chain_live_dbs_selects_beerus_2026_not_the_2015_series() {
     }
 }
 
-/// Defect 2: one erroring leg must not turn a genuine not-found into
-/// Unavailable. A chain with a real miss alongside a single failure still
-/// stores the definitive miss and returns `Ok(miss)`, not the sentinel.
+/// HIGH1/F5: a partial chain (one erroring leg beside clean misses) mints
+/// no definitive negative. The errored source may be the sole carrier, so
+/// the lookup is transient and a later lookup retries the sources.
 #[test]
-fn single_failed_leg_keeps_definitive_miss() {
+fn partial_chain_error_mints_no_definitive_negative() {
     let dir = TempDir::new();
     let d = dir.path();
     let q = Query {
@@ -1262,17 +1262,81 @@ fn single_failed_leg_keeps_definitive_miss() {
         episode: 1,
         ..Query::default()
     };
+    let key = cache_key(&q);
     let boom = FakeSource::with_error("fake-first", "boom");
+    let calls = boom.counter();
     let miss = FakeSource::new("fake-second");
     let resolver = resolver_with(&d, vec![boom.shared(), miss.shared()]);
+    let err = resolver
+        .lookup_now(&Cancel::background(), &q)
+        .expect_err("partial-chain lookup must be transient, got Ok");
+    assert!(err.is_lookup_unavailable(), "err = {err:?}");
+    assert!(err.message().contains("boom"), "err = {err:?}, want cause");
+    assert!(
+        !crate::cache::cache_has(&d, &key),
+        "partial chain persisted a negative"
+    );
+    assert!(!cache_live(&d, &key));
+    assert!(
+        !resolver.neg_suppressed(&key),
+        "partial chain set in-memory suppression"
+    );
+    let after_first = calls.load(Ordering::SeqCst);
+    let err2 = resolver
+        .lookup_now(&Cancel::background(), &q)
+        .expect_err("later lookup must retry, got Ok");
+    assert!(err2.is_lookup_unavailable(), "err2 = {err2:?}");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        after_first + 1,
+        "later lookup must retry the sources"
+    );
+}
+
+/// A clean all-miss chain still persists a definitive negative, bounded by
+/// the 24-hour NEGATIVE_TTL.
+#[test]
+fn clean_miss_persists_negative_with_short_ttl() {
+    assert_eq!(NEGATIVE_TTL, Duration::from_secs(24 * 60 * 60));
+    let dir = TempDir::new();
+    let d = dir.path();
+    let q = Query {
+        kind: Kind::SERIES,
+        title: "Clean Miss Show".to_string(),
+        season: 1,
+        episode: 1,
+        ..Query::default()
+    };
+    let key = cache_key(&q);
+    let miss = FakeSource::new("fake-miss");
+    let calls = miss.counter();
+    let resolver = resolver_with(&d, vec![miss.shared()]);
     let res = resolver
         .lookup_now(&Cancel::background(), &q)
-        .expect("one failure beside a miss must still be a miss, got Err");
+        .expect("clean miss must be Ok");
     assert!(!res.found, "resolution = {res:?}, want a definitive miss");
-    let key = cache_key(&q);
-    assert!(
-        crate::cache::cache_live(&d, &key),
-        "a genuine not-found must still persist its negative"
+    assert!(cache_live(&d, &key), "clean miss must persist its negative");
+    let entry = cache_load_entry(&d, &key).expect("clean miss must persist a negative");
+    assert!(entry.not_found, "persisted entry = {entry:?}");
+    let now = SystemTime::now();
+    assert!(crate::cache::negative_fresh(&entry.checked_at, now));
+    assert!(crate::cache::negative_fresh(
+        &entry.checked_at,
+        now + Duration::from_secs(12 * 60 * 60)
+    ));
+    assert!(!crate::cache::negative_fresh(
+        &entry.checked_at,
+        now + Duration::from_secs(25 * 60 * 60)
+    ));
+    let after_first = calls.load(Ordering::SeqCst);
+    let res2 = resolver
+        .lookup_now(&Cancel::background(), &q)
+        .expect("live negative must serve clean miss");
+    assert!(!res2.found, "resolution = {res2:?}, want a definitive miss");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        after_first,
+        "live negative must suppress refetch"
     );
 }
 

@@ -15,6 +15,15 @@ struct GraphQl<'a> {
     query: &'a str,
 }
 
+fn server_error() -> Reply {
+    Reply {
+        status: 500,
+        reason: "Internal Server Error",
+        retry_after: None,
+        body: r#"{"error":"boom"}"#.to_string(),
+    }
+}
+
 fn header_values(head: &str, name: &str) -> Vec<String> {
     head.lines()
         .filter_map(|line| {
@@ -258,24 +267,77 @@ fn retry_after_delays_the_retry() {
     assert_eq!(server.hits(), 2);
 }
 
-/// A 500 is NOT retried: only 429 is (http.go:68-70).
+/// A 500 followed by a 200 returns the 200: an idempotent GET retries a
+/// transient 5xx once, with the shared backoff.
 #[test]
-fn a_500_is_not_retried() {
-    let server = TestServer::start(vec![Reply {
-        status: 500,
-        reason: "Internal Server Error",
-        retry_after: None,
-        body: "{\"error\":\"boom\"}".to_string(),
-    }]);
+fn get_retries_a_500_then_returns_the_second_response() {
+    let server = TestServer::start(vec![server_error(), Reply::ok_json(r#"{"ok":true}"#)]);
     let client = HttpClient::new(Duration::from_secs(8));
     let response = client
         .get(&Cancel::background(), &server.url("/meta"))
         .expect("fetch");
-    assert!(decode_capped::<Meta>(response).is_err());
-    assert_eq!(server.hits(), 1, "a 500 must not be retried");
+    let meta: Meta = decode_capped(response).expect("decode");
+    assert!(meta.ok);
+    assert_eq!(server.hits(), 2, "one initial attempt plus exactly one retry");
 }
 
-/// `Retry-After` is honored but bounded by `maxRetryWait` (10 s), and the wait
+/// A persistent 500 never loops: 1 initial attempt plus 2 bounded retries,
+/// then the last 500 is handed back for `decode_capped` to report.
+#[test]
+fn persistent_5xx_stops_after_the_bounded_retries() {
+    let server = TestServer::start(vec![server_error()]);
+    let client = HttpClient::new(Duration::from_secs(8));
+    let response = client
+        .get(&Cancel::background(), &server.url("/meta"))
+        .expect("5xx is a response, not a transport error");
+    assert_eq!(response.status().as_u16(), 500);
+    let err = decode_capped::<Meta>(response).expect_err("500 must not decode");
+    assert!(
+        matches!(err, Error::Status(status) if status.as_u16() == 500),
+        "unexpected error: {err}"
+    );
+    assert_eq!(server.hits(), 3, "1 initial attempt plus 2 bounded retries");
+}
+
+/// A plain POST is NEVER retried, even on 5xx: non-idempotent calls hand
+/// the first 500 straight back.
+#[test]
+fn post_json_is_never_retried_on_5xx() {
+    let server = TestServer::start(vec![server_error(), Reply::ok_json(r#"{"ok":true}"#)]);
+    let client = HttpClient::new(Duration::from_secs(8));
+    let response = client
+        .post_json(
+            &Cancel::background(),
+            &server.url("/graphql"),
+            &GraphQl {
+                query: "query {Media}",
+            },
+        )
+        .expect("5xx is a response, not a transport error");
+    assert_eq!(response.status().as_u16(), 500);
+    assert_eq!(server.hits(), 1, "a non-idempotent POST must not retry");
+}
+
+/// A read-only search POST retries a 5xx like a GET: the idempotent opt-in
+/// applies to transient failures too.
+#[test]
+fn post_json_idempotent_retries_on_5xx() {
+    let server = TestServer::start(vec![server_error(), Reply::ok_json(r#"{"ok":true}"#)]);
+    let client = HttpClient::new(Duration::from_secs(8));
+    let response = client
+        .post_json_idempotent(
+            &Cancel::background(),
+            &server.url("/graphql"),
+            &GraphQl {
+                query: "query {Media}",
+            },
+        )
+        .expect("fetch");
+    let meta: Meta = decode_capped(response).expect("decode");
+    assert!(meta.ok);
+    assert_eq!(server.hits(), 2, "an idempotent POST retries like a GET");
+}
+
 /// is cancellable by the scope (http.go:71-87).
 #[test]
 fn retry_after_is_bounded_and_cancellable() {

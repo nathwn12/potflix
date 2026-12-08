@@ -37,7 +37,7 @@ use crate::timefmt::{now_rfc3339, parse_rfc3339};
 /// season) must re-resolve).
 /// A record whose `schema` differs is a whole-record MISS, a `not_found`
 /// record included: a repair that changes what a key SHOULD resolve to ships
-/// a bump, so no stale negative outlives the repair (the 30-day
+/// a bump, so no stale negative outlives the repair (the 24-hour
 /// [`NEGATIVE_TTL`] only bounds how long a fresh miss stays quiet, it is not
 /// the repair clock), and the scan-index skip (`library::scanindex`, gated on
 /// `cache_schema()` + `cache_live`) follows the same version, so one bump
@@ -46,11 +46,11 @@ pub const CACHE_SCHEMA: i32 = 9;
 
 /// `negativeTTL` bounds how long a persisted not-found entry counts as a cached
 /// miss: long enough that rescans stay fast, short enough that a provider
-/// improvement is picked up within a month. `force` always re-attempts.
-pub const NEGATIVE_TTL: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+/// improvement is picked up within 24 hours. `force` always re-attempts.
+pub const NEGATIVE_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// `positiveTTL` bounds how long a persisted media answer counts as a live
-/// hit: the same shape and order as [`NEGATIVE_TTL`], so the store is a
+/// hit: a bounded window like [`NEGATIVE_TTL`], so the store is a
 /// bounded read-through cache and never indefinite storage. An expired
 /// positive is re-fetched, never re-served.
 pub const POSITIVE_TTL: Duration = Duration::from_secs(30 * 24 * 60 * 60);
@@ -470,13 +470,51 @@ pub fn cache_has(dir: &str, key: &str) -> bool {
     cache_record(&d, key).is_some()
 }
 
+/// The header fields [`cache_live`] gates on; the episode table and every
+/// other `Media` field are skipped, never decoded.
+#[derive(Debug, Default, Deserialize)]
+struct CacheHead {
+    #[serde(default)]
+    key: String,
+    #[serde(default)]
+    schema: i32,
+    #[serde(default)]
+    media: MediaHead,
+    #[serde(default)]
+    not_found: bool,
+    #[serde(default)]
+    checked_at: String,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct MediaHead {
+    #[serde(default)]
+    source: String,
+}
+
 /// `CacheLive`: whether `key` has a VALID LIVE answer in the cache under `dir`.
 /// Unlike the presence-only [`cache_has`], this decodes and validates the stored
-/// record: a positive entry is live only while its TTL has not expired; a
+/// record header: a positive entry is live only while its TTL has not expired; a
 /// negative entry is live only while its TTL has not expired; corrupt /
-/// wrong-schema / wrong-key / truncated records are not.
+/// wrong-schema / wrong-key / truncated records are not. The episode table is
+/// never decoded, so its cost stays out of this boolean gate.
 pub fn cache_live(dir: &str, key: &str) -> bool {
-    cache_load_entry(dir, key).is_some()
+    let Some(data) = cache_record(dir, key) else {
+        return false;
+    };
+    let Ok(record) = serde_json::from_slice::<CacheHead>(&data) else {
+        return false;
+    };
+    if record.key != key || record.schema != CACHE_SCHEMA {
+        return false;
+    }
+    if record.not_found {
+        return negative_fresh(&record.checked_at, SystemTime::now());
+    }
+    if record.media.source.is_empty() {
+        return false;
+    }
+    positive_fresh(&record.checked_at, SystemTime::now())
 }
 
 /// `cacheLoadEntry`: distinguishes positive hits, fresh negative hits, and
@@ -849,7 +887,16 @@ mod tests {
         let now = SystemTime::now();
         assert!(!negative_fresh("", now));
         assert!(!negative_fresh("0001-01-01T00:00:00Z", now));
+        assert_eq!(NEGATIVE_TTL, Duration::from_secs(24 * 60 * 60));
         assert!(negative_fresh(&format_rfc3339(now), now));
+        assert!(negative_fresh(
+            &format_rfc3339(now - Duration::from_secs(12 * 60 * 60)),
+            now
+        ));
+        assert!(!negative_fresh(
+            &format_rfc3339(now - Duration::from_secs(25 * 60 * 60)),
+            now
+        ));
         assert!(negative_fresh(
             &format_rfc3339(now + Duration::from_secs(60)),
             now

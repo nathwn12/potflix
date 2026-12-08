@@ -17,7 +17,7 @@ fn re(src: &str, folded: bool) -> Regex {
 
 static SEASON_EPISODE_RE: LazyLock<Regex> = LazyLock::new(|| {
     re(
-        r"(?i)^S[\t\n\f\r ]*(\d{1,4})[\t\n\f\r ]*E[\t\n\f\r ]*(\d{1,3})(?:[\t\n\f\r ]*-[\t\n\f\r ]*\d{1,3})?$",
+        r"(?i)^S[\t\n\f\r ]*(\d{1,4})[\t\n\f\r ]*E[\t\n\f\r ]*(\d{1,4})(?:[\t\n\f\r ]*-[\t\n\f\r ]*\d{1,4})?$",
         true,
     )
 });
@@ -87,11 +87,6 @@ static SEASON_TOKEN_RE: LazyLock<Regex> = LazyLock::new(|| {
 });
 static COMPLETE_TOKEN_RE: LazyLock<Regex> =
     LazyLock::new(|| re(r"(?i)[\t\n\f\r ._\-]+COMPLETE(?:$|[\t\n\f\r ._\-])", true));
-
-/// Go's `lettersRe` (`[A-Za-z]`): does the text carry a usable ASCII letter?
-pub(crate) fn has_ascii_letter(s: &str) -> bool {
-    s.bytes().any(|b| b.is_ascii_alphabetic())
-}
 
 /// A native-script title carries usable letters even without ASCII letters.
 pub(crate) fn has_letter(s: &str) -> bool {
@@ -631,7 +626,7 @@ pub fn parse(title: &str, episode_tag: &str, episode_name: &str) -> Query {
 fn movie_marker(t: &str) -> Option<String> {
     let caps = MOVIE_MARKER_RE.captures(t)?;
     let base = group(&caps, 1).trim();
-    if base.is_empty() || !has_ascii_letter(base) {
+    if base.is_empty() || !has_letter(base) {
         return None;
     }
     Some(base.to_string())

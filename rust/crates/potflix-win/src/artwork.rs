@@ -1,8 +1,9 @@
 use std::collections::HashSet;
+use std::net::{Ipv4Addr, Ipv6Addr};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use metadata_http::cancel::Cancel;
 use metadata_http::http::HttpClient;
@@ -23,6 +24,9 @@ const FETCH_TIMEOUT: Duration = Duration::from_secs(8);
 const FETCH_DEADLINE: Duration = Duration::from_secs(10);
 /// The Discord `large_image` budget, the same 300-byte cap the resolver uses.
 const ARTWORK_BUDGET: usize = 300;
+/// How long one cached artwork file stays live (30 days by mtime).
+/// Older files are a miss in is_cached and are removed best-effort.
+const ARTWORK_TTL: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 /// URLs currently being fetched. The live poll can call `ensure_async` on
 /// every tick; this set keeps it to one worker per URL.
@@ -38,8 +42,146 @@ fn url_hash(url: &str) -> u64 {
     hash
 }
 
+fn ipv4_is_blocked(ip: Ipv4Addr) -> bool {
+    let [a, b, c, _d] = ip.octets();
+    ip.is_private()
+        || ip.is_loopback()
+        || ip.is_link_local()
+        || ip.is_unspecified()
+        || ip.is_multicast()
+        || a == 0
+        || (a == 100 && (64..=127).contains(&b))
+        || (a == 192 && b == 0 && c == 0)
+        || (a == 198 && (18..=19).contains(&b))
+        || (a, b, c) == (192, 0, 2)
+        || (a, b, c) == (198, 51, 100)
+        || (a, b, c) == (203, 0, 113)
+        || a >= 224
+}
+
+fn embedded_ipv4(hi: u16, lo: u16) -> Ipv4Addr {
+    Ipv4Addr::new((hi >> 8) as u8, (hi & 0xff) as u8, (lo >> 8) as u8, (lo & 0xff) as u8)
+}
+
+fn ipv6_is_blocked(ip: Ipv6Addr) -> bool {
+    let s = ip.segments();
+    if s[..5] == [0, 0, 0, 0, 0] && (s[5] == 0xffff || s[5] == 0) {
+        return ipv4_is_blocked(embedded_ipv4(s[6], s[7]));
+    }
+    if s[0] == 0x0064 && s[1] == 0xff9b && s[2] == 0 && s[3] == 0 {
+        return ipv4_is_blocked(embedded_ipv4(s[6], s[7]));
+    }
+    ip.is_loopback()
+        || ip.is_unspecified()
+        || ip.is_multicast()
+        || (s[0] & 0xfe00) == 0xfc00
+        || (s[0] & 0xffc0) == 0xfe80
+        || (s[0] & 0xffc0) == 0xfec0
+        || (s[0] == 0x2001 && s[1] == 0x0db8)
+}
+
+fn aton_part(part: &str) -> Option<u32> {
+    if part.is_empty() {
+        return None;
+    }
+    if let Some(hex) = part.strip_prefix("0x").or_else(|| part.strip_prefix("0X")) {
+        if hex.is_empty() || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+            return None;
+        }
+        return u32::from_str_radix(hex, 16).ok();
+    }
+    if part.len() > 1 && part.starts_with('0') {
+        if !part.chars().all(|c| ('0'..='7').contains(&c)) {
+            return None;
+        }
+        return u32::from_str_radix(part, 8).ok();
+    }
+    if !part.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    part.parse().ok()
+}
+
+fn obfuscated_ipv4(host: &str) -> Option<Ipv4Addr> {
+    if host.is_empty() || !host.chars().all(|c| c.is_ascii_alphanumeric() || c == '.') {
+        return None;
+    }
+    let parts: Vec<u32> = host.split('.').map(aton_part).collect::<Option<Vec<_>>>()?;
+    match parts.as_slice() {
+        [a] => Some(Ipv4Addr::from(*a)),
+        [a, b] if *a <= 0xff && *b <= 0x00ff_ffff => Some(Ipv4Addr::new(
+            *a as u8,
+            (*b >> 16) as u8,
+            (*b >> 8) as u8,
+            *b as u8,
+        )),
+        [a, b, c] if *a <= 0xff && *b <= 0xff && *c <= 0xffff => Some(Ipv4Addr::new(
+            *a as u8,
+            *b as u8,
+            (*c >> 8) as u8,
+            *c as u8,
+        )),
+        [a, b, c, d] if *a <= 0xff && *b <= 0xff && *c <= 0xff && *d <= 0xff => {
+            Some(Ipv4Addr::new(*a as u8, *b as u8, *c as u8, *d as u8))
+        }
+        _ => None,
+    }
+}
+
+/// Literal-address gate only. DNS names (other than localhost) are not resolved
+/// here; rebinding protection is out of scope for this fetch gate.
+fn literal_ip_is_blocked(host: &str) -> bool {
+    let host = host.split('%').next().unwrap_or(host);
+    if let Ok(ip) = host.parse::<Ipv4Addr>() {
+        return ipv4_is_blocked(ip);
+    }
+    if let Ok(ip) = host.parse::<Ipv6Addr>() {
+        return ipv6_is_blocked(ip);
+    }
+    obfuscated_ipv4(host).is_some_and(ipv4_is_blocked)
+}
+
+fn artwork_host_is_blocked(rest: &str) -> bool {
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() {
+        return true;
+    }
+    let hostport = authority.rsplit('@').next().unwrap_or(authority);
+    let host = if let Some(bracketed) = hostport.strip_prefix('[') {
+        let Some(end) = bracketed.find(']') else {
+            return true;
+        };
+        let suffix = &bracketed[end + 1..];
+        if !suffix.is_empty() && !suffix.starts_with(':') {
+            return true;
+        }
+        &bracketed[..end]
+    } else {
+        hostport.split(':').next().unwrap_or("")
+    };
+    if host.is_empty() {
+        return true;
+    }
+    let normalized = host.trim_end_matches('.').to_ascii_lowercase();
+    if normalized == "localhost" || normalized.ends_with(".localhost") {
+        return true;
+    }
+    literal_ip_is_blocked(&normalized)
+}
+
+fn url_host_is_blocked(url: &str) -> bool {
+    match url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))
+    {
+        Some(rest) => artwork_host_is_blocked(rest),
+        None => true,
+    }
+}
+
 /// Whether `url` is an artwork URL the Discord card can actually carry: http(s)
-/// and within the wire budget. Empty/invalid answers are an absence.
+/// with a non-private literal host and within the wire budget. Empty/invalid
+/// answers are an absence.
 #[must_use]
 pub fn is_http_url(url: &str) -> bool {
     let rest = url
@@ -50,6 +192,7 @@ pub fn is_http_url(url: &str) -> bool {
         && !rest.starts_with('/')
         && !rest.chars().any(char::is_whitespace)
         && url.len() <= 300
+        && !artwork_host_is_blocked(rest)
 }
 
 /// The cache file for one URL. It is deterministic, so a completed fetch is
@@ -61,13 +204,31 @@ pub fn cache_path(url: &str) -> PathBuf {
         .join(format!("{:016x}.img", url_hash(url)))
 }
 
-/// Whether a non-empty cache file exists for `url`.
+/// Whether a non-empty, fresh cache file exists for `url`. A file whose
+/// mtime is older than ARTWORK_TTL is a miss and is removed best-effort.
+/// A file with no readable mtime keeps the old fresh behaviour.
 #[must_use]
 pub fn is_cached(url: &str) -> bool {
     if !is_http_url(url) {
         return false;
     }
-    std::fs::metadata(cache_path(url)).is_ok_and(|m| m.is_file() && m.len() > 0)
+    let path = cache_path(url);
+    let Ok(m) = std::fs::metadata(&path) else {
+        return false;
+    };
+    if !m.is_file() || m.len() == 0 {
+        return false;
+    }
+    match m.modified() {
+        Ok(modified) => match SystemTime::now().duration_since(modified) {
+            Ok(age) if age > ARTWORK_TTL => {
+                let _ = std::fs::remove_file(&path);
+                false
+            }
+            _ => true,
+        },
+        Err(_) => true,
+    }
 }
 
 /// Seed the cache for one URL. The bytes are written beside the final file and
@@ -161,6 +322,9 @@ pub fn unusable_url(url: &str) -> bool {
 /// One bounded GET for a cover body. Shared by the primary fetch and the
 /// single JPEG-sibling fallback so both honor the same caps and gates.
 fn fetch_cover(cancel: &Cancel, client: &HttpClient, url: &str) -> Result<Vec<u8>, String> {
+    if url_host_is_blocked(url) {
+        return Err("artwork: blocked non-public host".to_string());
+    }
     let response = client
         .get_with_accept(cancel, url, "image/*")
         .map_err(|e| format!("request failed: {e}"))?;
@@ -463,6 +627,74 @@ mod tests {
         )));
     }
 
+    #[test]
+    fn url_gate_rejects_private_loopback_and_link_local_hosts() {
+        let blocked = [
+            "http://127.0.0.1/cover.jpg",
+            "http://127.0.0.1:8080/cover.jpg",
+            "https://user@10.0.0.5/cover.jpg",
+            "http://172.16.0.1/cover.jpg",
+            "http://172.31.255.255/cover.jpg",
+            "http://192.168.1.1/cover.jpg",
+            "http://169.254.169.254/latest/meta-data",
+            "http://0.0.0.0/cover.jpg",
+            "http://224.0.0.1/cover.jpg",
+            "http://255.255.255.255/cover.jpg",
+            "https://localhost/cover.jpg",
+            "https://poster.localhost/cover.jpg",
+            "http://LOCALHOST./cover.jpg",
+            "http://[::1]/cover.jpg",
+            "http://[0:0:0:0:0:0:0:1]/cover.jpg",
+            "http://[::]/cover.jpg",
+            "http://[fe80::1]/cover.jpg",
+            "http://[fe80::1%25eth0]/cover.jpg",
+            "http://[fc00::1]/cover.jpg",
+            "http://[fd12:3456::1]/cover.jpg",
+            "http://[ff02::1]/cover.jpg",
+            "http://[::ffff:127.0.0.1]/cover.jpg",
+            "http://[::ffff:10.0.0.1]/cover.jpg",
+            "http://2130706433/cover.jpg",
+            "http://0x7f000001/cover.jpg",
+            "http://0177.0.0.1/cover.jpg",
+            "http://127.1/cover.jpg",
+        ];
+        for url in blocked {
+            assert!(!is_http_url(url), "must block: {url}");
+            assert!(url_host_is_blocked(url), "fetch gate must block: {url}");
+        }
+        let allowed = [
+            "https://example.com/poster.jpg",
+            "http://example.com:8080/poster.jpg",
+            "http://8.8.8.8/poster.jpg",
+            "http://11.0.0.1/poster.jpg",
+            "http://172.32.0.1/poster.jpg",
+            "http://192.167.1.1/poster.jpg",
+            "http://169.253.1.1/poster.jpg",
+            "http://[2606:4700:4700::1111]/poster.jpg",
+            "https://user:pass@example.com/poster.jpg",
+            "http://localhost.example.com/cover.jpg",
+            "http://notlocalhost.com/cover.jpg",
+        ];
+        for url in allowed {
+            assert!(is_http_url(url), "must allow: {url}");
+        }
+        let cancel = Cancel::with_deadline(FETCH_DEADLINE);
+        let client = HttpClient::new(FETCH_TIMEOUT);
+        let private_url = "http://127.0.0.1/cover.jpg";
+        assert!(
+            fetch_cover(&cancel, &client, private_url).is_err(),
+            "the fetch gate must refuse before any request"
+        );
+        ensure_async(private_url);
+        assert!(
+            !IN_FLIGHT
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .contains(private_url),
+            "a private-host URL must not leave a fetch worker in flight"
+        );
+    }
+
     /// A signed or expiring poster cannot ride the Discord card. The resolver
     /// already refuses it; the lazy paint-time fetch must refuse it too, or
     /// every repaint starts one more doomed worker.
@@ -643,6 +875,32 @@ mod tests {
             assert!(is_cached(a));
             assert!(!is_cached(b), "one URL never aliases another");
             assert_eq!(std::fs::read(&path).unwrap(), b"not an image yet");
+        });
+    }
+
+    #[test]
+    fn expired_artwork_is_a_miss_and_is_removed() {
+        crate::test_env::EnvGuard::with_scratch("artwork-ttl", |_dir| {
+            let url = "https://example.com/ttl.jpg";
+            let path = put_cached(url, b"fresh bytes").unwrap();
+            assert!(is_cached(url), "a fresh file is cached");
+            let backdated =
+                SystemTime::now() - Duration::from_secs(31 * 24 * 60 * 60);
+            let file = std::fs::OpenOptions::new()
+                .write(true)
+                .open(&path)
+                .unwrap();
+            file.set_times(std::fs::FileTimes::new().set_modified(backdated))
+                .unwrap();
+            drop(file);
+            assert!(
+                !is_cached(url),
+                "a file older than 30 days is a miss"
+            );
+            assert!(!path.exists(), "the expired file is removed");
+            let path2 = put_cached(url, b"fresh again").unwrap();
+            assert!(is_cached(url), "a refetched fresh file is cached");
+            assert_eq!(std::fs::read(&path2).unwrap(), b"fresh again");
         });
     }
 

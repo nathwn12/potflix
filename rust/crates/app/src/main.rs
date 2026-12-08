@@ -37,6 +37,16 @@ const PATH_REREAD_MS: i64 = 2_000;
 /// the loop starts (unset in tests, which keep the clean card) (`go\main.go:42`).
 static META_RESOLVER: OnceLock<metadata::Resolver> = OnceLock::new();
 
+/// Latch for the Discord-off clear: set once the off transition has cleared
+/// the activity, reset on the next enabled push.
+static DISCORD_OFF_CLEARED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Whether a Discord-off push owes its one clear.
+fn discord_off_clear_due(discord_enabled: bool, already_cleared: bool) -> bool {
+    !discord_enabled && !already_cleared
+}
+
 /// The folder-aware query cache: one slot holding (raw title, query, playing
 /// file path) (`go\main.go:81-85`). The poll loop is the only writer. A title
 /// match alone is NOT enough: two files with the same window title (e.g.
@@ -359,6 +369,24 @@ fn push_activity(
     event: bool,
     debounced: bool,
 ) -> bool {
+    let discord_enabled = window::ui().discord_enabled;
+    if !discord_enabled {
+        let cleared = DISCORD_OFF_CLEARED.load(std::sync::atomic::Ordering::SeqCst);
+        if discord_off_clear_due(discord_enabled, cleared) {
+            match dc.clear_activity() {
+                Ok(()) => {
+                    config::set_live_discord_up(true);
+                    DISCORD_OFF_CLEARED.store(true, std::sync::atomic::Ordering::SeqCst);
+                }
+                Err(err) => {
+                    config::set_live_discord_up(false);
+                    selftest::event_send_error(log, &err);
+                }
+            }
+        }
+        return false;
+    }
+    DISCORD_OFF_CLEARED.store(false, std::sync::atomic::Ordering::SeqCst);
     if is_no_media_title(raw_title) {
         match dc.clear_activity() {
             Ok(()) => config::set_live_discord_up(true),
@@ -4238,6 +4266,14 @@ mod tests {
     /// T5-C: `push_activity` with an idle raw title sends no card, records no
     /// preview, and never puts `Browsing`/`Idle` (or the app name) on the
     /// wire. Any frame it emits must be the null clear.
+    #[test]
+    fn discord_off_clears_once_until_reenabled() {
+        assert!(discord_off_clear_due(false, false));
+        assert!(!discord_off_clear_due(false, true));
+        assert!(!discord_off_clear_due(true, false));
+        assert!(!discord_off_clear_due(true, true));
+    }
+
     #[test]
     fn t5c_push_idle_title_sends_no_card() {
         let _live_serial = LIVE_SERIAL.lock().unwrap_or_else(|e| e.into_inner());

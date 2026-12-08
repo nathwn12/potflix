@@ -374,6 +374,69 @@ impl Resolver {
         out
     }
 
+    /// The memory/disk precheck shared by the cache-only and blocking reads:
+    /// a brief peek decides whether any disk read is needed at all, the reads
+    /// (`cache_has`, `cache_load_entry`) run with no lock held, and the merge
+    /// re-evaluates under a fresh lock whose guard is handed back still held,
+    /// so a caller's inflight insert stays atomic with the check.
+    fn cache_precheck(&self, key: &str, q: &Query) -> (CachePrecheck, MutexGuard<'_, State>) {
+        let (mem_answers, probed, neg_fresh) = {
+            let state = self.lock();
+            let mem_answers = state
+                .mem
+                .get(key)
+                .is_some_and(|media| media_answers(media, q));
+            let probed = state.probed.contains(key);
+            let neg_fresh = state
+                .neg
+                .get(key)
+                .is_some_and(|&expiry| SystemTime::now() < expiry);
+            if mem_answers && !probed {
+                if let Some(media) = state.mem.get(key).cloned() {
+                    return (CachePrecheck::Found(media), state);
+                }
+            }
+            if !mem_answers && neg_fresh && !probed {
+                return (CachePrecheck::Negative, state);
+            }
+            (mem_answers, probed, neg_fresh)
+        };
+        let has = cache_has(&self.inner.dir, key);
+        let entry = if probed && has && (mem_answers || neg_fresh) {
+            None
+        } else {
+            cache_load_entry(&self.inner.dir, key)
+        };
+        let mut state = self.lock();
+        if let Some(media) = cached_answer(&mut state, key, q, has) {
+            return (CachePrecheck::Found(media), state);
+        }
+        if let Some(expiry) = state.neg.get(key).copied() {
+            if SystemTime::now() < expiry {
+                if probed_live_with(&mut state, key, has) {
+                    return (CachePrecheck::Negative, state);
+                }
+            } else {
+                state.neg.remove(key);
+            }
+        }
+        if let Some(entry) = entry {
+            if entry.not_found {
+                let expiry =
+                    negative_mem_expiry(&entry.checked_at, SystemTime::now(), NEGATIVE_BACKOFF);
+                state.neg.insert(key.to_string(), expiry);
+                return (CachePrecheck::Negative, state);
+            }
+            if let Some(media) = entry.media
+                && media_answers(&media, q)
+            {
+                state.mem.insert(key.to_string(), media.clone());
+                return (CachePrecheck::Found(media), state);
+            }
+        }
+        (CachePrecheck::Miss, state)
+    }
+
     /// `ResolveCached`: [`Resolver::resolve`] without the fetch. `Some` when
     /// memory or disk can answer `q`, `None` otherwise -- never touching the
     /// network and never spawning a background fetch. A stale key (a live entry
@@ -382,34 +445,12 @@ impl Resolver {
     /// stale key.
     pub fn resolve_cached(&self, q: &Query) -> Option<Resolution> {
         let key = cache_key(q);
-        let mut state = self.lock();
-        if let Some(media) = cached_answer(&mut state, &self.inner.dir, &key, q) {
-            return Some(resolve_from_media(&media, q));
+        let (outcome, _state) = self.cache_precheck(&key, q);
+        match outcome {
+            CachePrecheck::Found(media) => Some(resolve_from_media(&media, q)),
+            CachePrecheck::Negative => Some(Resolution::default()),
+            CachePrecheck::Miss => None,
         }
-        if let Some(expiry) = state.neg.get(&key).copied() {
-            if SystemTime::now() < expiry {
-                if probed_live(&mut state, &self.inner.dir, &key) {
-                    return Some(Resolution::default());
-                }
-            } else {
-                state.neg.remove(&key);
-            }
-        }
-        if let Some(entry) = cache_load_entry(&self.inner.dir, &key) {
-            if entry.not_found {
-                let expiry =
-                    negative_mem_expiry(&entry.checked_at, SystemTime::now(), NEGATIVE_BACKOFF);
-                state.neg.insert(key, expiry);
-                return Some(Resolution::default());
-            }
-            if let Some(media) = entry.media
-                && media_answers(&media, q)
-            {
-                state.mem.insert(key, media.clone());
-                return Some(resolve_from_media(&media, q));
-            }
-        }
-        None
     }
 
     /// `Resolve` NEVER blocks on network: it returns from the memory/disk cache
@@ -417,32 +458,11 @@ impl Resolver {
     /// (single-flight) and returns `Found=false`.
     pub fn resolve(&self, cancel: &Cancel, q: &Query) -> Result<Resolution, Error> {
         let key = cache_key(q);
-        let mut state = self.lock();
-        if let Some(media) = cached_answer(&mut state, &self.inner.dir, &key, q) {
-            return Ok(resolve_from_media(&media, q));
-        }
-        if let Some(expiry) = state.neg.get(&key).copied() {
-            if SystemTime::now() < expiry {
-                if probed_live(&mut state, &self.inner.dir, &key) {
-                    return Ok(Resolution::default());
-                }
-            } else {
-                state.neg.remove(&key);
-            }
-        }
-        if let Some(entry) = cache_load_entry(&self.inner.dir, &key) {
-            if entry.not_found {
-                let expiry =
-                    negative_mem_expiry(&entry.checked_at, SystemTime::now(), NEGATIVE_BACKOFF);
-                state.neg.insert(key, expiry);
-                return Ok(Resolution::default());
-            }
-            if let Some(media) = entry.media
-                && media_answers(&media, q)
-            {
-                state.mem.insert(key, media.clone());
-                return Ok(resolve_from_media(&media, q));
-            }
+        let (outcome, mut state) = self.cache_precheck(&key, q);
+        match outcome {
+            CachePrecheck::Found(media) => return Ok(resolve_from_media(&media, q)),
+            CachePrecheck::Negative => return Ok(Resolution::default()),
+            CachePrecheck::Miss => {}
         }
         if self.inner.offline {
             return Ok(Resolution::default());
@@ -521,35 +541,18 @@ impl Resolver {
     ) -> Result<(Resolution, bool), Error> {
         let key = cache_key(q);
         let mut prev_neg: Option<SystemTime> = None;
-        let mut state = self.lock();
+        let mut state;
         if !force {
-            if let Some(media) = cached_answer(&mut state, &self.inner.dir, &key, q) {
-                return Ok((resolve_from_media(&media, q), true));
-            }
-            if let Some(expiry) = state.neg.get(&key).copied() {
-                if SystemTime::now() < expiry {
-                    if probed_live(&mut state, &self.inner.dir, &key) {
-                        return Ok((Resolution::default(), false));
-                    }
-                } else {
-                    state.neg.remove(&key);
-                }
-            }
-            if let Some(entry) = cache_load_entry(&self.inner.dir, &key) {
-                if entry.not_found {
-                    let expiry =
-                        negative_mem_expiry(&entry.checked_at, SystemTime::now(), NEGATIVE_BACKOFF);
-                    state.neg.insert(key.clone(), expiry);
-                    return Ok((Resolution::default(), false));
-                }
-                if let Some(media) = entry.media
-                    && media_answers(&media, q)
-                {
-                    state.mem.insert(key.clone(), media.clone());
+            let (outcome, guard) = self.cache_precheck(&key, q);
+            match outcome {
+                CachePrecheck::Found(media) => {
                     return Ok((resolve_from_media(&media, q), true));
                 }
+                CachePrecheck::Negative => return Ok((Resolution::default(), false)),
+                CachePrecheck::Miss => state = guard,
             }
         } else {
+            state = self.lock();
             prev_neg = state.neg.get(&key).copied();
             state.neg.remove(&key);
         }
@@ -691,10 +694,19 @@ impl Resolver {
     }
 }
 
+/// The `cache_precheck` verdict. `Found` merges go through the returned
+/// guard's `mem` insert either way, so memory and disk hits share one arm.
+enum CachePrecheck {
+    Found(Media),
+    Negative,
+    Miss,
+}
+
 /// The cached positive that can answer `q`, with a probe-warmed entry
 /// revalidated exactly as Go's `probedLive` does: an entry invalidated after the
-/// probe must never be served from warmed memory.
-fn cached_answer(state: &mut State, dir: &str, key: &str, q: &Query) -> Option<Media> {
+/// probe must never be served from warmed memory. `has` is the presence sample
+/// the caller took outside the lock.
+fn cached_answer(state: &mut State, key: &str, q: &Query, has: bool) -> Option<Media> {
     if !state
         .mem
         .get(key)
@@ -702,7 +714,7 @@ fn cached_answer(state: &mut State, dir: &str, key: &str, q: &Query) -> Option<M
     {
         return None;
     }
-    if !probed_live(state, dir, key) {
+    if !probed_live_with(state, key, has) {
         return None;
     }
     state.mem.get(key).cloned()
@@ -710,12 +722,13 @@ fn cached_answer(state: &mut State, dir: &str, key: &str, q: &Query) -> Option<M
 
 /// `probedLive`: revalidates a probe-warmed entry -- an entry invalidated after
 /// the probe must never be served from warmed memory. Keys never warmed by
-/// `ProbeCache` report true without any I/O.
-fn probed_live(state: &mut State, dir: &str, key: &str) -> bool {
+/// `ProbeCache` report true without any I/O. `has` is the presence sample the
+/// caller took outside the lock, so this runs with no disk access.
+fn probed_live_with(state: &mut State, key: &str, has: bool) -> bool {
     if !state.probed.contains(key) {
         return true;
     }
-    if cache_has(dir, key) {
+    if has {
         return true;
     }
     state.mem.remove(key);
@@ -853,10 +866,11 @@ impl Resolver {
     /// kept as the `bare` fallback while the walk continues, and only settles
     /// when no eligible candidate exists. Cover and length are preferred, never
     /// gating (a missing cover degrades to the app logo downstream); year never
-    /// gates.
+    /// gates. Any source error without a find is transient, even beside clean
+    /// misses: the errored source may be the sole carrier, so the walk mints
+    /// no definitive negative.
     fn fetch_chain(&self, cancel: &Cancel, q: &Query) -> Chain {
         let mut saw_error = false;
-        let mut saw_ok = false;
         let mut first_err: Option<Error> = None;
         let mut bare: Option<Media> = None;
         let mut candidates: Vec<(i32, Media)> = Vec::new();
@@ -871,7 +885,6 @@ impl Resolver {
                     continue;
                 }
                 Ok(None) => {
-                    saw_ok = true;
                     continue;
                 }
                 Ok(Some(mut media)) => {
@@ -888,7 +901,6 @@ impl Resolver {
                             if bare.is_none() {
                                 bare = Some(media);
                             }
-                            saw_ok = true;
                             continue;
                         }
                     } else if q.episode == 0 && q.season > 0 {
@@ -899,7 +911,6 @@ impl Resolver {
                                 q.season,
                                 q.title
                             ));
-                            saw_ok = true;
                             continue;
                         }
                     } else if match_episode(&media.episodes, q).is_some() {
@@ -913,7 +924,6 @@ impl Resolver {
                             if bare.is_none() {
                                 bare = Some(media);
                             }
-                            saw_ok = true;
                             continue;
                         }
                     } else {
@@ -923,10 +933,8 @@ impl Resolver {
                             q.episode,
                             q.title
                         ));
-                        saw_ok = true;
                         continue;
                     }
-                    saw_ok = true;
                     if title_similarity(&q.title, &media.title) >= CHAIN_STRONG_TITLE {
                         return Chain::found(media);
                     }
@@ -946,7 +954,7 @@ impl Resolver {
         if let Some(media) = bare {
             return Chain::found(media);
         }
-        if saw_error && !saw_ok {
+        if saw_error {
             return Chain::transient(first_err);
         }
         if let Some(reason) = cancel.err() {

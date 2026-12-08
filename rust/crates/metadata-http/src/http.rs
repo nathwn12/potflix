@@ -25,6 +25,10 @@ pub const MAX_RETRY_WAIT: Duration = Duration::from_secs(10);
 /// retries = 4 requests worst case. Small and bounded: a persistently
 /// rate-limited host hands its last 429 back instead of looping.
 pub const MAX_429_RETRIES: u32 = 3;
+/// Maximum transient retries (transport error or 5xx) after the initial
+/// attempt for an idempotent request: 1 initial + up to 2 retries = 3
+/// requests worst case.
+const MAX_TRANSIENT_RETRIES: u32 = 2;
 /// Base for the exponential backoff when no usable `Retry-After` arrives:
 /// 200 ms, doubling per retry (200/400/800 ms), capped by
 /// [`MAX_RETRY_WAIT`].
@@ -121,7 +125,7 @@ impl HttpClient {
     }
 
     /// `fetchGet`: a GET with the shared `User-Agent`/`Accept` and bounded
-    /// 429 retries (http.go:99). GET is idempotent, so it retries.
+    /// 429 and transient retries (http.go:99). GET is idempotent, so it retries.
     pub fn get(&self, cancel: &Cancel, url: &str) -> Result<Response<Body>, Error> {
         self.fetch(cancel, url, None, "", true)
     }
@@ -174,15 +178,22 @@ impl HttpClient {
 
     /// `fetchWithRetry`: runs the request once, and on HTTP 429 retries an
     /// idempotent request up to [`MAX_429_RETRIES`] times (http.go:56).
-    /// Non-idempotent calls never retry.
+    /// An idempotent request also retries a transport error or a 5xx status
+    /// up to `MAX_TRANSIENT_RETRIES` times. Non-idempotent calls never
+    /// retry, on any of these failures.
     ///
-    /// Each retry waits for the server's `Retry-After` when present and
+    /// Each 429 retry waits for the server's `Retry-After` when present and
     /// usable (bounded by [`MAX_RETRY_WAIT`]), else the exponential
     /// [`RETRY_BASE_DELAY`] backoff, plus 0..=[`RETRY_JITTER_CAP`] of jitter
-    /// so concurrent lookups do not retry in lockstep. Every attempt is spaced
-    /// by the per-host limiter (unknown hosts go ungated) (http.go:56). A
+    /// so concurrent lookups do not retry in lockstep. A 5xx retry honors a
+    /// usable `Retry-After` the same way; a transport-error retry uses the
+    /// backoff. Every wait is capped by the remaining request budget and is
+    /// cancellable via `Cancel::wait`. Every attempt is spaced by the
+    /// per-host limiter (unknown hosts go ungated) (http.go:56). A
     /// persistently rate-limited host hands its last 429 back for
     /// `decode_capped` to report; 429 is a response, never a transport error.
+    /// A persistently failing 5xx host likewise hands its last response
+    /// back, and a persistently failing transport hands back its last error.
     fn fetch(
         &self,
         cancel: &Cancel,
@@ -196,28 +207,65 @@ impl HttpClient {
             .map_err(|err: ureq::http::uri::InvalidUri| Error::Url(err.to_string()))?;
         let started = Instant::now();
         let mut attempt: u32 = 0;
+        let mut transient_attempt: u32 = 0;
         loop {
-            let response = self.attempt(cancel, &uri, payload.as_deref(), accept)?;
-            if response.status().as_u16() != StatusCode::TOO_MANY_REQUESTS.as_u16() {
-                return Ok(response);
+            let response = match self.attempt(cancel, &uri, payload.as_deref(), accept) {
+                Ok(response) => response,
+                Err(Error::Transport(err))
+                    if idempotent && transient_attempt < MAX_TRANSIENT_RETRIES =>
+                {
+                    let remaining = self.timeout.saturating_sub(started.elapsed());
+                    if remaining.is_zero() {
+                        return Err(Error::Transport(err));
+                    }
+                    let wait = retry_wait_for_attempt(Duration::ZERO, transient_attempt);
+                    cancel.wait(wait.min(remaining)).map_err(Error::Cancelled)?;
+                    transient_attempt += 1;
+                    continue;
+                }
+                Err(err) => return Err(err),
+            };
+            if response.status().as_u16() == StatusCode::TOO_MANY_REQUESTS.as_u16() {
+                if !idempotent || attempt >= MAX_429_RETRIES {
+                    return Ok(response);
+                }
+                let retry_after = response
+                    .headers()
+                    .get("Retry-After")
+                    .and_then(|value| value.to_str().ok())
+                    .unwrap_or_default();
+                let server_wait = parse_retry_after(retry_after, SystemTime::now());
+                let wait = retry_wait_for_attempt(server_wait, attempt);
+                let remaining = self.timeout.saturating_sub(started.elapsed());
+                if remaining.is_zero() {
+                    return Ok(response);
+                }
+                drain_and_close(response);
+                cancel.wait(wait.min(remaining)).map_err(Error::Cancelled)?;
+                attempt += 1;
+                continue;
             }
-            if !idempotent || attempt >= MAX_429_RETRIES {
-                return Ok(response);
+            if response.status().is_server_error()
+                && idempotent
+                && transient_attempt < MAX_TRANSIENT_RETRIES
+            {
+                let retry_after = response
+                    .headers()
+                    .get("Retry-After")
+                    .and_then(|value| value.to_str().ok())
+                    .unwrap_or_default();
+                let server_wait = parse_retry_after(retry_after, SystemTime::now());
+                let wait = retry_wait_for_attempt(server_wait, transient_attempt);
+                let remaining = self.timeout.saturating_sub(started.elapsed());
+                if remaining.is_zero() {
+                    return Ok(response);
+                }
+                drain_and_close(response);
+                cancel.wait(wait.min(remaining)).map_err(Error::Cancelled)?;
+                transient_attempt += 1;
+                continue;
             }
-            let retry_after = response
-                .headers()
-                .get("Retry-After")
-                .and_then(|value| value.to_str().ok())
-                .unwrap_or_default();
-            let server_wait = parse_retry_after(retry_after, SystemTime::now());
-            let wait = retry_wait_for_attempt(server_wait, attempt);
-            let remaining = self.timeout.saturating_sub(started.elapsed());
-            if remaining.is_zero() {
-                return Ok(response);
-            }
-            drain_and_close(response);
-            cancel.wait(wait.min(remaining)).map_err(Error::Cancelled)?;
-            attempt += 1;
+            return Ok(response);
         }
     }
 

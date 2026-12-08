@@ -42,13 +42,19 @@ static SCENE_GROUP_RE: LazyLock<Regex> =
 // Episode matcher chain (order matters, exactly as Java).
 static MULTI_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&port_pattern(
-        r"(?i)^(.*?)[. _\-]*[Ss](\d{1,4})[ . _\-]*[Ee](\d{1,3})[ ._\-]*[\-\x{2013}\x{2014}]?[Ee](\d{1,3})(?:[. _\-]+(.*))?$",
+        r"(?i)^(.*?)[. _\-]*[Ss](\d{1,4})[ . _\-]*[Ee](\d{1,4})[ ._\-]*[\-\x{2013}\x{2014}]?[Ee](\d{1,4})(?:[. _\-]+(.*))?$",
         true,
     ))
 });
 static SERIES_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&port_pattern(
-        r"(?i)^(.*?)[. _\-]*[Ss](\d{1,4})[ . _\-]*[Ee](\d{1,3})(?:[. _\-]+(.*))?$",
+        r"(?i)^(.*?)[. _\-]*[Ss](\d{1,4})[ . _\-]*[Ee](\d{1,4})(?:[. _\-]+(.*))?$",
+        true,
+    ))
+});
+static SEASON_DASH_EP_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&port_pattern(
+        r"(?i)^(.*?)[. _\-]*[Ss](\d{1,4})[ . _\-]*-[ . _\-]*(\d{1,4})(?:[. _\-]+(.*))?$",
         true,
     ))
 });
@@ -382,6 +388,12 @@ pub fn clean(raw: &str) -> Cleaned {
         }
     }
     if !got && let Some(gs) = SERIES_RE.captures(&s) {
+        head = group(&gs, 1).to_string();
+        ep_tag = format!("S{} E{}", atoi(group(&gs, 2)), atoi(group(&gs, 3)));
+        rest = group(&gs, 4).to_string();
+        got = true;
+    }
+    if !got && let Some(gs) = SEASON_DASH_EP_RE.captures(&s) {
         head = group(&gs, 1).to_string();
         ep_tag = format!("S{} E{}", atoi(group(&gs, 2)), atoi(group(&gs, 3)));
         rest = group(&gs, 4).to_string();

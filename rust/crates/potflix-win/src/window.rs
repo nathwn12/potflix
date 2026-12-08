@@ -1585,6 +1585,10 @@ pub fn settings_focus_order_with(available: PresetFields) -> Vec<i32> {
         BTN_THEME_AMOLED,
         BTN_THEME_DARK,
         BTN_CLEAR_CACHE,
+        BTN_ADD,
+        BTN_REMOVE,
+        BTN_SCAN,
+        BTN_REFRESH,
     ];
     if available.details {
         order.push(BTN_FIELD_DETAILS);
@@ -15425,6 +15429,12 @@ pub fn mouse_xy(lparam: usize) -> (i32, i32) {
     (i32::from(x), i32::from(y))
 }
 
+/// Whether WM_CLOSE hides to the tray instead of closing for real.
+#[must_use]
+pub fn wm_close_hides_to_tray(close_to_tray: bool, tray_added: bool) -> bool {
+    close_to_tray && tray_added
+}
+
 /// `mainWndProc` (`go\window.go:380`).
 ///
 /// # Safety
@@ -15438,7 +15448,8 @@ pub unsafe extern "system" fn main_wnd_proc(
 ) -> isize {
     match msg {
         crate::win32::WM_CLOSE => {
-            if crate::tray::tray_icon_added() {
+            let close_to_tray = ui().close_to_tray;
+            if wm_close_hides_to_tray(close_to_tray, crate::tray::tray_icon_added()) {
                 unsafe {
                     crate::win32::ShowWindow(hwnd, crate::win32::SW_HIDE);
                 }
@@ -16389,7 +16400,7 @@ mod tests {
     fn focus_order_covers_rect_table() {
         for (order, want_len) in [
             (main_focus_order(), 4usize),
-            (settings_focus_order(), 15),
+            (settings_focus_order(), 19),
             (card_focus_order(), 6usize),
         ] {
             assert_eq!(order.len(), want_len);
@@ -16399,7 +16410,7 @@ mod tests {
             }
         }
         assert_eq!(focus_order_for_view(View::Main).len(), 4);
-        assert_eq!(focus_order_for_view(View::Settings).len(), 15);
+        assert_eq!(focus_order_for_view(View::Settings).len(), 19);
         assert_eq!(focus_order_for_view(View::Card).len(), 6);
         for id in [BTN_REPORT, BTN_CLOSE, BTN_SETTINGS, BTN_CARD] {
             assert!(main_focus_order().contains(&id), "missing {id}");
@@ -16443,7 +16454,13 @@ mod tests {
                     .collect::<Vec<i32>>(),
             ),
             (
-                settings_focus_order(),
+                // Folder buttons are Settings Tab stops with no narrow-layout
+                // rect (the MEDIA FOLDERS layout removal stands), so the
+                // rect-table equality covers the laid-out stops only.
+                settings_focus_order()
+                    .into_iter()
+                    .filter(|id| ![BTN_ADD, BTN_REMOVE, BTN_SCAN, BTN_REFRESH].contains(id))
+                    .collect(),
                 compute_settings_layout(MAIN_CLIENT_W, MAIN_CLIENT_H, 96, false, "turbo", "amoled")
                     .btns
                     .iter()
@@ -16504,6 +16521,37 @@ mod tests {
             got.sort_unstable();
             assert_eq!(want, got, "idle rect table omits Fix");
         }
+    }
+
+    #[test]
+    fn folder_buttons_are_settings_tab_stops() {
+        let order = settings_focus_order();
+        let pos = |id: i32| {
+            order
+                .iter()
+                .position(|&x| x == id)
+                .unwrap_or_else(|| panic!("folder button {id} is a Tab stop"))
+        };
+        let add = pos(BTN_ADD);
+        let remove = pos(BTN_REMOVE);
+        let scan = pos(BTN_SCAN);
+        let refresh = pos(BTN_REFRESH);
+        assert!(
+            add < remove && remove < scan && scan < refresh,
+            "folder buttons keep logical UI order"
+        );
+        assert_eq!(move_focus(BTN_CLEAR_CACHE, 1, &order), BTN_ADD);
+        assert_eq!(move_focus(BTN_ADD, 1, &order), BTN_REMOVE);
+        assert_eq!(move_focus(BTN_REMOVE, 1, &order), BTN_SCAN);
+        assert_eq!(move_focus(BTN_SCAN, 1, &order), BTN_REFRESH);
+    }
+
+    #[test]
+    fn wm_close_hides_to_tray_only_when_on_and_tray_added() {
+        assert!(wm_close_hides_to_tray(true, true));
+        assert!(!wm_close_hides_to_tray(true, false));
+        assert!(!wm_close_hides_to_tray(false, true));
+        assert!(!wm_close_hides_to_tray(false, false));
     }
 
     #[test]
@@ -22763,7 +22811,7 @@ mod tests {
         st.cur_view = View::Settings;
         let l0 = st.layout_settings_for(cw, ch, dpi);
         for id in settings_focus_order_with(st.presets_context().available) {
-            if id == BTN_CARD {
+            if id == BTN_CARD || matches!(id, BTN_ADD | BTN_REMOVE | BTN_SCAN | BTN_REFRESH) {
                 continue;
             }
             let rc = l0

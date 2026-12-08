@@ -24,6 +24,8 @@ jobs:
         with:
           node-version: '20'
       - run: node scripts/docs-check.mjs ${{ inputs.strict && '--strict' || '--report' }}
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # 1.99.0
+        with:
+          toolchain: 1.99.0
       - run: cargo test --workspace --locked -- --test-threads=1
         working-directory: rust
