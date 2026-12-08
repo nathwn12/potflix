@@ -46,14 +46,13 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 The Rust app's Rich Presence card resolves titles through these keyless
 third-party sources (no credentials, no scraping — public APIs only). The
-frozen Go reference used TVmaze, AniList, Jikan, iTunes and Wikipedia; the
-Rust app uses TVmaze, AniList, Tenrai, Kitsu, Cinemeta, Wikipedia, JustWatch,
-Episodate, Bangumi, LiveChart.me and ANN.
+default chain uses TVmaze, AniList, Tenrai, Kitsu, Cinemeta, AnimeSchedule and
+IMDb. Bangumi joins manual search only. ANN and EpisoDate supply artwork only.
+Licence facts and required credit live only in this section.
 
 - **TVmaze** (`https://api.tvmaze.com`) — TV series names, episode tables,
-  posters and summaries. TVmaze's API docs license the data
-  *"licensed by CC BY-SA"*; attribute TVmaze wherever the card data is
-  republished.
+  posters and summaries. Licence: CC BY-SA. Credit TVmaze and link back.
+  Terms: <https://www.tvmaze.com/api>
 - **AniList** (`https://graphql.anilist.co`) — anime names, episode lists and
   artwork. AniList's Terms (fetched 2026-10-15) allow free non-commercial use
   (commercial use under $150/month revenue needs no express permission) and
@@ -68,6 +67,15 @@ Episodate, Bangumi, LiveChart.me and ANN.
   works offline and the provider is not re-queried for the same title. Nothing
   cached is republished, redistributed, or bulk-collected. Fetch spacing is
   2000 ms (30/min), matching the documented current degraded limit.
+  Licence: AniList Terms for personal, non-commercial use.
+  Terms: <https://anilist.co/terms>
+- **Tenrai** (`https://api.tenrai.org`) — anime and manga catalogue data and
+  cover art. Licence: None stated. The FAQ permits commercial and
+  non-commercial use with no restrictions; data rights belong to the data
+  owners. Terms: <https://api.tenrai.org/faq>
+- **Kitsu** (`https://kitsu.io/api/edge`) — anime names, episode counts and
+  cover art. Licence: Apache 2.0 as stated in the Kitsu API docs.
+  Terms: <https://hummingbird-me.github.io/api-docs/>
 - **Cinemeta** (`https://v3-cinemeta.strem.io`) — Stremio's default catalog
   addon (`com.linvo.cinemeta`): movie and series lookup by IMDb id, with
   TMDB-derived descriptions, ratings, genres and runtimes. Artwork is served
@@ -75,23 +83,29 @@ Episodate, Bangumi, LiveChart.me and ANN.
   movie leg (which returned the first `feature-movie` row with no title
   check) and the Jikan anime leg (discontinued 2026-10-01;
   `api.jikan.moe` no longer answers).
-- **Wikipedia** (`https://en.wikipedia.org`, Action API) — movie fallback
-  (summary, poster). Article text and images are CC BY-SA; attribute
-  Wikipedia when republishing card data.
-- **JustWatch** (`https://apis.justwatch.com`, unofficial GraphQL) — movie
-  title search (third movie leg). Unofficial and undocumented; may change
-  without notice.
-- **Episodate** (`https://www.episodate.com`) — TV series names and episode
+  Licence: Unverified. Stremio's TOS states no licence for Cinemeta data.
+  Terms: unverified — <https://cinemeta.strem.io/> — raw error: `empty response: https://cinemeta.strem.io/ returned HTTP 200 with no content`. Stremio TOS: <https://www.stremio.com/tos> states no data licence.
+- **EpisoDate** (`https://www.episodate.com`) — TV series names and episode
   tables. A small community database; unofficial, may change without notice.
+  Licence: CC BY-SA. Credit EpisoDate.com and link back.
+  Terms: <https://www.episodate.com/api>
 - **Bangumi** (`https://api.bgm.tv`, keyless subject search) — anime and
-  live-TV subjects (cover, titles, episode count, air date, synopsis in one
-  call). Display title is the native `name`, falling back to the Chinese
-  title.
-- **LiveChart.me** (`https://www.livechart.me`) — anime names and episode
-  tables. Unofficial; may change without notice.
+  live-TV subject search (titles, episode count, air date, synopsis). Manual
+  search only. Not an artwork fallback and not in the playback chain.
+  Display title is the native `name`, falling back to the Chinese title.
+  Licence: CC BY-SA for subject data. Attribute Bangumi.
+  Terms: <https://bangumi.tv/about/copyright>
 - **ANN** (`https://cdn.animenewsnetwork.com`, encyclopedia API) — anime
   names, episode counts and summaries. Unofficial; may change without
-  notice.
+  notice. Licence: ANN Encyclopedia API Terms of Service. List ANN as the
+  source and link the entry.
+  Terms: <https://www.animenewsnetwork.com/encyclopedia/api.php>
+- **AnimeSchedule** (`https://animeschedule.net`) — anime air times. Licence:
+  AnimeSchedule API Terms of Use. Show a visible "Powered by AnimeSchedule.net"
+  link. Terms: <https://animeschedule.net/api-terms-of-use>
+- **IMDb** (`https://www.imdb.com`) — title metadata for the resolver chain.
+  Licence: IMDb Conditions of Use for personal, non-commercial use. Credit
+  IMDb and follow its conditions. Terms: <https://www.imdb.com/conditions/>
 
 ## Bundled logo fonts
 

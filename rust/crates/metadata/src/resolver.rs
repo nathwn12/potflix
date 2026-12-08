@@ -75,7 +75,7 @@ pub trait Source: Send + Sync {
     /// still route correctly.
     fn path(&self) -> SearchPath {
         match self.name() {
-            "anilist" | "tenrai" | "kitsu" | "animeschedule" => SearchPath::Anime,
+            "anilist" | "tenrai" | "kitsu" | "bangumi" | "animeschedule" => SearchPath::Anime,
             _ => SearchPath::Regular,
         }
     }
@@ -93,6 +93,12 @@ pub trait Source: Send + Sync {
     ///
     /// The default keeps every single-answer provider working unchanged: the
     /// `Find` answer as a one-row list.
+    /// Fetch one provider id with its full episode table. `find` narrows by
+    /// title and may pick a different id; the picker uses this id-aware path.
+    fn find_by_id(&self, _cancel: &Cancel, _id: &str, _q: &Query) -> Result<Option<Media>, Error> {
+        Ok(None)
+    }
+
     fn find_all(&self, cancel: &Cancel, q: &Query) -> Result<Vec<Media>, Error> {
         Ok(self.find(cancel, q)?.into_iter().collect())
     }
@@ -115,7 +121,7 @@ pub struct Options {
     pub sources: Option<Vec<Arc<dyn Source>>>,
     /// Art-only providers, separate from title resolution. `None` uses the
     /// active `sources`; when those are the built-in seven, the dormant
-    /// Bangumi, ANN and EpisoDate providers join the art list. An injected
+    /// ANN and EpisoDate providers join the art list. An injected
     /// source set gets only itself, so injected tests stay hermetic.
     pub art_sources: Option<Vec<Arc<dyn Source>>>,
     /// A sink for the resolver's diagnostics (`metadata: source ... error: ...`).
@@ -168,22 +174,30 @@ fn make_default_sources(timeout: Duration) -> Vec<Arc<dyn Source>> {
     ]
 }
 
+/// The built-in source set for manual search. Bangumi contributes search rows
+/// with posters but never joins the automatic title chain.
+pub(crate) fn make_search_sources() -> Vec<Arc<dyn Source>> {
+    let client = HttpClient::new(Duration::ZERO);
+    let mut sources = make_default_sources(Duration::ZERO);
+    sources.push(Arc::new(BangumiSource::new(
+        crate::bangumi::BANGUMI_DEFAULT_BASE,
+        client,
+    )));
+    sources
+}
+
 /// `DefaultSources`: the built-in keyless providers (TVmaze, AniList, Tenrai,
 /// Kitsu, Cinemeta, AnimeSchedule and IMDb) in their ranking order.
 pub fn default_sources() -> Vec<Arc<dyn Source>> {
     make_default_sources(Duration::ZERO)
 }
 
-/// The dormant art-only providers: they never join title resolution, but
-/// supply a poster when the ranked chain sources have none. All three are
-/// series-only and self-gate movies before touching the wire.
+/// The art-only providers: they never join title resolution, but supply a
+/// poster when the ranked chain sources have none. Both are series-only and
+/// self-gate movies before touching the wire.
 fn make_dormant_art_sources(timeout: Duration) -> Vec<Arc<dyn Source>> {
     let client = HttpClient::new(timeout);
     vec![
-        Arc::new(BangumiSource::new(
-            crate::bangumi::BANGUMI_DEFAULT_BASE,
-            client.clone(),
-        )),
         Arc::new(AnnSource::new(crate::ann::ANN_DEFAULT_BASE, client.clone())),
         Arc::new(EpisodateSource::new(
             crate::episodate::EPISODATE_DEFAULT_BASE,
@@ -783,8 +797,8 @@ impl Resolver {
     /// `fetch_media`: no recursion). The winner's own cover wins when usable;
     /// otherwise providers are tried from the separate art-source list in
     /// class order -- movie Cinemeta then AniList, TV TVmaze then EpisoDate
-    /// then Cinemeta, anime AniList then Tenrai then Kitsu then Bangumi then
-    /// ANN then TVmaze -- and the first usable cover on a real title/year
+    /// then Cinemeta, anime AniList then Tenrai then Kitsu then ANN
+    /// then TVmaze -- and the first usable cover on a real title/year
     /// match is adopted. Each lookup runs in its own bounded child scope; at
     /// most `MAX_ARTWORK_FALLBACK_ATTEMPTS` lookups happen, and cancellation
     /// ends the walk. A miss, error, wrong title/year, or unusable cover only
@@ -963,7 +977,7 @@ fn chain_aliases(title: &str) -> Vec<String> {
 
 /// The artwork fallback order for one winner. Movie posters come from
 /// Cinemeta first, TV posters from TVmaze then EpisoDate, and anime posters
-/// from AniList, Tenrai, Kitsu, Bangumi and ANN before TVmaze. The winner's
+/// from AniList, Tenrai, Kitsu and ANN before TVmaze. The winner's
 /// own source is skipped by the caller: its poster was already tried and
 /// found unusable. Names mirror [`Source::name`], so injected fakes join the
 /// same ranking.
@@ -972,9 +986,9 @@ fn artwork_fallback_names(media: &Media, q: &Query) -> &'static [&'static str] {
         &["cinemeta", "anilist"]
     } else if matches!(
         media.source.as_str(),
-        "anilist" | "tenrai" | "kitsu" | "animeschedule" | "bangumi" | "ann"
+        "anilist" | "tenrai" | "kitsu" | "animeschedule" | "ann"
     ) {
-        &["anilist", "tenrai", "kitsu", "bangumi", "ann", "tvmaze"]
+        &["anilist", "tenrai", "kitsu", "ann", "tvmaze"]
     } else {
         &["tvmaze", "episodate", "cinemeta"]
     }
