@@ -99,6 +99,8 @@ impl std::error::Error for Error {
     }
 }
 
+pub(crate) type RedirectGuard = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+
 /// `newHTTPClient`: the shared client every provider fetches through. Cloning
 /// it shares the connection pool, so clone it rather than building another
 /// (http.go:27).
@@ -106,7 +108,7 @@ impl std::error::Error for Error {
 pub struct HttpClient {
     agent: ureq::Agent,
     timeout: Duration,
-    redirect_guard: Option<Arc<dyn Fn(&str) -> bool + Send + Sync>>,
+    redirect_guard: Option<RedirectGuard>,
 }
 
 impl fmt::Debug for HttpClient {
@@ -379,9 +381,7 @@ impl HttpClient {
                 return Err(Error::RedirectBlocked);
             }
             drain_and_close(response);
-            if status.as_u16() == 303
-                || (matches!(status.as_u16(), 301 | 302) && body.is_some())
-            {
+            if status.as_u16() == 303 || (matches!(status.as_u16(), 301 | 302) && body.is_some()) {
                 body = None;
             }
             uri = next;

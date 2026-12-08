@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-09
+
+### Added
+
+- Racing resolver: providers race in parallel and the first usable result settles the match, instead of waiting for each provider in turn.
+- Async artwork backfill: a card that resolves without art keeps filling its poster in the background when a later source returns one.
+- Similarity order scoring: candidates rank by title similarity first, so a close title beats a weaker hit from a slower source.
+- Folder buttons are reachable and operable from the keyboard.
+- Release workflow for tagged builds, so a release is built and published by automation instead of by hand.
+
+### Changed
+
+- Cache decode holds a lock and works on a shallow copy, so a slow decode cannot block lookups or mutate the cached entry.
+- A partial miss counts as transient and a firm miss caches for 24 hours, so a partial answer retries soon while a firm miss does not hammer providers for a day.
+- HTTP retries are bounded and redirects are guarded, so a redirect loop or a retry storm cannot extend a search past its budget.
+- Artwork blocks private-host URLs and honours cache TTLs, so a poster URL cannot reach a local address and stale art expires on schedule.
+- The Discord and close-to-tray settings toggles now take effect for real, instead of only changing the switch state.
+- The store quarantines a corrupt file instead of failing on it, and batches fsync on write, so one bad file does not brick the store and a burst of writes costs one flush.
+- DPI is handled on pre-Windows 10 version 1607 systems, so the window is not mis-scaled there.
+- windows-sys is updated to 0.101, and the Rust toolchain is pinned to 1.99.0, so local and CI builds use the same compiler.
+- Dependabot auto-merge is removed: dependency pull requests no longer merge themselves and wait for the normal gate.
+
+### Fixed
+
+- Parser fixes for seasonal names and CJK titles, so season packs and native-script titles resolve instead of losing their season or their non-ASCII letters.
+- The installer uses RestartManager and refuses downgrades, so an upgrade does not leave the old process holding files and an older build cannot replace a newer one.
+
 ## [1.3.3] - 2026-12-08
 
 ### Fixed

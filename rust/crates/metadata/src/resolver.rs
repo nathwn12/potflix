@@ -5,8 +5,7 @@ use std::time::{Duration, Instant, SystemTime};
 use metadata_core::alternate::alternate_query;
 #[allow(unused_imports)]
 use metadata_core::match_::{
-    ShowCand, normalize_title, pick_best_show, title_similarity,
-    title_similarity_normalized_query,
+    ShowCand, normalize_title, pick_best_show, title_similarity, title_similarity_normalized_query,
 };
 use metadata_core::types::{Button, Episode, Kind, Media, Query, Resolution, normalize_url};
 use metadata_http::cancel::{Cancel, CancelError};
@@ -441,10 +440,11 @@ impl Resolver {
                 .neg
                 .get(key)
                 .is_some_and(|&expiry| SystemTime::now() < expiry);
-            if mem_answers && !probed {
-                if let Some(media) = state.mem.get(key).cloned() {
-                    return (CachePrecheck::Found(media), state);
-                }
+            if mem_answers
+                && !probed
+                && let Some(media) = state.mem.get(key).cloned()
+            {
+                return (CachePrecheck::Found(Box::new(media)), state);
             }
             if !mem_answers && neg_fresh && !probed {
                 return (CachePrecheck::Negative, state);
@@ -459,7 +459,7 @@ impl Resolver {
         };
         let mut state = self.lock();
         if let Some(media) = cached_answer(&mut state, key, q, has) {
-            return (CachePrecheck::Found(media), state);
+            return (CachePrecheck::Found(Box::new(media)), state);
         }
         if let Some(expiry) = state.neg.get(key).copied() {
             if SystemTime::now() < expiry {
@@ -481,7 +481,7 @@ impl Resolver {
                 && media_answers(&media, q)
             {
                 state.mem.insert(key.to_string(), media.clone());
-                return (CachePrecheck::Found(media), state);
+                return (CachePrecheck::Found(Box::new(media)), state);
             }
         }
         (CachePrecheck::Miss, state)
@@ -790,7 +790,7 @@ impl Resolver {
 /// The `cache_precheck` verdict. `Found` merges go through the returned
 /// guard's `mem` insert either way, so memory and disk hits share one arm.
 enum CachePrecheck {
-    Found(Media),
+    Found(Box<Media>),
     Negative,
     Miss,
 }
@@ -838,7 +838,7 @@ enum FoundClass {
 }
 
 enum RaceOutcome {
-    Found(Media),
+    Found(Box<Media>),
     Miss,
     Err(Error),
     Aborted,
@@ -856,7 +856,11 @@ fn cancel_scopes(scopes: &[Cancel]) {
 }
 
 fn take_min_strong(strongs: &mut Vec<(usize, u64, Media)>) -> Option<Media> {
-    let at = strongs.iter().enumerate().min_by_key(|(_, s)| s.0).map(|(i, _)| i)?;
+    let at = strongs
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, s)| s.0)
+        .map(|(i, _)| i)?;
     Some(strongs.swap_remove(at).2)
 }
 
@@ -983,7 +987,9 @@ impl Resolver {
                 return Some(Arc::clone(existing));
             }
             let done = Done::new();
-            state.artwork_inflight.insert(key.to_string(), Arc::clone(&done));
+            state
+                .artwork_inflight
+                .insert(key.to_string(), Arc::clone(&done));
             done
         };
         let me = self.clone();
@@ -1175,8 +1181,7 @@ impl Resolver {
             ));
             return FoundClass::Drop;
         }
-        if title_similarity_normalized_query(normalized_query, &media.title) >= CHAIN_STRONG_TITLE
-        {
+        if title_similarity_normalized_query(normalized_query, &media.title) >= CHAIN_STRONG_TITLE {
             FoundClass::Strong(media)
         } else {
             self.log(&format!(
@@ -1249,7 +1254,7 @@ impl Resolver {
                         }
                     }
                     let outcome = match worker_source.find(&worker_scope, &worker_q) {
-                        Ok(Some(media)) => RaceOutcome::Found(media),
+                        Ok(Some(media)) => RaceOutcome::Found(Box::new(media)),
                         Ok(None) => RaceOutcome::Miss,
                         Err(err) => RaceOutcome::Err(err),
                     };
@@ -1279,7 +1284,10 @@ impl Resolver {
         for (rank, err) in spawn_errors {
             pending[rank] = false;
             remaining -= 1;
-            self.log(&format!("metadata: source {} error: {err}", sources[rank].name()));
+            self.log(&format!(
+                "metadata: source {} error: {err}",
+                sources[rank].name()
+            ));
             errors.push((rank, err));
             gate_finished
                 .lock()
@@ -1325,7 +1333,7 @@ impl Resolver {
             let mut settle: Option<Media> = None;
             match msg.outcome {
                 RaceOutcome::Found(media) => {
-                    match self.classify_found(sources[rank].name(), media, q, &normalized_query) {
+                    match self.classify_found(sources[rank].name(), *media, q, &normalized_query) {
                         FoundClass::Strong(media) => {
                             strongs.push((rank, seq, media));
                             if grace_deadline.is_none() {
@@ -1428,7 +1436,12 @@ impl Resolver {
     /// the cross-source pick, and a synopsis-less answer is kept as bare.
     /// Any source error without a find is transient; a clean all-miss is
     /// definitive.
-    fn fetch_chain_sequential(&self, cancel: &Cancel, q: &Query, sources: &[Arc<dyn Source>]) -> Chain {
+    fn fetch_chain_sequential(
+        &self,
+        cancel: &Cancel,
+        q: &Query,
+        sources: &[Arc<dyn Source>],
+    ) -> Chain {
         let mut saw_error = false;
         let mut first_err: Option<Error> = None;
         let mut bare: Option<Media> = None;
@@ -1663,17 +1676,6 @@ fn season_pack_answers_normalized(media: &Media, q: &Query, normalized_query: &s
             .episodes
             .iter()
             .any(|e| i64::from(e.season) == q.season)
-}
-
-/// `episodeComplete`: the matched episode -- or, failing that, the show --
-/// carries a synopsis. Mirrors [`resolve_from_media`]'s synopsis preference
-/// (episode first, then show): a bare match keeps the walk going so a later
-/// provider with the complete record wins.
-pub(crate) fn episode_complete(media: &Media, q: &Query) -> bool {
-    let Some(ep) = match_episode_ref(&media.episodes, q) else {
-        return false;
-    };
-    !ep.synopsis.trim().is_empty() || !media.synopsis.trim().is_empty()
 }
 
 /// `artworkUnusable`: the artwork can never survive Discord -- empty, not

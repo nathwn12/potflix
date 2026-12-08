@@ -1012,9 +1012,15 @@ fn resolver_cache_delete_clears_mem_and_disk() {
     let resolver = resolver_with(&d, vec![fake.shared()]);
     assert!(resolver.probe_cache(&key), "ProbeCache on a live positive");
     resolver.cache_delete(&key).expect("cacheDelete");
-    assert!(!crate::cache::cache_has(&d, &key), "disk record must be gone");
+    assert!(
+        !crate::cache::cache_has(&d, &key),
+        "disk record must be gone"
+    );
     assert!(!cache_live(&d, &key), "deleted entry must not be live");
-    assert!(!resolver.neg_suppressed(&key), "delete must clear suppression marks");
+    assert!(
+        !resolver.neg_suppressed(&key),
+        "delete must clear suppression marks"
+    );
     let res = resolver
         .lookup_now_force_src(&Cancel::background(), &q, false)
         .expect("lookup after delete");
@@ -1066,8 +1072,14 @@ fn cache_live_header_gate_ignores_corrupt_episodes() {
         offline: true,
         ..crate::resolver::Options::default()
     });
-    assert!(resolver.cache_live(&key), "the resolver header gate must stay live");
-    assert!(!resolver.probe_cache(&key), "probe must not warm a corrupt payload");
+    assert!(
+        resolver.cache_live(&key),
+        "the resolver header gate must stay live"
+    );
+    assert!(
+        !resolver.probe_cache(&key),
+        "probe must not warm a corrupt payload"
+    );
     assert!(
         resolver.resolve_cached(&q).is_none(),
         "a corrupt payload must miss, never serve"
@@ -1589,7 +1601,9 @@ fn artwork_backfill_returns_winner_while_fallback_is_blocked() {
     let resolver = Resolver::new(Options {
         dir: dir.path(),
         timeout: Duration::from_secs(5),
-        sources: Some(vec![FakeSource::with_media("fake", winner_media.clone()).shared()]),
+        sources: Some(vec![
+            FakeSource::with_media("fake", winner_media.clone()).shared(),
+        ]),
         art_sources: Some(vec![
             FakeSource::with_media("fake", winner_media.clone()).shared(),
             fallback.shared(),
@@ -1631,9 +1645,7 @@ fn artwork_backfill_returns_winner_while_fallback_is_blocked() {
         );
         std::thread::sleep(Duration::from_millis(10));
     }
-    let cached = resolver
-        .resolve_cached(&q)
-        .expect("winner after backfill");
+    let cached = resolver.resolve_cached(&q).expect("winner after backfill");
     assert_eq!(cached.artwork, "https://example.com/stable.jpg");
 }
 
@@ -1768,10 +1780,7 @@ fn race_high_within_grace_beats_earlier_low() {
     let handle = std::thread::spawn(move || resolver.lookup_now(&Cancel::background(), &q));
     low_returned.wait(&Cancel::background());
     high_gate.close();
-    let res = handle
-        .join()
-        .expect("lookup thread")
-        .expect("race lookup");
+    let res = handle.join().expect("lookup thread").expect("race lookup");
     assert!(res.found, "resolution = {res:?}, want a find");
     assert_eq!(res.episode, "High Pilot");
 }
@@ -1794,7 +1803,10 @@ fn race_no_find_with_errors_is_transient() {
         .expect_err("all-error lookup must be transient, got Ok");
     assert!(err.is_lookup_unavailable(), "err = {err:?}");
     assert!(err.message().contains("boom-one"), "err = {err:?}");
-    assert!(!crate::cache::cache_has(&d, &key), "all-error persisted a negative");
+    assert!(
+        !crate::cache::cache_has(&d, &key),
+        "all-error persisted a negative"
+    );
     assert!(!resolver.neg_suppressed(&key), "all-error set suppression");
     let after_first = boom_calls.load(Ordering::SeqCst);
     resolver
@@ -1819,7 +1831,10 @@ fn race_no_find_with_errors_is_transient() {
         .lookup_now(&Cancel::background(), &q)
         .expect_err("some-error lookup must be transient, got Ok");
     assert!(err2.is_lookup_unavailable(), "err2 = {err2:?}");
-    assert!(!crate::cache::cache_has(&d2, &key), "some-error persisted a negative");
+    assert!(
+        !crate::cache::cache_has(&d2, &key),
+        "some-error persisted a negative"
+    );
     assert!(
         !resolver2.neg_suppressed(&key),
         "some-error set suppression"
@@ -1844,7 +1859,10 @@ fn race_clean_all_miss_is_definitive() {
         .lookup_now(&Cancel::background(), &q)
         .expect("clean all-miss must be Ok");
     assert!(!res.found, "resolution = {res:?}, want a definitive miss");
-    assert!(cache_live(&d, &key), "clean all-miss must persist a negative");
+    assert!(
+        cache_live(&d, &key),
+        "clean all-miss must persist a negative"
+    );
     assert!(
         resolver.neg_suppressed(&key),
         "clean all-miss must set suppression"

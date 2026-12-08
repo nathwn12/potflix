@@ -60,9 +60,8 @@ static QUALITY_TITLE_RE: LazyLock<Regex> = LazyLock::new(|| {
 /// `driveRe` spots a Windows volume component ("C:").
 static DRIVE_RE: LazyLock<Regex> = LazyLock::new(|| re(r"^[A-Za-z]:$", false));
 fn root_look(s: &str) -> bool {
-    !s.chars().any(|c| {
-        c.is_lowercase() || (c.is_alphabetic() && !c.is_uppercase() && !c.is_lowercase())
-    })
+    !s.chars()
+        .any(|c| c.is_lowercase() || (c.is_alphabetic() && !c.is_uppercase() && !c.is_lowercase()))
 }
 /// `seasonSuffixRe` trims a trailing season token off a cleaned folder show
 /// ("Mr Harbor S01" -> "Mr Harbor").

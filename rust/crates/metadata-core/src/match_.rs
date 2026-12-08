@@ -148,9 +148,7 @@ pub fn title_similarity_normalized_query(normalized_query: &str, candidate: &str
     similarity_normalized(normalized_query, &nc)
 }
 
-fn dedup_order<T: Copy + Eq + std::hash::Hash>(
-    units: impl IntoIterator<Item = T>,
-) -> Vec<T> {
+fn dedup_order<T: Copy + Eq + std::hash::Hash>(units: impl IntoIterator<Item = T>) -> Vec<T> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
     for u in units {
@@ -219,9 +217,7 @@ fn similarity_normalized(nq: &str, nc: &str) -> f64 {
     }
     let union = qset.len() + cset.len() - inter;
     let base = 0.7 * inter as f64 / qset.len() as f64 + 0.3 * inter as f64 / union as f64;
-    let sim = base
-        * order_factor(&q_seq, &c_seq, inter)
-        * length_factor(q_seq.len(), c_seq.len());
+    let sim = base * order_factor(&q_seq, &c_seq, inter) * length_factor(q_seq.len(), c_seq.len());
     sim.clamp(0.0, 1.0)
 }
 
@@ -245,11 +241,8 @@ fn unspaced_fallback(nq: &str, nc: &str) -> f64 {
         return 0.0;
     }
     let union = q_seq.len() + c_seq.len() - inter;
-    let base =
-        0.7 * inter as f64 / q_seq.len() as f64 + 0.3 * inter as f64 / union as f64;
-    let sim = base
-        * order_factor(&q_seq, &c_seq, inter)
-        * length_factor(q_seq.len(), c_seq.len());
+    let base = 0.7 * inter as f64 / q_seq.len() as f64 + 0.3 * inter as f64 / union as f64;
+    let sim = base * order_factor(&q_seq, &c_seq, inter) * length_factor(q_seq.len(), c_seq.len());
     sim.clamp(0.0, 1.0)
 }
 

@@ -793,7 +793,11 @@ mod tests {
             loaded.get("Legacy|2008|series").is_none(),
             "a legacy entry without stored_at_secs decodes as 0 and is expired, so it refetches once"
         );
-        assert_eq!(loaded.entries.len(), 1, "expired entries are dropped on load");
+        assert_eq!(
+            loaded.entries.len(),
+            1,
+            "expired entries are dropped on load"
+        );
 
         let mut cache = SearchCache::load_from(&path);
         cache

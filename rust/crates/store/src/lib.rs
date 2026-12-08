@@ -1001,7 +1001,7 @@ mod tests;
 
 #[cfg(test)]
 mod quarantine_tests {
-    use super::{open, Options, HEADER_SIZE};
+    use super::{HEADER_SIZE, Options, open};
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -1014,8 +1014,8 @@ mod quarantine_tests {
         fn new() -> TempDir {
             static SEQ: AtomicU64 = AtomicU64::new(0);
             let n = SEQ.fetch_add(1, Ordering::Relaxed);
-            let dir = std::env::temp_dir()
-                .join(format!("pflx-quarantine-{}-{n}", std::process::id()));
+            let dir =
+                std::env::temp_dir().join(format!("pflx-quarantine-{}-{n}", std::process::id()));
             let _ = fs::remove_dir_all(&dir);
             fs::create_dir_all(&dir).expect("create temp dir");
             TempDir { dir }
@@ -1064,7 +1064,10 @@ mod quarantine_tests {
             let raw = corrupt_header(&path, kind);
             let db = open(&path, Options::default())
                 .unwrap_or_else(|e| panic!("kind {kind}: open header-corrupt store: {e}"));
-            assert!(db.is_empty(), "kind {kind}: quarantined store must be empty");
+            assert!(
+                db.is_empty(),
+                "kind {kind}: quarantined store must be empty"
+            );
             assert!(db.get(b"k").is_none(), "kind {kind}: old record must miss");
             let corrupt = suffixed(&path, ".corrupt");
             assert_eq!(
@@ -1077,7 +1080,10 @@ mod quarantine_tests {
             db.close().expect("close after quarantine");
             let reopened = open(&path, Options::default()).expect("reopen fresh store");
             assert_eq!(reopened.get(b"fresh").as_deref(), Some(&b"ok"[..]));
-            assert!(reopened.get(b"k").is_none(), "kind {kind}: old record after reopen");
+            assert!(
+                reopened.get(b"k").is_none(),
+                "kind {kind}: old record after reopen"
+            );
             reopened.close().expect("close reopened");
             assert_eq!(fs::read(&corrupt).expect("reread corrupt"), raw);
         }
@@ -1097,7 +1103,10 @@ mod quarantine_tests {
         let db = open(&path, Options::default()).expect("second quarantine open");
         assert!(db.is_empty());
         db.close().expect("close");
-        assert_eq!(fs::read(suffixed(&path, ".corrupt")).expect("read .corrupt"), first);
+        assert_eq!(
+            fs::read(suffixed(&path, ".corrupt")).expect("read .corrupt"),
+            first
+        );
         assert_eq!(
             fs::read(suffixed(&path, ".corrupt-1")).expect("read .corrupt-1"),
             again
@@ -1107,7 +1116,7 @@ mod quarantine_tests {
 
 #[cfg(test)]
 mod batch_sync_tests {
-    use super::{open, Options};
+    use super::{Options, open};
     use std::fs;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -1120,8 +1129,8 @@ mod batch_sync_tests {
         fn new() -> TempDir {
             static SEQ: AtomicU64 = AtomicU64::new(0);
             let n = SEQ.fetch_add(1, Ordering::Relaxed);
-            let dir = std::env::temp_dir()
-                .join(format!("pflx-batchsync-{}-{n}", std::process::id()));
+            let dir =
+                std::env::temp_dir().join(format!("pflx-batchsync-{}-{n}", std::process::id()));
             let _ = fs::remove_dir_all(&dir);
             fs::create_dir_all(&dir).expect("create temp dir");
             TempDir { dir }
@@ -1144,11 +1153,8 @@ mod batch_sync_tests {
         let path = dir.join("index.pflx");
         let db = open(&path, Options::default()).expect("open");
         for i in 0..40u32 {
-            db.put(
-                format!("k{i}").as_bytes(),
-                format!("v{i}").as_bytes(),
-            )
-            .expect("put");
+            db.put(format!("k{i}").as_bytes(), format!("v{i}").as_bytes())
+                .expect("put");
             db.commit().expect("commit");
         }
         assert_eq!(

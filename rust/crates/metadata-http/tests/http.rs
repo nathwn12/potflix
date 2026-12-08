@@ -283,7 +283,11 @@ fn get_retries_a_500_then_returns_the_second_response() {
         .expect("fetch");
     let meta: Meta = decode_capped(response).expect("decode");
     assert!(meta.ok);
-    assert_eq!(server.hits(), 2, "one initial attempt plus exactly one retry");
+    assert_eq!(
+        server.hits(),
+        2,
+        "one initial attempt plus exactly one retry"
+    );
 }
 
 /// A persistent 500 never loops: 1 initial attempt plus 2 bounded retries,
@@ -427,7 +431,9 @@ struct RedirectServer {
 impl RedirectServer {
     fn start(replies: Vec<RedirectReply>) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
-        listener.set_nonblocking(true).expect("non-blocking listener");
+        listener
+            .set_nonblocking(true)
+            .expect("non-blocking listener");
         let addr = listener.local_addr().expect("local addr").to_string();
         let hits = Arc::new(AtomicUsize::new(0));
         let stop = Arc::new(AtomicBool::new(false));
@@ -440,42 +446,42 @@ impl RedirectServer {
                     Ok((mut stream, _)) => {
                         let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
                         loop {
-                        let mut head: Vec<u8> = Vec::new();
-                        let mut buf = [0u8; 1024];
-                        while !head.windows(4).any(|window| window == b"\r\n\r\n")
-                            && head.len() < 16_384
-                        {
-                            match stream.read(&mut buf) {
-                                Ok(0) | Err(_) => break,
-                                Ok(count) => head.extend_from_slice(&buf[..count]),
+                            let mut head: Vec<u8> = Vec::new();
+                            let mut buf = [0u8; 1024];
+                            while !head.windows(4).any(|window| window == b"\r\n\r\n")
+                                && head.len() < 16_384
+                            {
+                                match stream.read(&mut buf) {
+                                    Ok(0) | Err(_) => break,
+                                    Ok(count) => head.extend_from_slice(&buf[..count]),
+                                }
                             }
-                        }
-                        if !head.windows(4).any(|window| window == b"\r\n\r\n") {
-                            break;
-                        }
-                        let index = thread_hits.fetch_add(1, Ordering::SeqCst);
-                        let reply = {
-                            let replies = replies.lock().expect("replies lock");
-                            let reply = &replies[index.min(replies.len() - 1)];
-                            RedirectReply {
-                                status: reply.status,
-                                location: reply.location.clone(),
-                                body: reply.body.clone(),
+                            if !head.windows(4).any(|window| window == b"\r\n\r\n") {
+                                break;
                             }
-                        };
-                        let mut response = format!(
-                            "HTTP/1.1 {} X\r\nContent-Length: {}\r\n",
-                            reply.status,
-                            reply.body.len()
-                        );
-                        if let Some(location) = &reply.location {
-                            response.push_str(&format!("Location: {location}\r\n"));
-                        }
-                        response.push_str("\r\n");
-                        response.push_str(&reply.body);
-                        if stream.write_all(response.as_bytes()).is_err() {
-                            break;
-                        }
+                            let index = thread_hits.fetch_add(1, Ordering::SeqCst);
+                            let reply = {
+                                let replies = replies.lock().expect("replies lock");
+                                let reply = &replies[index.min(replies.len() - 1)];
+                                RedirectReply {
+                                    status: reply.status,
+                                    location: reply.location.clone(),
+                                    body: reply.body.clone(),
+                                }
+                            };
+                            let mut response = format!(
+                                "HTTP/1.1 {} X\r\nContent-Length: {}\r\n",
+                                reply.status,
+                                reply.body.len()
+                            );
+                            if let Some(location) = &reply.location {
+                                response.push_str(&format!("Location: {location}\r\n"));
+                            }
+                            response.push_str("\r\n");
+                            response.push_str(&reply.body);
+                            if stream.write_all(response.as_bytes()).is_err() {
+                                break;
+                            }
                         }
                     }
                     Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
@@ -544,7 +550,8 @@ fn guarded_redirect_to_a_blocked_host_is_never_requested() {
         "unexpected error: {err}"
     );
     assert_eq!(
-        blocked.hits(), 0,
+        blocked.hits(),
+        0,
         "the blocked endpoint must never be requested"
     );
     assert_eq!(public.hits(), 1, "only the redirecting endpoint is hit");
@@ -572,8 +579,7 @@ fn guarded_redirect_to_an_allowed_host_returns_the_body() {
 /// against the current path, and is then judged by the guard.
 #[test]
 fn guarded_relative_redirect_resolves_and_is_followed() {
-    let server =
-        RedirectServer::start(vec![redirect_to("/final.jpg".to_string()), ok_reply()]);
+    let server = RedirectServer::start(vec![redirect_to("/final.jpg".to_string()), ok_reply()]);
     let server_addr = server.addr.clone();
     let client = HttpClient::new(Duration::from_secs(8))
         .with_redirect_guard(move |url: &str| url.contains(server_addr.as_str()));
@@ -582,15 +588,19 @@ fn guarded_relative_redirect_resolves_and_is_followed() {
         .expect("a same-host relative redirect must be followed");
     let meta: Meta = decode_capped(response).expect("decode");
     assert!(meta.ok);
-    assert_eq!(server.hits(), 2, "the initial request plus the resolved hop");
+    assert_eq!(
+        server.hits(),
+        2,
+        "the initial request plus the resolved hop"
+    );
 }
 
 /// A redirect loop stops at the guarded hop cap with the typed error.
 #[test]
 fn guarded_redirect_loop_stops_at_the_hop_cap() {
     let server = RedirectServer::start(vec![redirect_to("/loop".to_string())]);
-    let client = HttpClient::new(Duration::from_secs(8))
-        .with_redirect_guard(|url: &str| !url.is_empty());
+    let client =
+        HttpClient::new(Duration::from_secs(8)).with_redirect_guard(|url: &str| !url.is_empty());
     let err = client
         .get(&Cancel::background(), &server.url("/poster.jpg"))
         .expect_err("a redirect loop must stop at the cap");

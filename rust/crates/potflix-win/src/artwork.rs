@@ -1,6 +1,6 @@
 use std::collections::HashSet;
-use std::net::{Ipv4Addr, Ipv6Addr};
 use std::io::Read;
+use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, SystemTime};
@@ -60,7 +60,12 @@ fn ipv4_is_blocked(ip: Ipv4Addr) -> bool {
 }
 
 fn embedded_ipv4(hi: u16, lo: u16) -> Ipv4Addr {
-    Ipv4Addr::new((hi >> 8) as u8, (hi & 0xff) as u8, (lo >> 8) as u8, (lo & 0xff) as u8)
+    Ipv4Addr::new(
+        (hi >> 8) as u8,
+        (hi & 0xff) as u8,
+        (lo >> 8) as u8,
+        (lo & 0xff) as u8,
+    )
 }
 
 fn ipv6_is_blocked(ip: Ipv6Addr) -> bool {
@@ -115,12 +120,9 @@ fn obfuscated_ipv4(host: &str) -> Option<Ipv4Addr> {
             (*b >> 8) as u8,
             *b as u8,
         )),
-        [a, b, c] if *a <= 0xff && *b <= 0xff && *c <= 0xffff => Some(Ipv4Addr::new(
-            *a as u8,
-            *b as u8,
-            (*c >> 8) as u8,
-            *c as u8,
-        )),
+        [a, b, c] if *a <= 0xff && *b <= 0xff && *c <= 0xffff => {
+            Some(Ipv4Addr::new(*a as u8, *b as u8, (*c >> 8) as u8, *c as u8))
+        }
         [a, b, c, d] if *a <= 0xff && *b <= 0xff && *c <= 0xff && *d <= 0xff => {
             Some(Ipv4Addr::new(*a as u8, *b as u8, *c as u8, *d as u8))
         }
@@ -333,9 +335,7 @@ fn fetch_cover(cancel: &Cancel, client: &HttpClient, url: &str) -> Result<Vec<u8
     if !artwork_url_is_public(url) {
         return Err("artwork: blocked non-public host".to_string());
     }
-    let client = client
-        .clone()
-        .with_redirect_guard(|next| artwork_url_is_public(next));
+    let client = client.clone().with_redirect_guard(artwork_url_is_public);
     let response = client
         .get_with_accept(cancel, url, "image/*")
         .map_err(|e| format!("request failed: {e}"))?;
@@ -911,19 +911,12 @@ mod tests {
             let url = "https://example.com/ttl.jpg";
             let path = put_cached(url, b"fresh bytes").unwrap();
             assert!(is_cached(url), "a fresh file is cached");
-            let backdated =
-                SystemTime::now() - Duration::from_secs(31 * 24 * 60 * 60);
-            let file = std::fs::OpenOptions::new()
-                .write(true)
-                .open(&path)
-                .unwrap();
+            let backdated = SystemTime::now() - Duration::from_secs(31 * 24 * 60 * 60);
+            let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
             file.set_times(std::fs::FileTimes::new().set_modified(backdated))
                 .unwrap();
             drop(file);
-            assert!(
-                !is_cached(url),
-                "a file older than 30 days is a miss"
-            );
+            assert!(!is_cached(url), "a file older than 30 days is a miss");
             assert!(!path.exists(), "the expired file is removed");
             let path2 = put_cached(url, b"fresh again").unwrap();
             assert!(is_cached(url), "a refetched fresh file is cached");

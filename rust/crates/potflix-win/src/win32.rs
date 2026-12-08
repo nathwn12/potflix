@@ -9,13 +9,13 @@ pub use windows_sys::Win32::UI::WindowsAndMessaging::{
     PostQuitMessage, RegisterClassExW, SetForegroundWindow, TrackPopupMenu, TranslateMessage,
 };
 
-pub use windows_sys::Win32::Storage::FileSystem::CreateFileW;
-pub use windows_sys::Win32::System::Console::{AttachConsole, GetStdHandle};
-pub use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use std::sync::{
     OnceLock,
     atomic::{AtomicUsize, Ordering},
 };
+pub use windows_sys::Win32::Storage::FileSystem::CreateFileW;
+pub use windows_sys::Win32::System::Console::{AttachConsole, GetStdHandle};
+pub use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 
 pub use windows_sys::Win32::UI::Shell::{
@@ -46,8 +46,7 @@ type DpiAwarenessContext = *mut core::ffi::c_void;
 type GetDpiForWindowFn = unsafe extern "system" fn(HWND) -> u32;
 type GetDpiForSystemFn = unsafe extern "system" fn() -> u32;
 type GetThreadDpiAwarenessContextFn = unsafe extern "system" fn() -> DpiAwarenessContext;
-type GetAwarenessFromDpiAwarenessContextFn =
-    unsafe extern "system" fn(DpiAwarenessContext) -> i32;
+type GetAwarenessFromDpiAwarenessContextFn = unsafe extern "system" fn(DpiAwarenessContext) -> i32;
 
 // 0 = unresolved (or last resolution failed; next call retries). Only a
 // non-null module is stored, so a transient failure is never cached.
@@ -122,7 +121,8 @@ fn get_thread_dpi_awareness_context_proc() -> Option<GetThreadDpiAwarenessContex
         .get_or_init(|| resolve_dpi_proc(b"GetThreadDpiAwarenessContext\x00"))
 }
 
-fn get_awareness_from_dpi_awareness_context_proc() -> Option<GetAwarenessFromDpiAwarenessContextFn> {
+fn get_awareness_from_dpi_awareness_context_proc() -> Option<GetAwarenessFromDpiAwarenessContextFn>
+{
     if user32_module() == 0 {
         return None;
     }
@@ -132,6 +132,11 @@ fn get_awareness_from_dpi_awareness_context_proc() -> Option<GetAwarenessFromDpi
 
 /// GetDpiForWindow (user32.dll, Windows 10 1607+), resolved at runtime.
 /// Returns 0 when the proc is absent; callers map 0 to 96 DPI.
+///
+/// # Safety
+/// Caller must pass a valid `HWND` for a live window. The wrapper forwards
+/// `hwnd` without validation; proc resolution is internal and the caller
+/// dereferences no proc pointer.
 #[allow(non_snake_case)]
 pub unsafe fn GetDpiForWindow(hwnd: HWND) -> u32 {
     match get_dpi_for_window_proc() {
@@ -142,6 +147,10 @@ pub unsafe fn GetDpiForWindow(hwnd: HWND) -> u32 {
 
 /// GetDpiForSystem (user32.dll, Windows 10 1607+), resolved at runtime.
 /// Returns 0 when the proc is absent; callers map 0 to 96 DPI.
+///
+/// # Safety
+/// Caller supplies no handles or pointers. Proc resolution is internal and
+/// the caller dereferences no proc pointer.
 #[allow(non_snake_case)]
 pub unsafe fn GetDpiForSystem() -> u32 {
     match get_dpi_for_system_proc() {
@@ -152,6 +161,11 @@ pub unsafe fn GetDpiForSystem() -> u32 {
 
 /// GetThreadDpiAwarenessContext (user32.dll, Windows 10 1607+), resolved at
 /// runtime. Returns null when the proc is absent.
+///
+/// # Safety
+/// Caller supplies no handles or pointers. The returned context must only be
+/// passed to matching DPI APIs; it must not be dereferenced, closed, or used
+/// after its originating thread context changes. Proc resolution is internal.
 #[allow(non_snake_case)]
 pub unsafe fn GetThreadDpiAwarenessContext() -> DpiAwarenessContext {
     match get_thread_dpi_awareness_context_proc() {
@@ -162,6 +176,12 @@ pub unsafe fn GetThreadDpiAwarenessContext() -> DpiAwarenessContext {
 
 /// GetAwarenessFromDpiAwarenessContext (user32.dll, Windows 10 1607+),
 /// resolved at runtime. Returns -1 when the proc is absent.
+///
+/// # Safety
+/// Caller must pass a valid `DPI_AWARENESS_CONTEXT` from
+/// `GetThreadDpiAwarenessContext` or a predefined context constant. The
+/// wrapper forwards it without validation; proc resolution is internal and
+/// the caller dereferences no proc pointer.
 #[allow(non_snake_case)]
 pub unsafe fn GetAwarenessFromDpiAwarenessContext(value: DpiAwarenessContext) -> i32 {
     match get_awareness_from_dpi_awareness_context_proc() {

@@ -225,8 +225,8 @@ fn reversed_order_and_long_containment() {
     );
     let reversed_tokens = title_similarity("Naruto Shippuden", "Shippuden Naruto");
     assert!(
-        reversed_tokens < 1.0 && reversed_tokens < 0.5,
-        "reversed tokens = {reversed_tokens}, want < 1.0 and < 0.5 floor"
+        reversed_tokens < 0.5,
+        "reversed tokens = {reversed_tokens}, want < 0.5 floor"
     );
     assert!(
         pick_best_show("Naruto Shippuden", &[cand("Shippuden Naruto", 10)]).is_none(),
