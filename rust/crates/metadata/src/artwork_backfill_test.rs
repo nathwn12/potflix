@@ -373,41 +373,8 @@ fn resolver_with_art(
     })
 }
 
-const BANGUMI_COVER: &str = "https://p.sda1.dev/20/bangumi-large-cover.jpg";
 const ANN_COVER: &str = "https://cdn.animenewsnetwork.com/thumbnails/fit200x200/encyc/A13-15.jpg";
 const EPISODATE_COVER: &str = "https://static.episodate.com/images/tv-show/full/65859.jpg";
-
-/// A dormant art source supplies the poster when the active chain has none,
-/// without entering title resolution. The winner's title, year and identity
-/// stay untouched; the dormant source is called exactly once.
-#[test]
-fn dormant_bangumi_supplies_art_without_joining_title_resolution() {
-    let dir = TempDir::new();
-    let winner = anime_winner(signed_artwork()).shared();
-    let bangumi = hit("bangumi", WINNER_TITLE, BANGUMI_COVER, WINNER_YEAR);
-    let calls = bangumi.counter();
-    let resolver = resolver_with_art(
-        &dir,
-        vec![Arc::clone(&winner)],
-        vec![Arc::clone(&winner), bangumi.shared()],
-    );
-    let q = beerus_query();
-    let names: Vec<_> = resolver
-        .ordered_sources(&q)
-        .iter()
-        .map(|s| s.name().to_string())
-        .collect();
-    assert!(!names.iter().any(|n| n == "bangumi"), "chain = {names:?}");
-
-    let res = resolver
-        .lookup_now(&Cancel::background(), &q)
-        .expect("LookupNow");
-    assert!(res.found, "lookup = {res:?}");
-    assert_eq!(res.artwork, BANGUMI_COVER, "dormant Bangumi cover adopted");
-    assert_eq!(res.series, WINNER_TITLE, "winner title unchanged");
-    assert_eq!(res.year, WINNER_YEAR, "winner year unchanged");
-    assert_eq!(calls.load(Ordering::SeqCst), 1, "one Bangumi art call");
-}
 
 /// The same dormancy rule for TV: EpisoDate is ranked between TVmaze and
 /// Cinemeta, so it supplies a cover before Cinemeta is asked.
@@ -433,13 +400,12 @@ fn dormant_episodate_supplies_tv_art_before_cinemeta() {
     assert_eq!(cm_calls.load(Ordering::SeqCst), 0, "Cinemeta not reached");
 }
 
-/// ANN sits after Bangumi and before TVmaze in the anime art rank: a usable
+/// ANN is the last anime art rank before TVmaze: a usable
 /// ANN cover wins and TVmaze is never asked.
 #[test]
 fn ann_art_rank_precedes_tvmaze() {
     let dir = TempDir::new();
     let winner = anime_winner(signed_artwork()).shared();
-    let bangumi = FakeSource::new("bangumi");
     let ann = hit("ann", WINNER_TITLE, ANN_COVER, WINNER_YEAR);
     let tvmaze = hit("tvmaze", WINNER_TITLE, SECOND_COVER, WINNER_YEAR);
     let ann_calls = ann.counter();
@@ -451,7 +417,6 @@ fn ann_art_rank_precedes_tvmaze() {
             Arc::clone(&winner),
             FakeSource::new("tenrai").shared(),
             FakeSource::new("kitsu").shared(),
-            bangumi.shared(),
             ann.shared(),
             tvmaze.shared(),
         ],
@@ -465,7 +430,7 @@ fn ann_art_rank_precedes_tvmaze() {
     assert_eq!(tv_calls.load(Ordering::SeqCst), 0, "TVmaze not reached");
 }
 
-/// Five extras is the hard bound even with every art-only source present:
+/// Four extras is the hard bound even with every art-only source present:
 /// the unranked Cinemeta cover behind the anime rank is never consulted.
 #[test]
 fn art_attempts_stay_bounded_with_all_dormant_sources() {
@@ -473,14 +438,12 @@ fn art_attempts_stay_bounded_with_all_dormant_sources() {
     let winner = anime_winner(signed_artwork()).shared();
     let tenrai = FakeSource::new("tenrai");
     let kitsu = FakeSource::new("kitsu");
-    let bangumi = FakeSource::new("bangumi");
     let ann = FakeSource::new("ann");
     let tvmaze = FakeSource::new("tvmaze");
     let cinemeta = hit("cinemeta", WINNER_TITLE, SECOND_COVER, WINNER_YEAR);
     let counters = [
         tenrai.counter(),
         kitsu.counter(),
-        bangumi.counter(),
         ann.counter(),
         tvmaze.counter(),
         cinemeta.counter(),
@@ -492,7 +455,6 @@ fn art_attempts_stay_bounded_with_all_dormant_sources() {
             Arc::clone(&winner),
             tenrai.shared(),
             kitsu.shared(),
-            bangumi.shared(),
             ann.shared(),
             tvmaze.shared(),
             cinemeta.shared(),
@@ -503,7 +465,7 @@ fn art_attempts_stay_bounded_with_all_dormant_sources() {
         .expect("LookupNow");
     assert!(res.found, "lookup = {res:?}");
     assert_eq!(res.artwork, signed_artwork(), "no ranked art was usable");
-    for (i, counter) in counters.iter().take(5).enumerate() {
+    for (i, counter) in counters.iter().take(4).enumerate() {
         assert_eq!(
             counter.load(Ordering::SeqCst),
             1,
@@ -511,7 +473,7 @@ fn art_attempts_stay_bounded_with_all_dormant_sources() {
         );
     }
     assert_eq!(
-        counters[5].load(Ordering::SeqCst),
+        counters[4].load(Ordering::SeqCst),
         0,
         "unranked Cinemeta never ran"
     );

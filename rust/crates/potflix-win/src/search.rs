@@ -25,11 +25,12 @@ pub enum KindFilter {
 }
 
 /// The providers whose answers are anime, whatever kind they report.
-pub const ANIME_PROVIDERS: &[&str] = &["anilist", "kitsu", "tenrai", "animeschedule"];
+pub const ANIME_PROVIDERS: &[&str] = &["anilist", "kitsu", "tenrai", "bangumi", "animeschedule"];
 
-/// Regular available 3 (Cinemeta + TVmaze + IMDb), anime primary 4.
+/// Regular available 3 (Cinemeta + TVmaze + IMDb), anime primary 5.
 pub const REGULAR_PROVIDERS: &[&str] = &["cinemeta", "tvmaze", "imdb"];
-pub const ANIME_LEG_PROVIDERS: &[&str] = &["anilist", "tenrai", "kitsu", "animeschedule"];
+pub const ANIME_LEG_PROVIDERS: &[&str] =
+    &["anilist", "tenrai", "kitsu", "bangumi", "animeschedule"];
 
 impl KindFilter {
     /// The provider legs this scope asks for, in leg precedence order.
@@ -53,6 +54,7 @@ impl KindFilter {
                 "anilist",
                 "tenrai",
                 "kitsu",
+                "bangumi",
                 "animeschedule",
                 "cinemeta",
                 "imdb",
@@ -60,7 +62,7 @@ impl KindFilter {
             KindFilter::Series => &["tvmaze", "cinemeta", "imdb"],
             KindFilter::Movies => &["cinemeta", "imdb"],
             KindFilter::AnimeSeries | KindFilter::AnimeMovies => {
-                &["anilist", "tenrai", "kitsu", "animeschedule"]
+                &["anilist", "tenrai", "kitsu", "bangumi", "animeschedule"]
             }
         }
     }
@@ -77,6 +79,7 @@ impl KindFilter {
                 "anilist",
                 "tenrai",
                 "kitsu",
+                "bangumi",
                 "animeschedule",
             ]
         } else {
@@ -85,6 +88,7 @@ impl KindFilter {
                 "anilist",
                 "tenrai",
                 "kitsu",
+                "bangumi",
                 "animeschedule",
                 "cinemeta",
                 "imdb",
@@ -1413,6 +1417,7 @@ mod tests {
                 "anilist",
                 "tenrai",
                 "kitsu",
+                "bangumi",
                 "animeschedule",
                 "cinemeta",
                 "imdb"
@@ -1639,6 +1644,7 @@ mod tests {
                 "anilist",
                 "tenrai",
                 "kitsu",
+                "bangumi",
                 "animeschedule",
                 "cinemeta",
                 "imdb"
@@ -1651,11 +1657,11 @@ mod tests {
         assert_eq!(KindFilter::Movies.providers(), &["cinemeta", "imdb"]);
         assert_eq!(
             KindFilter::AnimeSeries.providers(),
-            &["anilist", "tenrai", "kitsu", "animeschedule"]
+            &["anilist", "tenrai", "kitsu", "bangumi", "animeschedule"]
         );
         assert_eq!(
             KindFilter::AnimeMovies.providers(),
-            &["anilist", "tenrai", "kitsu", "animeschedule"]
+            &["anilist", "tenrai", "kitsu", "bangumi", "animeschedule"]
         );
         assert_eq!(
             super::search_cache_key("  Dune  ", 2021, KindFilter::Movies),
@@ -1984,7 +1990,7 @@ mod tests {
         use super::{ANIME_LEG_PROVIDERS, ANIME_PROVIDERS, KindFilter, REGULAR_PROVIDERS};
 
         assert_eq!(REGULAR_PROVIDERS.len(), 3, "regular path source count");
-        assert_eq!(ANIME_LEG_PROVIDERS.len(), 4, "anime path source count");
+        assert_eq!(ANIME_LEG_PROVIDERS.len(), 5, "anime path source count");
         for name in REGULAR_PROVIDERS {
             assert!(
                 !ANIME_PROVIDERS.contains(name),
@@ -2017,8 +2023,8 @@ mod tests {
         for filter in [KindFilter::AnimeSeries, KindFilter::AnimeMovies] {
             assert_eq!(
                 filter.providers().len(),
-                4,
-                "{filter:?} walks all four anime legs"
+                5,
+                "{filter:?} walks all five anime legs"
             );
             for name in filter.providers() {
                 assert!(
@@ -2031,7 +2037,7 @@ mod tests {
                 );
             }
         }
-        assert_eq!(KindFilter::All.providers().len(), 7);
+        assert_eq!(KindFilter::All.providers().len(), 8);
         let tv = super::search_cache_key("Show", 2008, KindFilter::Series);
         let anime = super::search_cache_key("Show", 2008, KindFilter::AnimeSeries);
         assert_ne!(tv, anime, "scope is part of the cache key");
