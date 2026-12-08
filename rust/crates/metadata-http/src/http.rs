@@ -1,6 +1,6 @@
 use std::fmt;
 use std::io::{self, Read};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -92,6 +92,7 @@ impl std::error::Error for Error {
 #[derive(Clone, Debug)]
 pub struct HttpClient {
     agent: ureq::Agent,
+    timeout: Duration,
 }
 
 impl HttpClient {
@@ -115,6 +116,7 @@ impl HttpClient {
             .build();
         HttpClient {
             agent: config.into(),
+            timeout,
         }
     }
 
@@ -192,6 +194,7 @@ impl HttpClient {
         let uri: Uri = url
             .parse()
             .map_err(|err: ureq::http::uri::InvalidUri| Error::Url(err.to_string()))?;
+        let started = Instant::now();
         let mut attempt: u32 = 0;
         loop {
             let response = self.attempt(cancel, &uri, payload.as_deref(), accept)?;
@@ -208,8 +211,12 @@ impl HttpClient {
                 .unwrap_or_default();
             let server_wait = parse_retry_after(retry_after, SystemTime::now());
             let wait = retry_wait_for_attempt(server_wait, attempt);
+            let remaining = self.timeout.saturating_sub(started.elapsed());
+            if remaining.is_zero() {
+                return Ok(response);
+            }
             drain_and_close(response);
-            cancel.wait(wait).map_err(Error::Cancelled)?;
+            cancel.wait(wait.min(remaining)).map_err(Error::Cancelled)?;
             attempt += 1;
         }
     }

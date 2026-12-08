@@ -8,21 +8,21 @@ use serde::{Deserialize, Serialize};
 
 use crate::Error;
 use crate::overrides::{EpisodePin, Override, Scope, now_ms};
-use crate::resolver::{Source, default_sources};
+use crate::resolver::{Source, make_search_sources};
 
 /// The most candidates a search returns.
 pub const SEARCH_LIMIT: usize = 24;
 
 /// The old flat MOVIE_LEGS/SERIES_LEGS list lived here; routing is now
 /// path-tagged (Regular vs Anime) with concurrent primaries on both paths.
-/// Regular available 3 (Cinemeta + TVmaze + IMDb), anime primary 4
-/// (AniList + Tenrai + Kitsu + AnimeSchedule).
+/// Regular available 3 (Cinemeta + TVmaze + IMDb), anime primary 5
+/// (AniList + Tenrai + Kitsu + Bangumi + AnimeSchedule).
 pub const REGULAR_LEGS: &[&str] = &["cinemeta", "tvmaze", "imdb"];
-pub const ANIME_LEGS: &[&str] = &["anilist", "tenrai", "kitsu", "animeschedule"];
+pub const ANIME_LEGS: &[&str] = &["anilist", "tenrai", "kitsu", "bangumi", "animeschedule"];
 
 /// The legs applicable to `want`: the movie legs for [`Kind::MOVIE`], the
 /// series/anime legs for every other kind (an unknown want gets the wider
-/// search, whose Cinemeta leg answers either kind). All seven primaries run
+/// search, whose Cinemeta leg answers either kind). All eight primaries run
 /// concurrently; IMDb is a concurrent regular leg (first paint still comes
 /// from Cinemeta in ~0.1s, IMDb only delays the final count).
 fn legs_for(want: Kind) -> &'static [&'static str] {
@@ -33,6 +33,7 @@ fn legs_for(want: Kind) -> &'static [&'static str] {
             "anilist",
             "tenrai",
             "kitsu",
+            "bangumi",
             "animeschedule",
         ]
     } else {
@@ -41,6 +42,7 @@ fn legs_for(want: Kind) -> &'static [&'static str] {
             "anilist",
             "tenrai",
             "kitsu",
+            "bangumi",
             "animeschedule",
             "cinemeta",
             "imdb",
@@ -119,7 +121,7 @@ pub fn search_stream(
     want: Kind,
     sink: &(dyn Fn(Vec<Candidate>) + Send + Sync),
 ) -> SearchOutcome {
-    search_stream_with(&default_sources(), cancel, name, year, want, sink)
+    search_stream_with(&make_search_sources(), cancel, name, year, want, sink)
 }
 
 /// `searchStreamOnly`: [`search_stream`] restricted to the named providers, so
@@ -137,7 +139,7 @@ pub fn search_stream_only(
     sink: &(dyn Fn(Vec<Candidate>) + Send + Sync),
 ) -> SearchOutcome {
     search_stream_only_with(
-        &default_sources(),
+        &make_search_sources(),
         cancel,
         name,
         year,
@@ -158,7 +160,7 @@ pub fn search_stream_with_log(
     log: &(dyn Fn(&str) + Send + Sync),
 ) -> SearchOutcome {
     search_core(
-        &default_sources(),
+        &make_search_sources(),
         cancel,
         name,
         year,
@@ -181,7 +183,7 @@ pub fn search_stream_only_with_log(
     log: &(dyn Fn(&str) + Send + Sync),
 ) -> SearchOutcome {
     search_core(
-        &default_sources(),
+        &make_search_sources(),
         cancel,
         name,
         year,
@@ -485,12 +487,13 @@ pub struct LocalRankEvidence<'a> {
 
 /// The provider precedence used by the rank's final tie-break: the built-in
 /// chain's leg order, regular and anime interleaved exactly as
-/// [`crate::resolver::default_sources`] ranks them.
+/// [`crate::resolver::make_search_sources`] ranks them.
 pub const PROVIDER_ORDER: &[&str] = &[
     "tvmaze",
     "anilist",
     "tenrai",
     "kitsu",
+    "bangumi",
     "animeschedule",
     "cinemeta",
     "imdb",
@@ -697,7 +700,8 @@ pub fn rank_rows_with(
 ///
 /// Two rows are one work when their kind matches, their years agree (two known
 /// years must be equal; an unknown year agrees with anything), and their
-/// normalized titles are equal -- accents folded, a trailing sequel numeral
+/// normalized titles are equal -- "Amélie" and "Amelie" fold together, a trailing
+/// sequel numeral
 /// folded to its digit, so "Edgerunners II" is "Edgerunners 2". A token
 /// subset never merges: "National Treasure" and "National Treasure: Book of
 /// Secrets" are different works even in the same year. A blank
@@ -802,7 +806,7 @@ pub fn pin_from_candidate(
     scope: Scope,
     key: &str,
 ) -> Result<Override, Error> {
-    pin_from_candidate_with(&default_sources(), cancel, cand, scope, key)
+    pin_from_candidate_with(&make_search_sources(), cancel, cand, scope, key)
 }
 
 /// The injectable core of [`pin_from_candidate`].
@@ -822,7 +826,7 @@ pub(crate) fn pin_from_candidate_with(
     scope: Scope,
     key: &str,
 ) -> Result<Override, Error> {
-    let mut media = fetch_identity(
+    let (mut media, from_fallback) = fetch_identity(
         sources,
         cancel,
         &cand.provider,
@@ -839,6 +843,16 @@ pub(crate) fn pin_from_candidate_with(
         &cand.length,
         cand.year,
     );
+    if scope != Scope::Movie
+        && from_fallback
+        && media.episodes.is_empty()
+        && (cand.episode_count > 0 || media.episode_count > 0)
+    {
+        return Err(Error::other(format!(
+            "metadata: search: {:?} returned an empty episode table for {:?}; refusing to latch a candidate",
+            cand.provider, cand.title,
+        )));
+    }
     let mut over = Override {
         scope,
         key: key.to_string(),
@@ -862,7 +876,7 @@ pub(crate) fn pin_from_candidate_with(
 /// `refresh`: re-fetch a stored latch's own identity and return it with the
 /// payload refreshed, over the built-in provider set.
 pub fn refresh(cancel: &Cancel, over: &Override) -> Result<Override, Error> {
-    refresh_with(&default_sources(), cancel, over)
+    refresh_with(&make_search_sources(), cancel, over)
 }
 
 /// The injectable core of [`refresh`].
@@ -877,7 +891,7 @@ pub(crate) fn refresh_with(
     cancel: &Cancel,
     over: &Override,
 ) -> Result<Override, Error> {
-    let mut media = fetch_identity(
+    let (mut media, _) = fetch_identity(
         sources,
         cancel,
         &over.provider,
@@ -949,12 +963,14 @@ fn titles_match(answer: &str, latched: &str) -> bool {
 ///
 /// `find` narrows to ONE entry with a soft year preference, so it can land on
 /// the wrong-year same-title work. When it misses or its id differs, the
-/// leg's own multi-row [`Source::find_all`] search is consulted and the row
-/// carrying the EXACT stored id is taken -- the provider has it, `find` just
-/// did not pick it. Only a search that lacks that id refuses. An empty stored
-/// id (a provider with no id) accepts the leg's answer only when its title
-/// matches the latched title, so a partial latch can never drift onto another
-/// work's record.
+/// leg's id-aware [`Source::find_by_id`] fetch is tried first, then its
+/// multi-row [`Source::find_all`] search, and the row carrying the EXACT
+/// stored id is taken -- the provider has it, `find` just did not pick it.
+/// Only a search that lacks that id refuses. An empty stored id (a provider
+/// with no id) accepts the leg's answer only when its title matches the
+/// latched title, so a partial latch can never drift onto another work's
+/// record. The boolean marks either fallback answer: only fallback rows can
+/// be metadata-only search results with no episode table.
 fn fetch_identity(
     sources: &[Arc<dyn Source>],
     cancel: &Cancel,
@@ -963,7 +979,7 @@ fn fetch_identity(
     title: &str,
     year: i32,
     kind: Kind,
-) -> Result<Media, Error> {
+) -> Result<(Media, bool), Error> {
     if let Some(reason) = cancel.err() {
         return Err(Error::Cancelled(reason));
     }
@@ -987,16 +1003,21 @@ fn fetch_identity(
             if (!want_id.is_empty() && media.source_id.trim() == want_id)
                 || (want_id.is_empty() && titles_match(&media.title, title)) =>
         {
-            Ok(media)
+            Ok((media, false))
         }
         other => {
             if !want_id.is_empty() {
+                if let Some(media) = source.find_by_id(cancel, want_id, &q)?
+                    && media.source_id.trim() == want_id
+                {
+                    return Ok((media, true));
+                }
                 let exact = source
                     .find_all(cancel, &q)?
                     .into_iter()
                     .find(|media| media.source_id.trim() == want_id);
                 if let Some(media) = exact {
-                    return Ok(media);
+                    return Ok((media, true));
                 }
             }
             Err(match other {
@@ -2166,6 +2187,7 @@ mod tests {
             ("anilist", "a1"),
             ("tenrai", "te1"),
             ("kitsu", "k1"),
+            ("bangumi", "b1"),
             ("animeschedule", "s1"),
         ];
         let mut sources: Vec<Arc<dyn Source>> = Vec::new();
@@ -2208,11 +2230,11 @@ mod tests {
             assert!(line.ends_with("ms"), "line carries timing: {line}");
         }
         assert_eq!(REGULAR_LEGS.len(), 3, "regular path source count");
-        assert_eq!(ANIME_LEGS.len(), 4, "anime path source count");
+        assert_eq!(ANIME_LEGS.len(), 5, "anime path source count");
     }
 
     #[test]
-    fn anime_scope_calls_all_four_anime_legs_and_zero_regular_legs() {
+    fn anime_scope_calls_all_five_anime_legs_and_zero_regular_legs() {
         use std::sync::atomic::Ordering;
         let makers = [
             ("cinemeta", "c1"),
@@ -2221,6 +2243,7 @@ mod tests {
             ("anilist", "a1"),
             ("tenrai", "te1"),
             ("kitsu", "k1"),
+            ("bangumi", "b1"),
             ("animeschedule", "s1"),
         ];
         let mut sources: Vec<Arc<dyn Source>> = Vec::new();
@@ -2242,7 +2265,7 @@ mod tests {
             &|_| {},
             &|line: &str| logs_clone.lock().unwrap().push(line.to_string()),
         );
-        assert_eq!(outcome.rows.len(), 4, "all four anime legs answer");
+        assert_eq!(outcome.rows.len(), 5, "all five anime legs answer");
         for (name, counter) in &counters {
             let calls = counter.load(Ordering::SeqCst);
             if ANIME_LEGS.contains(&name.as_str()) {
@@ -2252,7 +2275,7 @@ mod tests {
             }
         }
         let lines = logs.lock().unwrap().clone();
-        assert_eq!(lines.len(), 4, "one debug line per leg attempt");
+        assert_eq!(lines.len(), 5, "one debug line per leg attempt");
     }
 
     #[test]
@@ -2295,6 +2318,61 @@ mod tests {
             lines_after_first,
             "a cached second search shows zero new leg lines"
         );
+    }
+
+    #[test]
+    fn pin_accepts_a_direct_find_with_a_count_and_an_empty_table() {
+        let media = Media {
+            source: "anilist".to_string(),
+            source_id: "1".to_string(),
+            kind: Kind::SERIES,
+            title: "Show".to_string(),
+            year: 2001,
+            episode_count: 26,
+            episodes: Vec::new(),
+            ..Media::default()
+        };
+        let sources = [FakeSource::with_media("anilist", media).shared()];
+        let picked = cand("anilist", "1", "Show", 2001);
+        let over = pin_from_candidate_with(&sources, &cancel(), &picked, Scope::Series, "k")
+            .expect("a direct find with a count and no table still latches");
+        assert_eq!(over.provider_id, "1");
+        assert!(over.episodes.is_empty());
+        assert_eq!(
+            over.media.expect("media snapshot").episode_count,
+            26,
+            "the provider's count survives"
+        );
+    }
+
+    #[test]
+    fn pin_refuses_a_fallback_row_with_a_count_and_an_empty_table() {
+        let direct = Media {
+            source: "anilist".to_string(),
+            source_id: "1".to_string(),
+            kind: Kind::SERIES,
+            title: "Show".to_string(),
+            year: 2001,
+            ..Media::default()
+        };
+        let fallback = Media {
+            source: "anilist".to_string(),
+            source_id: "2".to_string(),
+            kind: Kind::SERIES,
+            title: "Show".to_string(),
+            year: 2001,
+            episode_count: 26,
+            episodes: Vec::new(),
+            ..Media::default()
+        };
+        let sources = [MultiSource::shared("anilist", vec![direct, fallback])];
+        let picked = Candidate {
+            episode_count: 26,
+            ..cand("anilist", "2", "Show", 2001)
+        };
+        let err = pin_from_candidate_with(&sources, &cancel(), &picked, Scope::Series, "k")
+            .expect_err("a fallback row with no table must not latch");
+        assert!(err.to_string().contains("empty"), "error = {err}");
     }
 
     #[test]

@@ -87,24 +87,34 @@ The first builds `dist\potflix.exe` from the Rust workspace with `--locked`. The
 
 **Unverified** — as-is, use at your own risk.
 
-## Data sources and credits
+## Data sources and attribution
 
 Potflix is an unofficial app. It is not endorsed by PotPlayer, Discord, or any source below. All metadata and artwork belong to their respective owners.
 
-| Source | Provides | Use in Potflix | Licence and attribution |
+| Source | Provides | Use in Potflix | Notes |
 | --- | --- | --- | --- |
-| [TVMaze](https://www.tvmaze.com/) | TV titles, episode tables, posters, summaries | Active provider and art fallback | API data is [CC BY-SA](https://www.tvmaze.com/api). Credit TVMaze and link back to it. |
-| [AniList](https://anilist.co/) | Anime titles, episode lists, cover art | Active provider and art fallback | Public [GraphQL API](https://docs.anilist.co/). Follow the AniList terms for use limits. |
-| [Tenrai](https://tenrai.org/) | Anime and manga catalogue data, cover art | Active provider and art fallback | Public [API](https://api.tenrai.org/faq). Credit is not required. Tenrai appreciates it. |
-| [Kitsu](https://kitsu.io/) | Anime titles, episode counts, cover art | Active provider and art fallback | Public [JSON:API](https://hummingbird-me.github.io/api-docs/). Public GET endpoints need no key. No attribution duty stated. |
-| [Cinemeta (Stremio)](https://cinemeta.strem.io/) | Movie and series catalog records, posters, summaries | Active provider and art fallback | Stremio addon. No separate attribution duty found. |
-| [AnimeSchedule](https://animeschedule.net/) | Anime air times and schedule data | Active provider | Public API. Show a visible credit or link to AnimeSchedule.net. See the [API terms](https://animeschedule.net/api-terms-of-use). |
-| [Bangumi](https://bgm.tv/) | Anime and live-TV subjects, cover art | Active art fallback | No attribution requirement found in the published [API docs](https://github.com/bangumi/api). |
-| [ANN](https://www.animenewsnetwork.com/) | Anime names, episode counts, summaries, artwork | Active art fallback | List ANN as the source and link the relevant [Encyclopedia entry](https://www.animenewsnetwork.com/encyclopedia/api.php). |
-| [EpisoDate](https://www.episodate.com/) | TV titles, episode tables, posters | Active art fallback | API data is [CC BY-SA](https://www.episodate.com/api). Credit EpisoDate.com with a link. |
-| [IMDb](https://www.imdb.com/conditions/) | Title metadata for the active resolver chain | Active provider, not a poster source | IMDb permits data only from its datasets or with written consent. Direct GraphQL access is not a licensed route. The dataset terms require this statement: "Information courtesy of IMDb (<https://www.imdb.com>). Used with permission." That statement is not a claim of permission here. See the [data-use help page](https://help.imdb.com/article/imdb/general-information/can-i-use-imdb-data-in-my-software/G5JTRESSHJBBHTGX). The GraphQL endpoint returned HTTP 403 from this environment. No artwork relies on it. |
+| [TVMaze](https://www.tvmaze.com/) | TV titles, episode tables, posters, summaries | Active provider and art fallback | Public API. No key required. |
+| [AniList](https://anilist.co/) | Anime titles, episode lists, cover art | Active provider and art fallback | Public [GraphQL API](https://docs.anilist.co/). Rate limits apply. |
+| [Tenrai](https://tenrai.org/) | Anime and manga catalogue data, cover art | Active provider and art fallback | Public [API](https://api.tenrai.org/faq). |
+| [Kitsu](https://kitsu.io/) | Anime titles, episode counts, cover art | Active provider and art fallback | Public [JSON:API](https://hummingbird-me.github.io/api-docs/). Public GET endpoints need no key. |
+| [Cinemeta (Stremio)](https://cinemeta.strem.io/) | Movie and series catalog records, posters, summaries | Active provider and art fallback | Stremio catalog addon. |
+| [AnimeSchedule](https://animeschedule.net/) | Anime air times and schedule data | Active provider | Public API. |
+| [Bangumi](https://bgm.tv/) | Anime and live-TV subject search | Manual search only | Public [API](https://github.com/bangumi/api). |
+| [ANN](https://www.animenewsnetwork.com/) | Anime names, episode counts, summaries, artwork | Active art fallback | Public [Encyclopedia API](https://www.animenewsnetwork.com/encyclopedia/api.php). |
+| [EpisoDate](https://www.episodate.com/) | TV titles, episode tables, posters | Active art fallback | Public [API](https://www.episodate.com/api). |
+| [IMDb](https://www.imdb.com/) | Title metadata for the active resolver chain | Active provider, not a poster source | GraphQL endpoint returned HTTP 403 from this environment. No artwork relies on it. |
 
 Jikan is [discontinued](https://jikan.moe/). JustWatch and LiveChart are not used. TMDB, OMDb, TheTVDB, Fanart.tv, Trakt, IMDb, Letterboxd, and iTunes are not used as keyless poster sources.
+
+Licence terms, required credit, and terms links live only in [Third-party notices](THIRD-PARTY-NOTICES.md).
+
+Potflix is a free, non-commercial project. This statement grants no rights and replaces no provider agreement.
+
+Title metadata is cached for up to 30 days. Saved search answers persist on disk until you clear them. Potflix operates no server that stores provider data and collects no usage data.
+
+Potflix is not affiliated with any provider.
+
+Request a correction or removal through the [issue tracker](https://github.com/nathwn12/potflix/issues).
 
 ## Links
 

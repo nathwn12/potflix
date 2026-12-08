@@ -1308,11 +1308,9 @@ fn budget_expiry_is_unavailable() {
     );
 }
 
-/// Defect 4 is REVERTED (2026-11-03, final stretch): the per-request budget
-/// change in `metadata-http/src/http.rs` broke seven contract tests in the
-/// `metadata-http` integration suite, so the file was restored to HEAD and
-/// this pin is ignored until that change gets its own pass.
-#[ignore = "http.rs retry-budget change reverted; contract tests win"]
+/// A persistent 429 with a huge Retry-After stays inside the client's total
+/// request budget: retry waits share one deadline, and the last 429 is handed
+/// back instead of sleeping ten seconds on every attempt.
 #[test]
 fn retry_after_capped_by_request_budget() {
     use crate::testsupport::http_client;
@@ -1335,14 +1333,16 @@ fn retry_after_capped_by_request_budget() {
     );
     metadata_http::http::drain_and_close(response);
     assert!(
-        elapsed < Duration::from_secs(10),
+        elapsed < Duration::from_secs(3),
         "one GET with Retry-After: 3600 must stay in budget, took {elapsed:?}"
     );
     let _ = http_client();
 }
 
-/// The three dormant art-only providers join the DEFAULT art list but never
-/// the title chain. `Options` stays backward compatible: no call site edits.
+/// The search-only or art-only providers join the DEFAULT art list but never
+/// the title chain. Bangumi is a search leg whose measured p50 exceeds the
+/// automatic-chain budget. `Options` stays backward compatible: no call site
+/// edits.
 #[test]
 fn dormant_art_sources_stay_out_of_the_default_chain() {
     let dir = TempDir::new();
