@@ -23,6 +23,9 @@ const DEFAULT_COMPACT_THRESHOLD: i64 = 1 << 20;
 const APPEND_BUF_SIZE: usize = 64 << 10;
 /// The replay read-ahead size.
 const REPLAY_BUF_SIZE: usize = 1 << 20;
+/// Commits between fsyncs: `commit` flushes every time and fsyncs only when
+/// this many commits have accumulated since the last fsync (or on `sync`).
+const SYNC_EVERY_COMMITS: u32 = 32;
 
 /// The map behind the store: byte keys, shared byte values.
 type Records = HashMap<Vec<u8>, Arc<[u8]>>;
@@ -204,6 +207,8 @@ struct Inner {
     delta_bytes: i64,
     compactions: i64,
     closed: bool,
+    /// Commits since the last fsync; reaching `SYNC_EVERY_COMMITS` fsyncs.
+    commits_since_sync: u32,
     /// Sticky append/flush failure; `compact` clears it.
     fail_err: Option<Arc<Error>>,
 
@@ -239,6 +244,7 @@ pub fn open(path: impl AsRef<Path>, opts: Options) -> Result<Db, Error> {
         delta_bytes: 0,
         compactions: 0,
         closed: false,
+        commits_since_sync: 0,
         fail_err: None,
         payload_buf: Vec::new(),
         frame_buf: Vec::new(),
@@ -436,12 +442,38 @@ impl Db {
         Ok(())
     }
 
-    /// Flushes buffered appends and fsyncs them: after `commit` returns, the
-    /// records are on disk. It is the explicit durability barrier and always
-    /// fsyncs, whatever `sync_on_commit` says (that option only makes every
-    /// `put` and `delete` do the same). It reports [`Error::Removed`] when the
-    /// file was removed while this `Db` held it open.
+    /// Flushes buffered appends to the file on every call, so the records are
+    /// visible to a reopened store, and fsyncs only when
+    /// `SYNC_EVERY_COMMITS` commits have accumulated since the last fsync.
+    /// Call [`Db::sync`] for an immediate fsync. Whatever `sync_on_commit`
+    /// says (that option only makes every `put` and `delete` fsync), a power
+    /// loss can lose commits since the last fsync. Reports
+    /// [`Error::Removed`] when the file was removed while this `Db` held it
+    /// open.
     pub fn commit(&self) -> Result<(), Error> {
+        let mut inner = self.lock();
+        if inner.closed {
+            return Err(Error::Closed);
+        }
+        if inner.fail_err.is_some() {
+            return Err(inner.failed());
+        }
+        inner.commits_since_sync = inner.commits_since_sync.saturating_add(1);
+        let sync = inner.commits_since_sync >= SYNC_EVERY_COMMITS;
+        if let Err(e) = inner.flush_locked(sync) {
+            return Err(inner.fail(e));
+        }
+        if sync {
+            inner.commits_since_sync = 0;
+        }
+        Ok(())
+    }
+
+    /// Flushes buffered appends and fsyncs them now, resetting the commit
+    /// batch. Idempotent: syncing with nothing pending succeeds. Reports
+    /// [`Error::Removed`] when the file was removed while this `Db` held it
+    /// open.
+    pub fn sync(&self) -> Result<(), Error> {
         let mut inner = self.lock();
         if inner.closed {
             return Err(Error::Closed);
@@ -452,6 +484,7 @@ impl Db {
         if let Err(e) = inner.flush_locked(true) {
             return Err(inner.fail(e));
         }
+        inner.commits_since_sync = 0;
         Ok(())
     }
 
@@ -1069,5 +1102,73 @@ mod quarantine_tests {
             fs::read(suffixed(&path, ".corrupt-1")).expect("read .corrupt-1"),
             again
         );
+    }
+}
+
+#[cfg(test)]
+mod batch_sync_tests {
+    use super::{open, Options};
+    use std::fs;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    struct TempDir {
+        dir: PathBuf,
+    }
+
+    impl TempDir {
+        fn new() -> TempDir {
+            static SEQ: AtomicU64 = AtomicU64::new(0);
+            let n = SEQ.fetch_add(1, Ordering::Relaxed);
+            let dir = std::env::temp_dir()
+                .join(format!("pflx-batchsync-{}-{n}", std::process::id()));
+            let _ = fs::remove_dir_all(&dir);
+            fs::create_dir_all(&dir).expect("create temp dir");
+            TempDir { dir }
+        }
+
+        fn join(&self, name: &str) -> PathBuf {
+            self.dir.join(name)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    #[test]
+    fn commits_batch_fsync_and_reopen_sees_all_without_explicit_sync() {
+        let dir = TempDir::new();
+        let path = dir.join("index.pflx");
+        let db = open(&path, Options::default()).expect("open");
+        for i in 0..40u32 {
+            db.put(
+                format!("k{i}").as_bytes(),
+                format!("v{i}").as_bytes(),
+            )
+            .expect("put");
+            db.commit().expect("commit");
+        }
+        assert_eq!(
+            db.lock().commits_since_sync,
+            8,
+            "fsync must have run at commit 32 only"
+        );
+        drop(db);
+        let db = open(&path, Options::default()).expect("reopen");
+        for i in 0..40u32 {
+            let expected = format!("v{i}");
+            assert_eq!(
+                db.get(format!("k{i}").as_bytes()).as_deref(),
+                Some(expected.as_bytes()),
+                "k{i} after reopen"
+            );
+        }
+        db.sync().expect("sync");
+        assert_eq!(db.lock().commits_since_sync, 0);
+        db.sync().expect("sync again");
+        db.close().expect("close");
     }
 }

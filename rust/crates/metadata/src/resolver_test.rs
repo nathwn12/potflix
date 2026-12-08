@@ -1435,3 +1435,318 @@ fn dormant_art_sources_stay_out_of_the_default_chain() {
         }
     }
 }
+
+/// The winner returns and persists while the artwork fallback is still
+/// blocked on its latch; releasing the latch lets the one background
+/// thread persist the stable cover. The fallback signals entry by its
+/// call counter and blocks on a [`Done`] latch, so no step sleeps and
+/// hopes: every wait polls a counter or the cache under a deadline.
+#[test]
+fn artwork_backfill_returns_winner_while_fallback_is_blocked() {
+    let latch = crate::resolver::Done::new();
+    let signed = "https://example.com/poster.jpg?Expires=123".to_string();
+    let winner_media = Media {
+        source: "fake".to_string(),
+        source_id: "1".to_string(),
+        kind: Kind::SERIES,
+        title: "Show".to_string(),
+        artwork: signed.clone(),
+        synopsis: "A show.".to_string(),
+        episodes: vec![Episode {
+            season: 1,
+            number: 1,
+            title: "Pilot".to_string(),
+            synopsis: "Pilot.".to_string(),
+            ..Episode::default()
+        }],
+        fetched_at: now_rfc3339(),
+        ..Media::default()
+    };
+    let fallback = FakeSource {
+        block: Some(Arc::clone(&latch)),
+        media: Some(Media {
+            source: "tvmaze".to_string(),
+            source_id: "9".to_string(),
+            kind: Kind::SERIES,
+            title: "Show".to_string(),
+            artwork: "https://example.com/stable.jpg".to_string(),
+            ..Media::default()
+        }),
+        ..FakeSource::new("tvmaze")
+    };
+    let fallback_calls = fallback.counter();
+    let dir = TempDir::new();
+    let resolver = Resolver::new(Options {
+        dir: dir.path(),
+        timeout: Duration::from_secs(5),
+        sources: Some(vec![FakeSource::with_media("fake", winner_media.clone()).shared()]),
+        art_sources: Some(vec![
+            FakeSource::with_media("fake", winner_media.clone()).shared(),
+            fallback.shared(),
+        ]),
+        ..Options::default()
+    });
+    let q = show_query(1, 1);
+    let res = resolver
+        .resolve(&Cancel::background(), &q)
+        .expect("Resolve");
+    assert!(!res.found, "first Resolve is a miss: {res:?}");
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while fallback_calls.load(Ordering::SeqCst) < 1 {
+        assert!(Instant::now() < deadline, "fallback never started");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let cached = resolver
+        .resolve_cached(&q)
+        .expect("winner cached while fallback blocked");
+    assert!(
+        cached.found,
+        "winner served while fallback blocked: {cached:?}"
+    );
+    assert_eq!(cached.artwork, signed, "winner returns before backfill");
+
+    latch.close();
+    let key = cache_key(&q);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let entry = cache_load_entry(&dir.path(), &key).expect("cache entry");
+        let art = entry.media.map(|m| m.artwork).unwrap_or_default();
+        if art == "https://example.com/stable.jpg" {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "backfill never persisted, artwork={art:?}"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let cached = resolver
+        .resolve_cached(&q)
+        .expect("winner after backfill");
+    assert_eq!(cached.artwork, "https://example.com/stable.jpg");
+}
+
+/// Latch-gated fake for the race tests: blocks on a Done gate (which also
+/// wakes on cancel), records whether its scope was cancelled, and can
+/// signal right before returning a canned answer.
+struct LatchSource {
+    name: String,
+    gate: Arc<crate::resolver::Done>,
+    media: Option<Media>,
+    calls: Arc<std::sync::atomic::AtomicI32>,
+    cancelled: Arc<std::sync::atomic::AtomicBool>,
+    returned: Option<Arc<crate::resolver::Done>>,
+}
+
+impl LatchSource {
+    fn new(name: &str, media: Media) -> LatchSource {
+        LatchSource {
+            name: name.to_string(),
+            gate: crate::resolver::Done::new(),
+            media: Some(media),
+            calls: Arc::new(std::sync::atomic::AtomicI32::new(0)),
+            cancelled: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            returned: None,
+        }
+    }
+
+    fn shared(self) -> Arc<dyn Source> {
+        Arc::new(self)
+    }
+}
+
+impl Source for LatchSource {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn find(&self, cancel: &Cancel, _q: &Query) -> Result<Option<Media>, crate::Error> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        self.gate.wait(cancel);
+        if let Some(reason) = cancel.err() {
+            self.cancelled.store(true, Ordering::SeqCst);
+            return Err(crate::Error::Cancelled(reason));
+        }
+        if let Some(done) = &self.returned {
+            done.close();
+        }
+        Ok(self.media.clone())
+    }
+}
+
+fn race_media(source: &str, episode_title: &str) -> Media {
+    Media {
+        source: source.to_string(),
+        source_id: episode_title.to_string(),
+        kind: Kind::SERIES,
+        title: "Show".to_string(),
+        synopsis: "Show synopsis".to_string(),
+        artwork: "https://example.com/poster.jpg".to_string(),
+        episodes: vec![Episode {
+            season: 1,
+            number: 1,
+            title: episode_title.to_string(),
+            synopsis: "Episode synopsis".to_string(),
+            ..Episode::default()
+        }],
+        ..Media::default()
+    }
+}
+
+fn resolver_with_grace(dir: &str, sources: Vec<Arc<dyn Source>>, grace: Duration) -> Resolver {
+    Resolver::new(Options {
+        dir: dir.to_string(),
+        timeout: Duration::from_secs(5),
+        sources: Some(sources),
+        race_grace: grace,
+        ..Options::default()
+    })
+}
+
+/// Race (1): a fast low-priority find settles after the grace while the
+/// high-priority source stays blocked, and the blocked scope is cancelled.
+#[test]
+fn race_fast_low_beats_blocked_high_after_grace() {
+    let dir = TempDir::new();
+    let high = LatchSource::new("tvmaze", race_media("tvmaze", "High Pilot"));
+    let high_calls = Arc::clone(&high.calls);
+    let high_cancelled = Arc::clone(&high.cancelled);
+    let low = FakeSource::with_media("anilist", race_media("anilist", "Low Pilot"));
+    let resolver = resolver_with_grace(
+        &dir.path(),
+        vec![high.shared(), low.shared()],
+        Duration::from_millis(150),
+    );
+    let res = resolver
+        .lookup_now(&Cancel::background(), &show_query(1, 1))
+        .expect("race lookup");
+    assert!(res.found, "resolution = {res:?}, want a find");
+    assert_eq!(res.episode, "Low Pilot");
+    assert_eq!(high_calls.load(Ordering::SeqCst), 1, "high find started");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !high_cancelled.load(Ordering::SeqCst) {
+        assert!(
+            Instant::now() < deadline,
+            "blocked high source never observed cancel"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Race (2): a high-priority find arriving within the grace wins over an
+/// earlier low-priority find. The grace is long and latches order the
+/// arrivals, so no timing guess is involved.
+#[test]
+fn race_high_within_grace_beats_earlier_low() {
+    let dir = TempDir::new();
+    let high_gate = crate::resolver::Done::new();
+    let mut high = LatchSource::new("tvmaze", race_media("tvmaze", "High Pilot"));
+    high.gate = Arc::clone(&high_gate);
+    let low_returned = crate::resolver::Done::new();
+    let mut low = LatchSource::new("anilist", race_media("anilist", "Low Pilot"));
+    let low_gate = crate::resolver::Done::new();
+    low_gate.close();
+    low.gate = low_gate;
+    low.returned = Some(Arc::clone(&low_returned));
+    let resolver = resolver_with_grace(
+        &dir.path(),
+        vec![high.shared(), low.shared()],
+        Duration::from_secs(10),
+    );
+    let q = show_query(1, 1);
+    let handle = std::thread::spawn(move || resolver.lookup_now(&Cancel::background(), &q));
+    low_returned.wait(&Cancel::background());
+    high_gate.close();
+    let res = handle
+        .join()
+        .expect("lookup thread")
+        .expect("race lookup");
+    assert!(res.found, "resolution = {res:?}, want a find");
+    assert_eq!(res.episode, "High Pilot");
+}
+
+/// Race (3): an all-error chain and a some-error chain with no find are
+/// both transient: no definitive negative is minted and a later lookup
+/// retries the sources.
+#[test]
+fn race_no_find_with_errors_is_transient() {
+    let dir = TempDir::new();
+    let d = dir.path();
+    let q = show_query(1, 1);
+    let key = cache_key(&q);
+    let boom = FakeSource::with_error("fake-first", "boom-one");
+    let boom_calls = boom.counter();
+    let bust = FakeSource::with_error("fake-second", "boom-two");
+    let resolver = resolver_with(&d, vec![boom.shared(), bust.shared()]);
+    let err = resolver
+        .lookup_now(&Cancel::background(), &q)
+        .expect_err("all-error lookup must be transient, got Ok");
+    assert!(err.is_lookup_unavailable(), "err = {err:?}");
+    assert!(err.message().contains("boom-one"), "err = {err:?}");
+    assert!(!crate::cache::cache_has(&d, &key), "all-error persisted a negative");
+    assert!(!resolver.neg_suppressed(&key), "all-error set suppression");
+    let after_first = boom_calls.load(Ordering::SeqCst);
+    resolver
+        .lookup_now(&Cancel::background(), &q)
+        .expect_err("later lookup must retry, got Ok");
+    assert_eq!(
+        boom_calls.load(Ordering::SeqCst),
+        after_first + 1,
+        "later lookup must retry the sources"
+    );
+
+    let dir2 = TempDir::new();
+    let d2 = dir2.path();
+    let resolver2 = resolver_with(
+        &d2,
+        vec![
+            FakeSource::with_error("fake-first", "boom").shared(),
+            FakeSource::new("fake-second").shared(),
+        ],
+    );
+    let err2 = resolver2
+        .lookup_now(&Cancel::background(), &q)
+        .expect_err("some-error lookup must be transient, got Ok");
+    assert!(err2.is_lookup_unavailable(), "err2 = {err2:?}");
+    assert!(!crate::cache::cache_has(&d2, &key), "some-error persisted a negative");
+    assert!(
+        !resolver2.neg_suppressed(&key),
+        "some-error set suppression"
+    );
+}
+
+/// Race (4): a clean all-miss racing chain is definitive: the negative is
+/// persisted and a later lookup serves it without refetching.
+#[test]
+fn race_clean_all_miss_is_definitive() {
+    let dir = TempDir::new();
+    let d = dir.path();
+    let q = show_query(1, 1);
+    let key = cache_key(&q);
+    let miss = FakeSource::new("fake-first");
+    let calls = miss.counter();
+    let resolver = resolver_with(
+        &d,
+        vec![miss.shared(), FakeSource::new("fake-second").shared()],
+    );
+    let res = resolver
+        .lookup_now(&Cancel::background(), &q)
+        .expect("clean all-miss must be Ok");
+    assert!(!res.found, "resolution = {res:?}, want a definitive miss");
+    assert!(cache_live(&d, &key), "clean all-miss must persist a negative");
+    assert!(
+        resolver.neg_suppressed(&key),
+        "clean all-miss must set suppression"
+    );
+    let after_first = calls.load(Ordering::SeqCst);
+    let res2 = resolver
+        .lookup_now(&Cancel::background(), &q)
+        .expect("live negative must serve clean miss");
+    assert!(!res2.found, "resolution = {res2:?}, want a definitive miss");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        after_first,
+        "live negative must suppress refetch"
+    );
+}

@@ -260,14 +260,15 @@ pub(crate) fn with_cache<T>(
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     if migrate_legacy(&db, dir) > 0 {
-        db.commit()?;
+        db.sync()?;
     }
     f(&db)
 }
 
-/// `withCacheWrite`: [`with_cache`] for a mutation. It commits (flush + fsync)
-/// before returning, so a stored record is durable exactly as it was when every
-/// call ended in a close that flushed and fsynced.
+/// `withCacheWrite`: [`with_cache`] for a mutation. It commits before
+/// returning: the record is flushed to the store file on every call and
+/// fsynced in batches (see `store::Db::commit`), so a stored record survives
+/// a reopen without an explicit sync and is re-fetchable after power loss.
 pub(crate) fn with_cache_write<T>(
     dir: &str,
     f: impl FnOnce(&Db) -> Result<T, Error>,

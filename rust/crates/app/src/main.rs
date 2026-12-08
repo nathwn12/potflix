@@ -995,7 +995,7 @@ fn handle_lock_bind_failure(log: &'static Logger, err: std::io::Error) -> ! {
 ///
 /// The tray window and the message loop must share one OS thread; this runs on
 /// the process main thread, so that thread law holds without `LockOSThread`.
-fn run_ui(log: &'static Logger) {
+fn run_ui(log: &'static Logger, args: &[String], client_id: i64) {
     let tray_window = match tray::create_tray_window() {
         Ok(window) => window,
         Err(err) => {
@@ -1014,7 +1014,6 @@ fn run_ui(log: &'static Logger) {
         ));
     }
 
-    let (client_id, _) = clientid::resolve_client_id();
     let dc = discord::Client::new(discord::Config {
         client_id: client_id.to_string(),
         on_connect: Some(Box::new(move || {
@@ -1075,11 +1074,10 @@ fn run_ui(log: &'static Logger) {
     match window::create_main_window() {
         Err(err) => log.log(&format!("main window init failed: {err}")),
         Ok(()) => {
-            let args: Vec<String> = std::env::args().collect();
             if tray_failed {
                 log.log("tray icon missing: window left visible");
                 window::show_main_window();
-            } else if potflix_win::settings::should_show_main_window(&args) {
+            } else if potflix_win::settings::should_show_main_window(args) {
                 window::show_main_window();
             } else {
                 log.log("autostart launch: window kept hidden (tray only)");
@@ -1172,7 +1170,7 @@ fn main() {
         instance::LOCK_BACKLOG
     ));
 
-    let (_, source) = clientid::resolve_client_id();
+    let (client_id, source) = clientid::resolve_client_id();
     clientid::log_client_id_source(log, source);
 
     let _ = tray::set_logger(log);
@@ -1183,7 +1181,7 @@ fn main() {
         selftest::run_self_test(log);
     }
 
-    run_ui(log);
+    run_ui(log, &args, client_id);
     log.close();
 }
 

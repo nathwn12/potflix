@@ -12,6 +12,8 @@ pub use windows_sys::Win32::UI::WindowsAndMessaging::{
 pub use windows_sys::Win32::Storage::FileSystem::CreateFileW;
 pub use windows_sys::Win32::System::Console::{AttachConsole, GetStdHandle};
 pub use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use std::sync::OnceLock;
+use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 
 pub use windows_sys::Win32::UI::Shell::{
     SHBrowseForFolderW, SHGetPathFromIDListW, Shell_NotifyIconW,
@@ -33,10 +35,115 @@ pub use windows_sys::Win32::System::Ole::OleInitialize;
 pub use windows_sys::Win32::Graphics::Gdi::{
     CreateCompatibleBitmap, CreatePen, FillRect, GetStockObject, InvalidateRect,
 };
-pub use windows_sys::Win32::UI::HiDpi::{
-    GetAwarenessFromDpiAwarenessContext, GetThreadDpiAwarenessContext,
-};
-pub use windows_sys::Win32::UI::HiDpi::{GetDpiForSystem, GetDpiForWindow};
+/// Runtime-resolved DPI procs (Windows 10 1607+). A static import would fail
+/// the loader on pre-1607 Windows before any fallback could run, so each proc
+/// is resolved lazily from user32.dll and an absent proc yields the exact
+/// pre-existing fallback (0 DPI, null context, -1 awareness).
+type DpiAwarenessContext = *mut core::ffi::c_void;
+type GetDpiForWindowFn = unsafe extern "system" fn(HWND) -> u32;
+type GetDpiForSystemFn = unsafe extern "system" fn() -> u32;
+type GetThreadDpiAwarenessContextFn = unsafe extern "system" fn() -> DpiAwarenessContext;
+type GetAwarenessFromDpiAwarenessContextFn =
+    unsafe extern "system" fn(DpiAwarenessContext) -> i32;
+
+static USER32_MODULE: OnceLock<usize> = OnceLock::new();
+static GET_DPI_FOR_WINDOW: OnceLock<Option<GetDpiForWindowFn>> = OnceLock::new();
+static GET_DPI_FOR_SYSTEM: OnceLock<Option<GetDpiForSystemFn>> = OnceLock::new();
+static GET_THREAD_DPI_AWARENESS_CONTEXT: OnceLock<Option<GetThreadDpiAwarenessContextFn>> =
+    OnceLock::new();
+static GET_AWARENESS_FROM_DPI_AWARENESS_CONTEXT: OnceLock<
+    Option<GetAwarenessFromDpiAwarenessContextFn>,
+> = OnceLock::new();
+
+fn user32_module() -> usize {
+    *USER32_MODULE.get_or_init(|| {
+        let name = utf16_z("user32.dll");
+        // SAFETY: name is a NUL-terminated wide string that outlives both
+        // calls. LoadLibraryW is the fallback when user32 is not yet loaded.
+        unsafe {
+            let mut module = GetModuleHandleW(name.as_ptr());
+            if module.is_null() {
+                module = LoadLibraryW(name.as_ptr());
+            }
+            module as usize
+        }
+    })
+}
+
+fn resolve_dpi_proc<F>(proc_name: &[u8]) -> Option<F> {
+    let module = user32_module();
+    if module == 0 {
+        return None;
+    }
+    // SAFETY: proc_name is a NUL-terminated ASCII name that outlives the call.
+    // The address is transmuted to F, whose signature matches the named export.
+    unsafe {
+        let raw = GetProcAddress(module as *mut core::ffi::c_void, proc_name.as_ptr())?;
+        let addr = raw as *const () as usize;
+        if addr == 0 {
+            return None;
+        }
+        Some(core::mem::transmute_copy(&addr))
+    }
+}
+
+fn get_dpi_for_window_proc() -> Option<GetDpiForWindowFn> {
+    *GET_DPI_FOR_WINDOW.get_or_init(|| resolve_dpi_proc(b"GetDpiForWindow\x00"))
+}
+
+fn get_dpi_for_system_proc() -> Option<GetDpiForSystemFn> {
+    *GET_DPI_FOR_SYSTEM.get_or_init(|| resolve_dpi_proc(b"GetDpiForSystem\x00"))
+}
+
+fn get_thread_dpi_awareness_context_proc() -> Option<GetThreadDpiAwarenessContextFn> {
+    *GET_THREAD_DPI_AWARENESS_CONTEXT
+        .get_or_init(|| resolve_dpi_proc(b"GetThreadDpiAwarenessContext\x00"))
+}
+
+fn get_awareness_from_dpi_awareness_context_proc() -> Option<GetAwarenessFromDpiAwarenessContextFn> {
+    *GET_AWARENESS_FROM_DPI_AWARENESS_CONTEXT
+        .get_or_init(|| resolve_dpi_proc(b"GetAwarenessFromDpiAwarenessContext\x00"))
+}
+
+/// GetDpiForWindow (user32.dll, Windows 10 1607+), resolved at runtime.
+/// Returns 0 when the proc is absent; callers map 0 to 96 DPI.
+#[allow(non_snake_case)]
+pub unsafe fn GetDpiForWindow(hwnd: HWND) -> u32 {
+    match get_dpi_for_window_proc() {
+        Some(proc_) => unsafe { proc_(hwnd) },
+        None => 0,
+    }
+}
+
+/// GetDpiForSystem (user32.dll, Windows 10 1607+), resolved at runtime.
+/// Returns 0 when the proc is absent; callers map 0 to 96 DPI.
+#[allow(non_snake_case)]
+pub unsafe fn GetDpiForSystem() -> u32 {
+    match get_dpi_for_system_proc() {
+        Some(proc_) => unsafe { proc_() },
+        None => 0,
+    }
+}
+
+/// GetThreadDpiAwarenessContext (user32.dll, Windows 10 1607+), resolved at
+/// runtime. Returns null when the proc is absent.
+#[allow(non_snake_case)]
+pub unsafe fn GetThreadDpiAwarenessContext() -> DpiAwarenessContext {
+    match get_thread_dpi_awareness_context_proc() {
+        Some(proc_) => unsafe { proc_() },
+        None => core::ptr::null_mut(),
+    }
+}
+
+/// GetAwarenessFromDpiAwarenessContext (user32.dll, Windows 10 1607+),
+/// resolved at runtime. Returns -1 when the proc is absent.
+#[allow(non_snake_case)]
+pub unsafe fn GetAwarenessFromDpiAwarenessContext(value: DpiAwarenessContext) -> i32 {
+    match get_awareness_from_dpi_awareness_context_proc() {
+        Some(proc_) => unsafe { proc_(value) },
+        None => -1,
+    }
+}
 pub use windows_sys::Win32::UI::Input::KeyboardAndMouse::TrackMouseEvent;
 pub use windows_sys::Win32::UI::WindowsAndMessaging::{
     AdjustWindowRectEx, DrawIconEx, GetSystemMetrics, GetWindowRect, MoveWindow, SetCursor,
@@ -63,13 +170,19 @@ pub const DPI_AWARENESS_PER_MONITOR_AWARE: i32 = 2;
 /// `-1` when the API answers nothing (pre-1607 Windows).
 #[must_use]
 pub fn dpi_awareness() -> i32 {
+    let Some(get_context) = get_thread_dpi_awareness_context_proc() else {
+        return -1;
+    };
+    let Some(get_awareness) = get_awareness_from_dpi_awareness_context_proc() else {
+        return -1;
+    };
     // SAFETY: both procs read process/thread state only.
     unsafe {
-        let ctx = GetThreadDpiAwarenessContext();
+        let ctx = get_context();
         if ctx.is_null() {
             return -1;
         }
-        GetAwarenessFromDpiAwarenessContext(ctx)
+        get_awareness(ctx)
     }
 }
 
@@ -551,7 +664,7 @@ pub struct BrowseInfoW {
 /// amd64 (4 bytes of tail padding after `dw_hover_time`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
-pub struct TrackMouseEvent {
+pub struct TrackMouseEventMirror {
     pub cb_size: u32,
     pub dw_flags: u32,
     pub hwnd_track: usize,
@@ -613,7 +726,7 @@ const _: () = assert!(size_of::<PaintStruct>() == 72);
 #[cfg(target_arch = "x86_64")]
 const _: () = assert!(size_of::<BrowseInfoW>() == 64);
 #[cfg(target_arch = "x86_64")]
-const _: () = assert!(size_of::<TrackMouseEvent>() == 24);
+const _: () = assert!(size_of::<TrackMouseEventMirror>() == 24);
 
 /// Go `syscall.UTF16PtrFromString(s)`: `s` as NUL-terminated UTF-16 units. The
 /// returned `Vec` owns the buffer; callers pass `.as_ptr()` and keep it alive
@@ -643,7 +756,7 @@ mod tests {
         assert_eq!(size_of::<Rect>(), 16);
         assert_eq!(size_of::<PaintStruct>(), 72);
         assert_eq!(size_of::<BrowseInfoW>(), 64);
-        assert_eq!(size_of::<TrackMouseEvent>(), 24);
+        assert_eq!(size_of::<TrackMouseEventMirror>(), 24);
     }
 
     #[cfg(target_arch = "x86_64")]
@@ -706,10 +819,10 @@ mod tests {
         assert_eq!(offset_of!(MsgT, l_param), 24);
         assert_eq!(offset_of!(MsgT, time), 32);
         assert_eq!(offset_of!(MsgT, pt), 36);
-        assert_eq!(offset_of!(TrackMouseEvent, cb_size), 0);
-        assert_eq!(offset_of!(TrackMouseEvent, dw_flags), 4);
-        assert_eq!(offset_of!(TrackMouseEvent, hwnd_track), 8);
-        assert_eq!(offset_of!(TrackMouseEvent, dw_hover_time), 16);
+        assert_eq!(offset_of!(TrackMouseEventMirror, cb_size), 0);
+        assert_eq!(offset_of!(TrackMouseEventMirror, dw_flags), 4);
+        assert_eq!(offset_of!(TrackMouseEventMirror, hwnd_track), 8);
+        assert_eq!(offset_of!(TrackMouseEventMirror, dw_hover_time), 16);
         assert_eq!(offset_of!(BrowseInfoW, flags), 32);
         assert_eq!(offset_of!(BrowseInfoW, _pad0), 36);
         assert_eq!(offset_of!(BrowseInfoW, callback), 40);
@@ -740,7 +853,7 @@ mod tests {
         );
         assert_eq!(size_of::<PaintStruct>(), size_of::<gdi::PAINTSTRUCT>());
         assert_eq!(
-            size_of::<TrackMouseEvent>(),
+            size_of::<TrackMouseEventMirror>(),
             size_of::<kbm::TRACKMOUSEEVENT>()
         );
         assert_eq!(size_of::<BrowseInfoW>(), size_of::<shell::BROWSEINFOW>());
@@ -901,6 +1014,12 @@ mod tests {
         assert_eq!(EN_KILLFOCUS, wam::EN_KILLFOCUS);
         assert_eq!(WM_DRAWITEM, wam::WM_DRAWITEM);
         assert_eq!(WM_MEASUREITEM, wam::WM_MEASUREITEM);
+    }
+
+    #[test]
+    fn dpi_procs_resolve_on_modern_windows() {
+        assert_ne!(unsafe { GetDpiForSystem() }, 0);
+        assert_ne!(dpi_awareness(), -1);
     }
 
     #[test]

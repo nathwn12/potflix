@@ -206,3 +206,39 @@ fn sequel_numerals_fold_and_unspaced_cjk_scores() {
     .expect("unspaced CJK must pick the same work");
     assert_eq!(best.name, "你好，李焕英");
 }
+
+/// Reversed units must not score as identical, and a short query in a
+/// much longer candidate must score below the old 0.75 containment value
+/// and lose to a closer candidate.
+#[test]
+fn reversed_order_and_long_containment() {
+    let identical = title_similarity("你好", "你好");
+    assert_eq!(identical, 1.0);
+    let reversed_cjk = title_similarity("你好", "好你");
+    assert!(
+        reversed_cjk < identical && reversed_cjk < 0.5,
+        "reversed CJK = {reversed_cjk}, want < {identical} and < 0.5 floor"
+    );
+    assert!(
+        pick_best_show("你好", &[cand("好你", 0)]).is_none(),
+        "reversed CJK alone must not pick"
+    );
+    let reversed_tokens = title_similarity("Naruto Shippuden", "Shippuden Naruto");
+    assert!(
+        reversed_tokens < 1.0 && reversed_tokens < 0.5,
+        "reversed tokens = {reversed_tokens}, want < 1.0 and < 0.5 floor"
+    );
+    assert!(
+        pick_best_show("Naruto Shippuden", &[cand("Shippuden Naruto", 10)]).is_none(),
+        "reversed tokens alone must not pick"
+    );
+    let long = "Naruto Shippuden Ultimate Ninja Storm Generations";
+    let long_sim = title_similarity("Naruto", long);
+    assert!(
+        long_sim < 0.75,
+        "long containment = {long_sim}, want below the old 0.75"
+    );
+    let best = pick_best_show("Naruto", &[cand(long, 100), cand("Naruto Shippuden", 0)])
+        .expect("closer candidate must pick");
+    assert_eq!(best.name, "Naruto Shippuden");
+}

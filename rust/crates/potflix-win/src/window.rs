@@ -15626,8 +15626,8 @@ pub unsafe extern "system" fn main_wnd_proc(
 
 /// `trackMouseLeave` (`go\window.go:1735`).
 fn track_mouse_leave(hwnd: HWND) {
-    let mut tm = crate::win32::TrackMouseEvent {
-        cb_size: std::mem::size_of::<crate::win32::TrackMouseEvent>() as u32,
+    let mut tm = crate::win32::TrackMouseEventMirror {
+        cb_size: std::mem::size_of::<crate::win32::TrackMouseEventMirror>() as u32,
         dw_flags: crate::win32::TME_LEAVE,
         hwnd_track: hwnd as usize,
         dw_hover_time: 0,
