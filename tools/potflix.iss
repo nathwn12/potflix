@@ -29,10 +29,12 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 DisableProgramGroupPage=yes
+CloseApplications=yes
+RestartManager=yes
 
 [Files]
-Source: "..\dist\potflix.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\docs\client-id.txt"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\dist\potflix.exe"; DestDir: "{app}"
+Source: "..\docs\client-id.txt"; DestDir: "{app}"; Flags: onlyifdoesntexist skipifsourcedoesntexist
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: checkedonce

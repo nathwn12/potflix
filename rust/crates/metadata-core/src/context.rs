@@ -59,10 +59,10 @@ static QUALITY_TITLE_RE: LazyLock<Regex> = LazyLock::new(|| {
 });
 /// `driveRe` spots a Windows volume component ("C:").
 static DRIVE_RE: LazyLock<Regex> = LazyLock::new(|| re(r"^[A-Za-z]:$", false));
-/// `rootLookRe` spots a library-root-looking top folder: no lowercase letters
-/// (1ARCHIVE, 2SERIES, 2NEW ARCHIVE AND FILMS). Show folders carry lowercase
-/// (Zentaro, Mr.Harbor.S01...).
-static ROOT_LOOK_RE: LazyLock<Regex> = LazyLock::new(|| re(r"^[^a-z]*$", false));
+fn root_look(s: &str) -> bool {
+    !s.chars()
+        .any(|c| c.is_lowercase() || (c.is_alphabetic() && !c.is_uppercase() && !c.is_lowercase()))
+}
 /// `seasonSuffixRe` trims a trailing season token off a cleaned folder show
 /// ("Mr Harbor S01" -> "Mr Harbor").
 static SEASON_SUFFIX_RE: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)[\t\n\f\r ]+S\d{1,2}$", true));
@@ -227,7 +227,7 @@ pub fn context_from_path(path: &str) -> (String, i64) {
         // it looks like a root rather than a show: library roots carry no
         // lowercase letters (1ARCHIVE, 2SERIES, 2NEW ARCHIVE AND FILMS) while
         // show folders do (Zentaro, Mr.Harbor.S01...).
-        if i == top && ROOT_LOOK_RE.is_match(d) {
+        if i == top && root_look(d) {
             continue;
         }
         if is_generic_folder(d) {

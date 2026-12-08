@@ -129,25 +129,95 @@ fn sequel_numeral(token: &str) -> Option<u32> {
 /// that unspaced scripts (CJK, where a comma becomes a space on one side only)
 /// fall back to a character-level score so `你好，李焕英` and `你好李焕英`
 /// still clear the floor. Both
-/// denominators are DEDUPED token sets.
+/// denominators are DEDUPED token sets. The base score is multiplied by
+/// the squared order ratio (LCS length of the deduped sequences over the
+/// shared unit count, tokens or fallback chars), so reversed units fall
+/// below the 0.5 floor, and by a length taper past a 3x size disparity,
+/// so extreme containment scores below its old value and loses to a
+/// closer candidate. Disparity up to 3x keeps the base score.
 pub fn title_similarity(query: &str, candidate: &str) -> f64 {
     let nq = normalize_title(query);
+    title_similarity_normalized_query(&nq, candidate)
+}
+
+/// Same scoring as title_similarity for a query already normalized with
+/// normalize_title: the query normalization runs once for a whole
+/// candidate batch instead of once per candidate.
+pub fn title_similarity_normalized_query(normalized_query: &str, candidate: &str) -> f64 {
     let nc = normalize_title(candidate);
+    similarity_normalized(normalized_query, &nc)
+}
+
+fn dedup_order<T: Copy + Eq + std::hash::Hash>(units: impl IntoIterator<Item = T>) -> Vec<T> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for u in units {
+        if seen.insert(u) {
+            out.push(u);
+        }
+    }
+    out
+}
+
+fn lcs_len<T: PartialEq>(a: &[T], b: &[T]) -> usize {
+    let mut prev = vec![0; b.len() + 1];
+    let mut cur = vec![0; b.len() + 1];
+    for x in a {
+        for (j, y) in b.iter().enumerate() {
+            cur[j + 1] = if x == y {
+                prev[j] + 1
+            } else {
+                prev[j + 1].max(cur[j])
+            };
+        }
+        std::mem::swap(&mut prev, &mut cur);
+        cur.fill(0);
+    }
+    prev[b.len()]
+}
+
+/// Squared LCS ratio over the shared units. Squaring puts a fully
+/// reversed two-unit pair (ratio 1/2) below the 0.5 floor, not on it.
+fn order_factor<T: PartialEq>(q_seq: &[T], c_seq: &[T], inter: usize) -> f64 {
+    if inter == 0 {
+        return 1.0;
+    }
+    let ratio = (lcs_len(q_seq, c_seq) as f64 / inter as f64).min(1.0);
+    ratio * ratio
+}
+
+/// No taper up to a 3x size disparity (subtitle titles keep the base
+/// score); past it, shared units are weak evidence and the score tapers.
+fn length_factor(q_len: usize, c_len: usize) -> f64 {
+    if q_len == 0 || c_len == 0 {
+        return 1.0;
+    }
+    let ratio = q_len.max(c_len) as f64 / q_len.min(c_len) as f64;
+    if ratio <= 3.0 {
+        1.0
+    } else {
+        1.0 / (1.0 + 0.15 * (ratio - 3.0))
+    }
+}
+
+fn similarity_normalized(nq: &str, nc: &str) -> f64 {
     if nq == nc {
         return 1.0;
     }
     if nq.is_empty() || nc.is_empty() {
         return 0.0;
     }
-    let qset: HashSet<&str> = nq.split_whitespace().collect();
-    let cset: HashSet<&str> = nc.split_whitespace().collect();
+    let q_seq = dedup_order(nq.split_whitespace());
+    let c_seq = dedup_order(nc.split_whitespace());
+    let qset: HashSet<&str> = q_seq.iter().copied().collect();
+    let cset: HashSet<&str> = c_seq.iter().copied().collect();
     let inter = qset.iter().filter(|t| cset.contains(*t)).count();
     if inter == 0 {
-        return unspaced_fallback(&nq, &nc);
+        return unspaced_fallback(nq, nc);
     }
     let union = qset.len() + cset.len() - inter;
-    let inter = inter as f64;
-    let sim = 0.7 * inter / qset.len() as f64 + 0.3 * inter / union as f64;
+    let base = 0.7 * inter as f64 / qset.len() as f64 + 0.3 * inter as f64 / union as f64;
+    let sim = base * order_factor(&q_seq, &c_seq, inter) * length_factor(q_seq.len(), c_seq.len());
     sim.clamp(0.0, 1.0)
 }
 
@@ -159,18 +229,20 @@ fn unspaced_fallback(nq: &str, nc: &str) -> f64 {
     if !nq.chars().any(is_cjk) && !nc.chars().any(is_cjk) {
         return 0.0;
     }
-    let qchars: HashSet<char> = nq.chars().filter(|c| *c != ' ').collect();
-    let cchars: HashSet<char> = nc.chars().filter(|c| *c != ' ').collect();
-    if qchars.is_empty() || cchars.is_empty() {
+    let q_seq = dedup_order(nq.chars().filter(|c| *c != ' '));
+    let c_seq = dedup_order(nc.chars().filter(|c| *c != ' '));
+    if q_seq.is_empty() || c_seq.is_empty() {
         return 0.0;
     }
+    let qchars: HashSet<char> = q_seq.iter().copied().collect();
+    let cchars: HashSet<char> = c_seq.iter().copied().collect();
     let inter = qchars.intersection(&cchars).count();
     if inter == 0 {
         return 0.0;
     }
-    let union = qchars.len() + cchars.len() - inter;
-    let inter = inter as f64;
-    let sim = 0.7 * inter / qchars.len() as f64 + 0.3 * inter / union as f64;
+    let union = q_seq.len() + c_seq.len() - inter;
+    let base = 0.7 * inter as f64 / q_seq.len() as f64 + 0.3 * inter as f64 / union as f64;
+    let sim = base * order_factor(&q_seq, &c_seq, inter) * length_factor(q_seq.len(), c_seq.len());
     sim.clamp(0.0, 1.0)
 }
 
@@ -199,12 +271,13 @@ pub fn pick_best_show(query: &str, cands: &[ShowCand]) -> Option<ShowCand> {
     if cands.is_empty() {
         return None;
     }
+    let normalized_query = normalize_title(query);
     let sims: Vec<f64> = cands
         .iter()
         .map(|c| {
-            let mut best = title_similarity(query, &c.name);
+            let mut best = title_similarity_normalized_query(&normalized_query, &c.name);
             for alias in &c.aliases {
-                best = best.max(title_similarity(query, alias));
+                best = best.max(title_similarity_normalized_query(&normalized_query, alias));
             }
             best
         })

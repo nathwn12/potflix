@@ -23,6 +23,9 @@ const DEFAULT_COMPACT_THRESHOLD: i64 = 1 << 20;
 const APPEND_BUF_SIZE: usize = 64 << 10;
 /// The replay read-ahead size.
 const REPLAY_BUF_SIZE: usize = 1 << 20;
+/// Commits between fsyncs: `commit` flushes every time and fsyncs only when
+/// this many commits have accumulated since the last fsync (or on `sync`).
+const SYNC_EVERY_COMMITS: u32 = 32;
 
 /// The map behind the store: byte keys, shared byte values.
 type Records = HashMap<Vec<u8>, Arc<[u8]>>;
@@ -204,6 +207,8 @@ struct Inner {
     delta_bytes: i64,
     compactions: i64,
     closed: bool,
+    /// Commits since the last fsync; reaching `SYNC_EVERY_COMMITS` fsyncs.
+    commits_since_sync: u32,
     /// Sticky append/flush failure; `compact` clears it.
     fail_err: Option<Arc<Error>>,
 
@@ -213,15 +218,19 @@ struct Inner {
     frame_buf: Vec<u8>,
 }
 
-/// Opens or creates the store at `path`, loading the snapshot and replaying the
+/// Opens or creates the store at path, loading the snapshot and replaying the
 /// delta log. A truncated or corrupt tail is discarded and the file is
 /// truncated back to the last valid frame boundary, which is not an error. A
 /// file whose header is wrong -- bad magic, unexpected version, or a header CRC
-/// mismatch -- is an error: it is not this store's file.
+/// mismatch -- is quarantined to path.corrupt (then path.corrupt-1,
+/// path.corrupt-2, and so on; an existing quarantine is never overwritten) and a
+/// fresh empty store is created at path in its place. A torn tail is not a
+/// header failure and is repaired in place as above; an IO failure is reported
+/// and nothing is renamed.
 ///
-/// The file is opened so that another party may still remove it while this `Db`
-/// holds it; the durability claims then report [`Error::Removed`] (see the
-/// crate doc's "Removal while open").
+/// The file is opened so that another party may still remove it while this Db
+/// holds it; the durability claims then report Error::Removed (see the
+/// crate doc on Removal while open).
 pub fn open(path: impl AsRef<Path>, opts: Options) -> Result<Db, Error> {
     let opts = opts.normalized();
     let path = path.as_ref().to_path_buf();
@@ -235,11 +244,22 @@ pub fn open(path: impl AsRef<Path>, opts: Options) -> Result<Db, Error> {
         delta_bytes: 0,
         compactions: 0,
         closed: false,
+        commits_since_sync: 0,
         fail_err: None,
         payload_buf: Vec::new(),
         frame_buf: Vec::new(),
     };
-    let valid = inner.replay()?; // a bad header drops the handle with `inner`
+    let valid = match inner.replay() {
+        Ok(valid) => valid,
+        Err(e) if is_header_error(&e) => {
+            inner.f = None;
+            let path = inner.path.clone();
+            drop(inner);
+            quarantine_corrupt(&path)?;
+            return open(&path, opts);
+        }
+        Err(e) => return Err(e),
+    };
     {
         let Inner { path, f, .. } = &mut inner;
         let f = f.as_mut().ok_or(Error::Closed)?;
@@ -251,6 +271,47 @@ pub fn open(path: impl AsRef<Path>, opts: Options) -> Result<Db, Error> {
         opts,
         inner: Mutex::new(inner),
     })
+}
+
+fn is_header_error(err: &Error) -> bool {
+    matches!(
+        err,
+        Error::BadMagic | Error::UnsupportedVersion(_) | Error::HeaderCrcMismatch { .. }
+    )
+}
+
+fn quarantine_corrupt(path: &Path) -> Result<(), Error> {
+    let mut n: u32 = 0;
+    loop {
+        let mut candidate_os = path.as_os_str().to_os_string();
+        if n == 0 {
+            candidate_os.push(".corrupt");
+        } else {
+            candidate_os.push(format!(".corrupt-{n}"));
+        }
+        let candidate = PathBuf::from(candidate_os);
+        match std::fs::symlink_metadata(&candidate) {
+            Ok(_) => {
+                n += 1;
+                continue;
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(Error::io("quarantine corrupt store", path, e)),
+        }
+        match std::fs::rename(path, &candidate) {
+            Ok(()) => return Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                n += 1;
+            }
+            Err(e) => {
+                if candidate.symlink_metadata().is_ok() {
+                    n += 1;
+                    continue;
+                }
+                return Err(Error::io("quarantine corrupt store", path, e));
+            }
+        }
+    }
 }
 
 /// A read-only inspection of a store file: its size, the offset of the last
@@ -381,12 +442,38 @@ impl Db {
         Ok(())
     }
 
-    /// Flushes buffered appends and fsyncs them: after `commit` returns, the
-    /// records are on disk. It is the explicit durability barrier and always
-    /// fsyncs, whatever `sync_on_commit` says (that option only makes every
-    /// `put` and `delete` do the same). It reports [`Error::Removed`] when the
-    /// file was removed while this `Db` held it open.
+    /// Flushes buffered appends to the file on every call, so the records are
+    /// visible to a reopened store, and fsyncs only when
+    /// `SYNC_EVERY_COMMITS` commits have accumulated since the last fsync.
+    /// Call [`Db::sync`] for an immediate fsync. Whatever `sync_on_commit`
+    /// says (that option only makes every `put` and `delete` fsync), a power
+    /// loss can lose commits since the last fsync. Reports
+    /// [`Error::Removed`] when the file was removed while this `Db` held it
+    /// open.
     pub fn commit(&self) -> Result<(), Error> {
+        let mut inner = self.lock();
+        if inner.closed {
+            return Err(Error::Closed);
+        }
+        if inner.fail_err.is_some() {
+            return Err(inner.failed());
+        }
+        inner.commits_since_sync = inner.commits_since_sync.saturating_add(1);
+        let sync = inner.commits_since_sync >= SYNC_EVERY_COMMITS;
+        if let Err(e) = inner.flush_locked(sync) {
+            return Err(inner.fail(e));
+        }
+        if sync {
+            inner.commits_since_sync = 0;
+        }
+        Ok(())
+    }
+
+    /// Flushes buffered appends and fsyncs them now, resetting the commit
+    /// batch. Idempotent: syncing with nothing pending succeeds. Reports
+    /// [`Error::Removed`] when the file was removed while this `Db` held it
+    /// open.
+    pub fn sync(&self) -> Result<(), Error> {
         let mut inner = self.lock();
         if inner.closed {
             return Err(Error::Closed);
@@ -397,6 +484,7 @@ impl Db {
         if let Err(e) = inner.flush_locked(true) {
             return Err(inner.fail(e));
         }
+        inner.commits_since_sync = 0;
         Ok(())
     }
 
@@ -910,3 +998,183 @@ fn apply_payload(tag: u8, payload: &[u8], records: &mut Records) -> bool {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod quarantine_tests {
+    use super::{HEADER_SIZE, Options, open};
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    struct TempDir {
+        dir: PathBuf,
+    }
+
+    impl TempDir {
+        fn new() -> TempDir {
+            static SEQ: AtomicU64 = AtomicU64::new(0);
+            let n = SEQ.fetch_add(1, Ordering::Relaxed);
+            let dir =
+                std::env::temp_dir().join(format!("pflx-quarantine-{}-{n}", std::process::id()));
+            let _ = fs::remove_dir_all(&dir);
+            fs::create_dir_all(&dir).expect("create temp dir");
+            TempDir { dir }
+        }
+
+        fn join(&self, name: &str) -> PathBuf {
+            self.dir.join(name)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    fn suffixed(path: &Path, suffix: &str) -> PathBuf {
+        let mut os = path.as_os_str().to_os_string();
+        os.push(suffix);
+        PathBuf::from(os)
+    }
+
+    fn corrupt_header(path: &Path, kind: u8) -> Vec<u8> {
+        {
+            let db = open(path, Options::default()).expect("create valid store");
+            db.put(b"k", b"v").expect("put");
+            db.commit().expect("commit");
+            db.close().expect("close");
+        }
+        let mut raw = fs::read(path).expect("read valid store");
+        assert!(raw.len() >= HEADER_SIZE, "valid store shorter than header");
+        match kind {
+            0 => raw[0] = b'X',
+            1 => raw[8..12].copy_from_slice(&99u32.to_le_bytes()),
+            _ => raw[16] ^= 0xff,
+        }
+        fs::write(path, &raw).expect("write corrupt header");
+        raw
+    }
+
+    #[test]
+    fn header_corrupt_is_quarantined_and_reopens_empty() {
+        for kind in 0u8..3 {
+            let dir = TempDir::new();
+            let path = dir.join("index.pflx");
+            let raw = corrupt_header(&path, kind);
+            let db = open(&path, Options::default())
+                .unwrap_or_else(|e| panic!("kind {kind}: open header-corrupt store: {e}"));
+            assert!(
+                db.is_empty(),
+                "kind {kind}: quarantined store must be empty"
+            );
+            assert!(db.get(b"k").is_none(), "kind {kind}: old record must miss");
+            let corrupt = suffixed(&path, ".corrupt");
+            assert_eq!(
+                fs::read(&corrupt).unwrap_or_else(|e| panic!("kind {kind}: read {corrupt:?}: {e}")),
+                raw,
+                "kind {kind}: corrupt bytes must be preserved verbatim"
+            );
+            db.put(b"fresh", b"ok").expect("put after quarantine");
+            db.commit().expect("commit after quarantine");
+            db.close().expect("close after quarantine");
+            let reopened = open(&path, Options::default()).expect("reopen fresh store");
+            assert_eq!(reopened.get(b"fresh").as_deref(), Some(&b"ok"[..]));
+            assert!(
+                reopened.get(b"k").is_none(),
+                "kind {kind}: old record after reopen"
+            );
+            reopened.close().expect("close reopened");
+            assert_eq!(fs::read(&corrupt).expect("reread corrupt"), raw);
+        }
+    }
+
+    #[test]
+    fn header_corrupt_quarantine_never_overwrites() {
+        let dir = TempDir::new();
+        let path = dir.join("index.pflx");
+        let first = corrupt_header(&path, 0);
+        let db = open(&path, Options::default()).expect("first quarantine open");
+        db.close().expect("close");
+
+        let mut again = corrupt_header(&path, 0);
+        again[1] = b'Z';
+        fs::write(&path, &again).expect("write again corrupt");
+        let db = open(&path, Options::default()).expect("second quarantine open");
+        assert!(db.is_empty());
+        db.close().expect("close");
+        assert_eq!(
+            fs::read(suffixed(&path, ".corrupt")).expect("read .corrupt"),
+            first
+        );
+        assert_eq!(
+            fs::read(suffixed(&path, ".corrupt-1")).expect("read .corrupt-1"),
+            again
+        );
+    }
+}
+
+#[cfg(test)]
+mod batch_sync_tests {
+    use super::{Options, open};
+    use std::fs;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    struct TempDir {
+        dir: PathBuf,
+    }
+
+    impl TempDir {
+        fn new() -> TempDir {
+            static SEQ: AtomicU64 = AtomicU64::new(0);
+            let n = SEQ.fetch_add(1, Ordering::Relaxed);
+            let dir =
+                std::env::temp_dir().join(format!("pflx-batchsync-{}-{n}", std::process::id()));
+            let _ = fs::remove_dir_all(&dir);
+            fs::create_dir_all(&dir).expect("create temp dir");
+            TempDir { dir }
+        }
+
+        fn join(&self, name: &str) -> PathBuf {
+            self.dir.join(name)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    #[test]
+    fn commits_batch_fsync_and_reopen_sees_all_without_explicit_sync() {
+        let dir = TempDir::new();
+        let path = dir.join("index.pflx");
+        let db = open(&path, Options::default()).expect("open");
+        for i in 0..40u32 {
+            db.put(format!("k{i}").as_bytes(), format!("v{i}").as_bytes())
+                .expect("put");
+            db.commit().expect("commit");
+        }
+        assert_eq!(
+            db.lock().commits_since_sync,
+            8,
+            "fsync must have run at commit 32 only"
+        );
+        drop(db);
+        let db = open(&path, Options::default()).expect("reopen");
+        for i in 0..40u32 {
+            let expected = format!("v{i}");
+            assert_eq!(
+                db.get(format!("k{i}").as_bytes()).as_deref(),
+                Some(expected.as_bytes()),
+                "k{i} after reopen"
+            );
+        }
+        db.sync().expect("sync");
+        assert_eq!(db.lock().commits_since_sync, 0);
+        db.sync().expect("sync again");
+        db.close().expect("close");
+    }
+}

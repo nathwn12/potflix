@@ -16,8 +16,6 @@ use crate::types::{Kind, Query};
 ///     SERIES "Madagascar" E3 (absolute), not MOVIE "Madagascar 3". The
 ///     numbered-sequel row below uses a shape the current parser handles
 ///     (`Now You See Me 2 (2016)`), not a silent expectation change.
-///   * `[Group] Show S02 - 01 (1080p)` keeps "S02" in the title and reads as
-///     absolute E1; the anime season-tagged row below uses the SxxEyy shape.
 ///   * The reported `Cars 3 (2017) (1080p...)` -> "Cars" E3 was NOT
 ///     reproducible: the current parser yields MOVIE "Cars 3", year 2017 for
 ///     the parenthesised-year spellings tried. No expectation was changed.
@@ -107,6 +105,30 @@ fn parse_six_shape_matrix() {
             },
         ),
         (
+            "anime-series",
+            "[Group] Show S02 - 01 (1080p).mkv",
+            "",
+            Query {
+                kind: Kind::SERIES,
+                title: "Show".into(),
+                season: 2,
+                episode: 1,
+                ..Query::default()
+            },
+        ),
+        (
+            "anime-series",
+            "Show.S02E1000.1080p.mkv",
+            "",
+            Query {
+                kind: Kind::SERIES,
+                title: "Show".into(),
+                season: 2,
+                episode: 1000,
+                ..Query::default()
+            },
+        ),
+        (
             "anime-movie",
             "[Anime Time] Dragon Ball Super Movie 01 - Broly.mkv",
             "",
@@ -179,6 +201,19 @@ fn parse_cases() {
                 title: "Show".into(),
                 season: 1,
                 episode: 2,
+                ..Query::default()
+            },
+        ),
+        (
+            "seasonal four-digit episode",
+            "Show",
+            "S2 E1000",
+            "",
+            Query {
+                kind: Kind::SERIES,
+                title: "Show".into(),
+                season: 2,
+                episode: 1000,
                 ..Query::default()
             },
         ),
@@ -296,6 +331,12 @@ fn parse_movie_marker() {
             "[Anime Time] Dragon Ball Super the Movie 01 - Broly.mkv",
             Kind::MOVIE,
             "Dragon Ball Super: Broly",
+            0,
+        ),
+        (
+            "[Group] 葬送のフリーレン Movie 01 - Broly.mkv",
+            Kind::MOVIE,
+            "葬送のフリーレン: Broly",
             0,
         ),
         (

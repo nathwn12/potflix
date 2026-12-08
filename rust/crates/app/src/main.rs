@@ -37,6 +37,16 @@ const PATH_REREAD_MS: i64 = 2_000;
 /// the loop starts (unset in tests, which keep the clean card) (`go\main.go:42`).
 static META_RESOLVER: OnceLock<metadata::Resolver> = OnceLock::new();
 
+/// Latch for the Discord-off clear: set once the off transition has cleared
+/// the activity, reset on the next enabled push.
+static DISCORD_OFF_CLEARED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Whether a Discord-off push owes its one clear.
+fn discord_off_clear_due(discord_enabled: bool, already_cleared: bool) -> bool {
+    !discord_enabled && !already_cleared
+}
+
 /// The folder-aware query cache: one slot holding (raw title, query, playing
 /// file path) (`go\main.go:81-85`). The poll loop is the only writer. A title
 /// match alone is NOT enough: two files with the same window title (e.g.
@@ -359,6 +369,24 @@ fn push_activity(
     event: bool,
     debounced: bool,
 ) -> bool {
+    let discord_enabled = window::ui().discord_enabled;
+    if !discord_enabled {
+        let cleared = DISCORD_OFF_CLEARED.load(std::sync::atomic::Ordering::SeqCst);
+        if discord_off_clear_due(discord_enabled, cleared) {
+            match dc.clear_activity() {
+                Ok(()) => {
+                    config::set_live_discord_up(true);
+                    DISCORD_OFF_CLEARED.store(true, std::sync::atomic::Ordering::SeqCst);
+                }
+                Err(err) => {
+                    config::set_live_discord_up(false);
+                    selftest::event_send_error(log, &err);
+                }
+            }
+        }
+        return false;
+    }
+    DISCORD_OFF_CLEARED.store(false, std::sync::atomic::Ordering::SeqCst);
     if is_no_media_title(raw_title) {
         match dc.clear_activity() {
             Ok(()) => config::set_live_discord_up(true),
@@ -967,7 +995,7 @@ fn handle_lock_bind_failure(log: &'static Logger, err: std::io::Error) -> ! {
 ///
 /// The tray window and the message loop must share one OS thread; this runs on
 /// the process main thread, so that thread law holds without `LockOSThread`.
-fn run_ui(log: &'static Logger) {
+fn run_ui(log: &'static Logger, args: &[String], client_id: i64) {
     let tray_window = match tray::create_tray_window() {
         Ok(window) => window,
         Err(err) => {
@@ -986,7 +1014,6 @@ fn run_ui(log: &'static Logger) {
         ));
     }
 
-    let (client_id, _) = clientid::resolve_client_id();
     let dc = discord::Client::new(discord::Config {
         client_id: client_id.to_string(),
         on_connect: Some(Box::new(move || {
@@ -1047,11 +1074,10 @@ fn run_ui(log: &'static Logger) {
     match window::create_main_window() {
         Err(err) => log.log(&format!("main window init failed: {err}")),
         Ok(()) => {
-            let args: Vec<String> = std::env::args().collect();
             if tray_failed {
                 log.log("tray icon missing: window left visible");
                 window::show_main_window();
-            } else if potflix_win::settings::should_show_main_window(&args) {
+            } else if potflix_win::settings::should_show_main_window(args) {
                 window::show_main_window();
             } else {
                 log.log("autostart launch: window kept hidden (tray only)");
@@ -1144,7 +1170,7 @@ fn main() {
         instance::LOCK_BACKLOG
     ));
 
-    let (_, source) = clientid::resolve_client_id();
+    let (client_id, source) = clientid::resolve_client_id();
     clientid::log_client_id_source(log, source);
 
     let _ = tray::set_logger(log);
@@ -1155,7 +1181,7 @@ fn main() {
         selftest::run_self_test(log);
     }
 
-    run_ui(log);
+    run_ui(log, &args, client_id);
     log.close();
 }
 
@@ -4238,6 +4264,14 @@ mod tests {
     /// T5-C: `push_activity` with an idle raw title sends no card, records no
     /// preview, and never puts `Browsing`/`Idle` (or the app name) on the
     /// wire. Any frame it emits must be the null clear.
+    #[test]
+    fn discord_off_clears_once_until_reenabled() {
+        assert!(discord_off_clear_due(false, false));
+        assert!(!discord_off_clear_due(false, true));
+        assert!(!discord_off_clear_due(true, false));
+        assert!(!discord_off_clear_due(true, true));
+    }
+
     #[test]
     fn t5c_push_idle_title_sends_no_card() {
         let _live_serial = LIVE_SERIAL.lock().unwrap_or_else(|e| e.into_inner());

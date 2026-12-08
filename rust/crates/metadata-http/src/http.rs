@@ -1,5 +1,6 @@
 use std::fmt;
 use std::io::{self, Read};
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use serde::Serialize;
@@ -25,6 +26,14 @@ pub const MAX_RETRY_WAIT: Duration = Duration::from_secs(10);
 /// retries = 4 requests worst case. Small and bounded: a persistently
 /// rate-limited host hands its last 429 back instead of looping.
 pub const MAX_429_RETRIES: u32 = 3;
+/// Maximum transient retries (transport error or 5xx) after the initial
+/// attempt for an idempotent request: 1 initial + up to 2 retries = 3
+/// requests worst case.
+const MAX_TRANSIENT_RETRIES: u32 = 2;
+/// Maximum redirect hops a redirect-guarded client follows manually. The
+/// unguarded client keeps the ureq default (10); a guarded chain stops
+/// earlier so a loop cannot keep a guarded fetch alive hop after hop.
+pub const MAX_REDIRECT_HOPS: u32 = 5;
 /// Base for the exponential backoff when no usable `Retry-After` arrives:
 /// 200 ms, doubling per retry (200/400/800 ms), capped by
 /// [`MAX_RETRY_WAIT`].
@@ -56,6 +65,9 @@ pub enum Error {
     Transport(ureq::Error),
     /// A non-2xx status (`decodeCapped`).
     Status(StatusCode),
+    /// A redirect target was refused by the client's redirect guard, or the
+    /// guarded hop cap was reached. The refused target is never requested.
+    RedirectBlocked,
     /// The JSON body did not decode (`json.Decode` failure).
     Decode(serde_json::Error),
 }
@@ -70,6 +82,7 @@ impl fmt::Display for Error {
             Error::Status(status) => {
                 write!(f, "metadata: unexpected HTTP status {status}")
             }
+            Error::RedirectBlocked => write!(f, "metadata: redirect blocked"),
             Error::Decode(err) => write!(f, "metadata: decode response: {err}"),
         }
     }
@@ -81,18 +94,49 @@ impl std::error::Error for Error {
             Error::Cancelled(reason) => Some(reason),
             Error::Encode(err) | Error::Decode(err) => Some(err),
             Error::Transport(err) => Some(err),
-            Error::Url(_) | Error::Status(_) => None,
+            Error::Url(_) | Error::Status(_) | Error::RedirectBlocked => None,
         }
     }
 }
 
+pub(crate) type RedirectGuard = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+
 /// `newHTTPClient`: the shared client every provider fetches through. Cloning
 /// it shares the connection pool, so clone it rather than building another
 /// (http.go:27).
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct HttpClient {
     agent: ureq::Agent,
     timeout: Duration,
+    redirect_guard: Option<RedirectGuard>,
+}
+
+impl fmt::Debug for HttpClient {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HttpClient")
+            .field("timeout", &self.timeout)
+            .field("redirect_guard", &self.redirect_guard.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+/// The one agent shape every client uses. max_redirects is the ureq knob:
+/// 10 is the ureq default the unguarded client has always had; 0 disables
+/// auto-redirects and returns a 3xx response untouched, which makes the
+/// manual guarded loop in attempt the only follower of a redirect.
+fn build_agent(timeout: Duration, max_redirects: u32) -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_global(Some(timeout))
+        .max_redirects(max_redirects)
+        .tls_config(
+            TlsConfig::builder()
+                .provider(TlsProvider::NativeTls)
+                .root_certs(RootCerts::PlatformVerifier)
+                .build(),
+        )
+        .http_status_as_error(false)
+        .build()
+        .into()
 }
 
 impl HttpClient {
@@ -104,24 +148,35 @@ impl HttpClient {
         } else {
             timeout
         };
-        let config = ureq::Agent::config_builder()
-            .timeout_global(Some(timeout))
-            .tls_config(
-                TlsConfig::builder()
-                    .provider(TlsProvider::NativeTls)
-                    .root_certs(RootCerts::PlatformVerifier)
-                    .build(),
-            )
-            .http_status_as_error(false)
-            .build();
         HttpClient {
-            agent: config.into(),
+            agent: build_agent(timeout, 10),
             timeout,
+            redirect_guard: None,
+        }
+    }
+
+    /// Opt in to per-hop redirect validation. ureq 3.5.2 follows redirects
+    /// inside its run loop and exposes no per-hop callback, only the
+    /// max_redirects count, so a guarded clone disables auto-redirects
+    /// (max_redirects(0)) and attempt resolves every Location and consults
+    /// guard with the absolute target URL before following it, up to
+    /// MAX_REDIRECT_HOPS hops. A refused (or over-cap) hop fails with
+    /// Error::RedirectBlocked and the target is never requested. The
+    /// unguarded client is unchanged. The guarded clone builds a fresh
+    /// no-redirect agent, so it does not share the source client's pool.
+    pub fn with_redirect_guard<F>(self, guard: F) -> Self
+    where
+        F: Fn(&str) -> bool + Send + Sync + 'static,
+    {
+        HttpClient {
+            agent: build_agent(self.timeout, 0),
+            timeout: self.timeout,
+            redirect_guard: Some(Arc::new(guard)),
         }
     }
 
     /// `fetchGet`: a GET with the shared `User-Agent`/`Accept` and bounded
-    /// 429 retries (http.go:99). GET is idempotent, so it retries.
+    /// 429 and transient retries (http.go:99). GET is idempotent, so it retries.
     pub fn get(&self, cancel: &Cancel, url: &str) -> Result<Response<Body>, Error> {
         self.fetch(cancel, url, None, "", true)
     }
@@ -174,15 +229,22 @@ impl HttpClient {
 
     /// `fetchWithRetry`: runs the request once, and on HTTP 429 retries an
     /// idempotent request up to [`MAX_429_RETRIES`] times (http.go:56).
-    /// Non-idempotent calls never retry.
+    /// An idempotent request also retries a transport error or a 5xx status
+    /// up to `MAX_TRANSIENT_RETRIES` times. Non-idempotent calls never
+    /// retry, on any of these failures.
     ///
-    /// Each retry waits for the server's `Retry-After` when present and
+    /// Each 429 retry waits for the server's `Retry-After` when present and
     /// usable (bounded by [`MAX_RETRY_WAIT`]), else the exponential
     /// [`RETRY_BASE_DELAY`] backoff, plus 0..=[`RETRY_JITTER_CAP`] of jitter
-    /// so concurrent lookups do not retry in lockstep. Every attempt is spaced
-    /// by the per-host limiter (unknown hosts go ungated) (http.go:56). A
+    /// so concurrent lookups do not retry in lockstep. A 5xx retry honors a
+    /// usable `Retry-After` the same way; a transport-error retry uses the
+    /// backoff. Every wait is capped by the remaining request budget and is
+    /// cancellable via `Cancel::wait`. Every attempt is spaced by the
+    /// per-host limiter (unknown hosts go ungated) (http.go:56). A
     /// persistently rate-limited host hands its last 429 back for
     /// `decode_capped` to report; 429 is a response, never a transport error.
+    /// A persistently failing 5xx host likewise hands its last response
+    /// back, and a persistently failing transport hands back its last error.
     fn fetch(
         &self,
         cancel: &Cancel,
@@ -196,28 +258,65 @@ impl HttpClient {
             .map_err(|err: ureq::http::uri::InvalidUri| Error::Url(err.to_string()))?;
         let started = Instant::now();
         let mut attempt: u32 = 0;
+        let mut transient_attempt: u32 = 0;
         loop {
-            let response = self.attempt(cancel, &uri, payload.as_deref(), accept)?;
-            if response.status().as_u16() != StatusCode::TOO_MANY_REQUESTS.as_u16() {
-                return Ok(response);
+            let response = match self.attempt(cancel, &uri, payload.as_deref(), accept) {
+                Ok(response) => response,
+                Err(Error::Transport(err))
+                    if idempotent && transient_attempt < MAX_TRANSIENT_RETRIES =>
+                {
+                    let remaining = self.timeout.saturating_sub(started.elapsed());
+                    if remaining.is_zero() {
+                        return Err(Error::Transport(err));
+                    }
+                    let wait = retry_wait_for_attempt(Duration::ZERO, transient_attempt);
+                    cancel.wait(wait.min(remaining)).map_err(Error::Cancelled)?;
+                    transient_attempt += 1;
+                    continue;
+                }
+                Err(err) => return Err(err),
+            };
+            if response.status().as_u16() == StatusCode::TOO_MANY_REQUESTS.as_u16() {
+                if !idempotent || attempt >= MAX_429_RETRIES {
+                    return Ok(response);
+                }
+                let retry_after = response
+                    .headers()
+                    .get("Retry-After")
+                    .and_then(|value| value.to_str().ok())
+                    .unwrap_or_default();
+                let server_wait = parse_retry_after(retry_after, SystemTime::now());
+                let wait = retry_wait_for_attempt(server_wait, attempt);
+                let remaining = self.timeout.saturating_sub(started.elapsed());
+                if remaining.is_zero() {
+                    return Ok(response);
+                }
+                drain_and_close(response);
+                cancel.wait(wait.min(remaining)).map_err(Error::Cancelled)?;
+                attempt += 1;
+                continue;
             }
-            if !idempotent || attempt >= MAX_429_RETRIES {
-                return Ok(response);
+            if response.status().is_server_error()
+                && idempotent
+                && transient_attempt < MAX_TRANSIENT_RETRIES
+            {
+                let retry_after = response
+                    .headers()
+                    .get("Retry-After")
+                    .and_then(|value| value.to_str().ok())
+                    .unwrap_or_default();
+                let server_wait = parse_retry_after(retry_after, SystemTime::now());
+                let wait = retry_wait_for_attempt(server_wait, transient_attempt);
+                let remaining = self.timeout.saturating_sub(started.elapsed());
+                if remaining.is_zero() {
+                    return Ok(response);
+                }
+                drain_and_close(response);
+                cancel.wait(wait.min(remaining)).map_err(Error::Cancelled)?;
+                transient_attempt += 1;
+                continue;
             }
-            let retry_after = response
-                .headers()
-                .get("Retry-After")
-                .and_then(|value| value.to_str().ok())
-                .unwrap_or_default();
-            let server_wait = parse_retry_after(retry_after, SystemTime::now());
-            let wait = retry_wait_for_attempt(server_wait, attempt);
-            let remaining = self.timeout.saturating_sub(started.elapsed());
-            if remaining.is_zero() {
-                return Ok(response);
-            }
-            drain_and_close(response);
-            cancel.wait(wait.min(remaining)).map_err(Error::Cancelled)?;
-            attempt += 1;
+            return Ok(response);
         }
     }
 
@@ -228,31 +327,126 @@ impl HttpClient {
         payload: Option<&[u8]>,
         accept: &str,
     ) -> Result<Response<Body>, Error> {
-        wait_for_host(cancel, uri.host().unwrap_or_default()).map_err(Error::Cancelled)?;
-        if let Some(reason) = cancel.err() {
-            return Err(Error::Cancelled(reason));
-        }
         let accept = if accept.is_empty() {
             ACCEPT_JSON
         } else {
             accept
         };
-        let result = match payload {
-            Some(body) => self
-                .agent
-                .post(uri.clone())
-                .header("User-Agent", METADATA_USER_AGENT)
-                .header("Accept", accept)
-                .header("Content-Type", CONTENT_TYPE_JSON)
-                .send(body),
-            None => self
-                .agent
-                .get(uri.clone())
-                .header("User-Agent", METADATA_USER_AGENT)
-                .header("Accept", accept)
-                .call(),
+        let mut uri = uri.clone();
+        let mut body: Option<Vec<u8>> = payload.map(<[u8]>::to_vec);
+        let mut hops: u32 = 0;
+        loop {
+            wait_for_host(cancel, uri.host().unwrap_or_default()).map_err(Error::Cancelled)?;
+            if let Some(reason) = cancel.err() {
+                return Err(Error::Cancelled(reason));
+            }
+            let result = match body.as_deref() {
+                Some(bytes) => self
+                    .agent
+                    .post(uri.clone())
+                    .header("User-Agent", METADATA_USER_AGENT)
+                    .header("Accept", accept)
+                    .header("Content-Type", CONTENT_TYPE_JSON)
+                    .send(bytes),
+                None => self
+                    .agent
+                    .get(uri.clone())
+                    .header("User-Agent", METADATA_USER_AGENT)
+                    .header("Accept", accept)
+                    .call(),
+            };
+            let response = result.map_err(Error::Transport)?;
+            let Some(guard) = &self.redirect_guard else {
+                return Ok(response);
+            };
+            let status = response.status();
+            if !is_followable_redirect(status) {
+                return Ok(response);
+            }
+            let Some(location) = response
+                .headers()
+                .get("location")
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_owned)
+            else {
+                return Ok(response);
+            };
+            if hops >= MAX_REDIRECT_HOPS {
+                drain_and_close(response);
+                return Err(Error::RedirectBlocked);
+            }
+            let next = resolve_redirect(&uri, &location)?;
+            if !guard(&next.to_string()) {
+                drain_and_close(response);
+                return Err(Error::RedirectBlocked);
+            }
+            drain_and_close(response);
+            if status.as_u16() == 303 || (matches!(status.as_u16(), 301 | 302) && body.is_some()) {
+                body = None;
+            }
+            uri = next;
+            hops += 1;
+        }
+    }
+}
+
+fn is_followable_redirect(status: StatusCode) -> bool {
+    matches!(status.as_u16(), 301 | 302 | 303 | 307 | 308)
+}
+
+/// Resolves a Location value against the request URI into the absolute URL
+/// the guard judges and the next hop requests. Absolute and scheme-relative
+/// targets keep their own authority; path-absolute, query-only and relative
+/// targets inherit the current scheme and authority, so a relative redirect
+/// can never change the host the guard just approved.
+fn resolve_redirect(base: &Uri, location: &str) -> Result<Uri, Error> {
+    let location = location.trim();
+    if location.is_empty() || location.chars().any(char::is_control) {
+        return Err(Error::Url("empty redirect Location".to_string()));
+    }
+    let url_err = |err: ureq::http::uri::InvalidUri| Error::Url(err.to_string());
+    if has_scheme(location) {
+        return location.parse().map_err(url_err);
+    }
+    let scheme = base.scheme_str().unwrap_or("http");
+    let authority = base
+        .authority()
+        .map(|authority| authority.as_str())
+        .unwrap_or_default();
+    let path = base.path();
+    let resolved = if let Some(rest) = location.strip_prefix("//") {
+        format!("{scheme}://{rest}")
+    } else if location.starts_with('/') {
+        format!("{scheme}://{authority}{location}")
+    } else if location.starts_with('?') {
+        let base_path = if path.is_empty() { "/" } else { path };
+        format!("{scheme}://{authority}{base_path}{location}")
+    } else if location.starts_with('#') {
+        return Ok(base.clone());
+    } else {
+        let dir = match path.rfind('/') {
+            Some(index) => &path[..=index],
+            None => "/",
         };
-        result.map_err(Error::Transport)
+        format!("{scheme}://{authority}{dir}{location}")
+    };
+    resolved.parse().map_err(url_err)
+}
+
+fn has_scheme(value: &str) -> bool {
+    let Some(colon) = value.find(':') else {
+        return false;
+    };
+    let first_separator = value.find(['/', '?', '#']).unwrap_or(usize::MAX);
+    if colon == 0 || colon > first_separator {
+        return false;
+    }
+    let mut chars = value[..colon].chars();
+    match chars.next() {
+        Some(first) if first.is_ascii_alphabetic() => {
+            chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+        }
+        _ => false,
     }
 }
 

@@ -1,11 +1,14 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use metadata_core::alternate::alternate_query;
-use metadata_core::match_::{ShowCand, normalize_title, pick_best_show, title_similarity};
+#[allow(unused_imports)]
+use metadata_core::match_::{
+    ShowCand, normalize_title, pick_best_show, title_similarity, title_similarity_normalized_query,
+};
 use metadata_core::types::{Button, Episode, Kind, Media, Query, Resolution, normalize_url};
-use metadata_http::cancel::Cancel;
+use metadata_http::cancel::{Cancel, CancelError};
 use metadata_http::http::{DEFAULT_HTTP_TIMEOUT, HttpClient};
 
 use crate::artwork::{cap_synopsis, first_non_empty, strip_html};
@@ -51,6 +54,18 @@ const CHAIN_STRONG_TITLE: f64 = 0.98;
 /// the ordered chain subtracts from it, so an earlier provider wins a
 /// within-band title tie.
 const CHAIN_WEIGHT_BASE: i32 = 100;
+
+/// Default grace a lower-priority racing find waits for a higher-priority
+/// find before it settles.
+const RACE_GRACE_DEFAULT: Duration = Duration::from_millis(300);
+
+/// Speculative launch delay for racing workers behind a pending
+/// higher-priority find. A higher-priority finish releases the gate at
+/// once; this bound only matters while a higher-priority find is stuck,
+/// so a fast strong answer still settles before lower workers ever call
+/// their provider (the stagger is far above an instant fake answer and
+/// far below any real provider round trip).
+const RACE_SPAWN_STAGGER: Duration = Duration::from_millis(50);
 
 /// The search path a provider belongs to: `Regular` (live-action) or `Anime`.
 /// A Regular scope asks only Regular legs, an Anime scope only Anime legs,
@@ -131,6 +146,9 @@ pub struct Options {
     pub logf: Option<LogFn>,
     /// Cache-only: never touch the network, never spawn a fetch.
     pub offline: bool,
+    /// Grace a lower-priority racing find waits for a higher-priority find
+    /// before it settles; zero means RACE_GRACE_DEFAULT (300 ms).
+    pub race_grace: Duration,
 }
 
 impl Default for Options {
@@ -142,6 +160,7 @@ impl Default for Options {
             art_sources: None,
             logf: None,
             offline: false,
+            race_grace: Duration::ZERO,
         }
     }
 }
@@ -264,8 +283,10 @@ impl Drop for DoneGuard {
 struct State {
     mem: HashMap<String, Media>,
     inflight: HashMap<String, Arc<Done>>,
+    artwork_inflight: HashMap<String, Arc<Done>>,
     neg: HashMap<String, SystemTime>,
     probed: HashSet<String>,
+    race_handles: Vec<std::thread::JoinHandle<()>>,
 }
 
 struct Inner {
@@ -276,6 +297,7 @@ struct Inner {
     art_sources: Vec<Arc<dyn Source>>,
     logf: Option<LogFn>,
     offline: bool,
+    race_grace: Duration,
 }
 
 /// `Resolver` resolves `Query`s to episode titles without ever blocking on the
@@ -318,6 +340,11 @@ impl Resolver {
                 art_sources,
                 logf: opts.logf,
                 offline: opts.offline,
+                race_grace: if opts.race_grace.is_zero() {
+                    RACE_GRACE_DEFAULT
+                } else {
+                    opts.race_grace
+                },
             }),
         }
     }
@@ -327,6 +354,28 @@ impl Resolver {
             .mu
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Reaps only finished race workers in the registry. A worker still
+    /// blocked in its provider keeps its handle for a later pass and never
+    /// blocks the current lookup. A panicked worker joins as Err and is
+    /// discarded.
+    pub(crate) fn reap_race_threads(&self) {
+        let mut handles = {
+            let mut state = self.lock();
+            std::mem::take(&mut state.race_handles)
+        };
+        let mut pending: Vec<std::thread::JoinHandle<()>> = Vec::new();
+        for handle in handles.drain(..) {
+            if handle.is_finished() {
+                let _ = handle.join();
+            } else {
+                pending.push(handle);
+            }
+        }
+        if !pending.is_empty() {
+            self.lock().race_handles.extend(pending);
+        }
     }
 
     fn log(&self, message: &str) {
@@ -374,6 +423,70 @@ impl Resolver {
         out
     }
 
+    /// The memory/disk precheck shared by the cache-only and blocking reads:
+    /// a brief peek decides whether any disk read is needed at all, the reads
+    /// (`cache_has`, `cache_load_entry`) run with no lock held, and the merge
+    /// re-evaluates under a fresh lock whose guard is handed back still held,
+    /// so a caller's inflight insert stays atomic with the check.
+    fn cache_precheck(&self, key: &str, q: &Query) -> (CachePrecheck, MutexGuard<'_, State>) {
+        let (mem_answers, probed, neg_fresh) = {
+            let state = self.lock();
+            let mem_answers = state
+                .mem
+                .get(key)
+                .is_some_and(|media| media_answers(media, q));
+            let probed = state.probed.contains(key);
+            let neg_fresh = state
+                .neg
+                .get(key)
+                .is_some_and(|&expiry| SystemTime::now() < expiry);
+            if mem_answers
+                && !probed
+                && let Some(media) = state.mem.get(key).cloned()
+            {
+                return (CachePrecheck::Found(Box::new(media)), state);
+            }
+            if !mem_answers && neg_fresh && !probed {
+                return (CachePrecheck::Negative, state);
+            }
+            (mem_answers, probed, neg_fresh)
+        };
+        let has = cache_has(&self.inner.dir, key);
+        let entry = if probed && has && (mem_answers || neg_fresh) {
+            None
+        } else {
+            cache_load_entry(&self.inner.dir, key)
+        };
+        let mut state = self.lock();
+        if let Some(media) = cached_answer(&mut state, key, q, has) {
+            return (CachePrecheck::Found(Box::new(media)), state);
+        }
+        if let Some(expiry) = state.neg.get(key).copied() {
+            if SystemTime::now() < expiry {
+                if probed_live_with(&mut state, key, has) {
+                    return (CachePrecheck::Negative, state);
+                }
+            } else {
+                state.neg.remove(key);
+            }
+        }
+        if let Some(entry) = entry {
+            if entry.not_found {
+                let expiry =
+                    negative_mem_expiry(&entry.checked_at, SystemTime::now(), NEGATIVE_BACKOFF);
+                state.neg.insert(key.to_string(), expiry);
+                return (CachePrecheck::Negative, state);
+            }
+            if let Some(media) = entry.media
+                && media_answers(&media, q)
+            {
+                state.mem.insert(key.to_string(), media.clone());
+                return (CachePrecheck::Found(Box::new(media)), state);
+            }
+        }
+        (CachePrecheck::Miss, state)
+    }
+
     /// `ResolveCached`: [`Resolver::resolve`] without the fetch. `Some` when
     /// memory or disk can answer `q`, `None` otherwise -- never touching the
     /// network and never spawning a background fetch. A stale key (a live entry
@@ -382,34 +495,12 @@ impl Resolver {
     /// stale key.
     pub fn resolve_cached(&self, q: &Query) -> Option<Resolution> {
         let key = cache_key(q);
-        let mut state = self.lock();
-        if let Some(media) = cached_answer(&mut state, &self.inner.dir, &key, q) {
-            return Some(resolve_from_media(&media, q));
+        let (outcome, _state) = self.cache_precheck(&key, q);
+        match outcome {
+            CachePrecheck::Found(media) => Some(resolve_from_media(&media, q)),
+            CachePrecheck::Negative => Some(Resolution::default()),
+            CachePrecheck::Miss => None,
         }
-        if let Some(expiry) = state.neg.get(&key).copied() {
-            if SystemTime::now() < expiry {
-                if probed_live(&mut state, &self.inner.dir, &key) {
-                    return Some(Resolution::default());
-                }
-            } else {
-                state.neg.remove(&key);
-            }
-        }
-        if let Some(entry) = cache_load_entry(&self.inner.dir, &key) {
-            if entry.not_found {
-                let expiry =
-                    negative_mem_expiry(&entry.checked_at, SystemTime::now(), NEGATIVE_BACKOFF);
-                state.neg.insert(key, expiry);
-                return Some(Resolution::default());
-            }
-            if let Some(media) = entry.media
-                && media_answers(&media, q)
-            {
-                state.mem.insert(key, media.clone());
-                return Some(resolve_from_media(&media, q));
-            }
-        }
-        None
     }
 
     /// `Resolve` NEVER blocks on network: it returns from the memory/disk cache
@@ -417,32 +508,11 @@ impl Resolver {
     /// (single-flight) and returns `Found=false`.
     pub fn resolve(&self, cancel: &Cancel, q: &Query) -> Result<Resolution, Error> {
         let key = cache_key(q);
-        let mut state = self.lock();
-        if let Some(media) = cached_answer(&mut state, &self.inner.dir, &key, q) {
-            return Ok(resolve_from_media(&media, q));
-        }
-        if let Some(expiry) = state.neg.get(&key).copied() {
-            if SystemTime::now() < expiry {
-                if probed_live(&mut state, &self.inner.dir, &key) {
-                    return Ok(Resolution::default());
-                }
-            } else {
-                state.neg.remove(&key);
-            }
-        }
-        if let Some(entry) = cache_load_entry(&self.inner.dir, &key) {
-            if entry.not_found {
-                let expiry =
-                    negative_mem_expiry(&entry.checked_at, SystemTime::now(), NEGATIVE_BACKOFF);
-                state.neg.insert(key, expiry);
-                return Ok(Resolution::default());
-            }
-            if let Some(media) = entry.media
-                && media_answers(&media, q)
-            {
-                state.mem.insert(key, media.clone());
-                return Ok(resolve_from_media(&media, q));
-            }
+        let (outcome, mut state) = self.cache_precheck(&key, q);
+        match outcome {
+            CachePrecheck::Found(media) => return Ok(resolve_from_media(&media, q)),
+            CachePrecheck::Negative => return Ok(Resolution::default()),
+            CachePrecheck::Miss => {}
         }
         if self.inner.offline {
             return Ok(Resolution::default());
@@ -489,6 +559,9 @@ impl Resolver {
         if let Err(err) = cache_store(&self.inner.dir, key, &media) {
             self.log(&format!("metadata: cache store {key:?}: {err}"));
         }
+        if let Some(art_q) = &chain.artwork_query {
+            self.spawn_artwork_backfill(&cancel, key, art_q, &media);
+        }
     }
 
     /// `LookupNow`: the blocking form for CLI/tests -- fetch if needed, then
@@ -521,35 +594,18 @@ impl Resolver {
     ) -> Result<(Resolution, bool), Error> {
         let key = cache_key(q);
         let mut prev_neg: Option<SystemTime> = None;
-        let mut state = self.lock();
+        let mut state;
         if !force {
-            if let Some(media) = cached_answer(&mut state, &self.inner.dir, &key, q) {
-                return Ok((resolve_from_media(&media, q), true));
-            }
-            if let Some(expiry) = state.neg.get(&key).copied() {
-                if SystemTime::now() < expiry {
-                    if probed_live(&mut state, &self.inner.dir, &key) {
-                        return Ok((Resolution::default(), false));
-                    }
-                } else {
-                    state.neg.remove(&key);
-                }
-            }
-            if let Some(entry) = cache_load_entry(&self.inner.dir, &key) {
-                if entry.not_found {
-                    let expiry =
-                        negative_mem_expiry(&entry.checked_at, SystemTime::now(), NEGATIVE_BACKOFF);
-                    state.neg.insert(key.clone(), expiry);
-                    return Ok((Resolution::default(), false));
-                }
-                if let Some(media) = entry.media
-                    && media_answers(&media, q)
-                {
-                    state.mem.insert(key.clone(), media.clone());
+            let (outcome, guard) = self.cache_precheck(&key, q);
+            match outcome {
+                CachePrecheck::Found(media) => {
                     return Ok((resolve_from_media(&media, q), true));
                 }
+                CachePrecheck::Negative => return Ok((Resolution::default(), false)),
+                CachePrecheck::Miss => state = guard,
             }
         } else {
+            state = self.lock();
             prev_neg = state.neg.get(&key).copied();
             state.neg.remove(&key);
         }
@@ -588,7 +644,7 @@ impl Resolver {
         let mut state = self.lock();
         state.inflight.remove(&key);
         let _guard = DoneGuard(done);
-        let Some(media) = chain.media else {
+        let Some(mut media) = chain.media else {
             if let Some(reason) = reason {
                 if force && let Some(prev) = prev_neg {
                     state.neg.insert(key.clone(), prev);
@@ -632,20 +688,54 @@ impl Resolver {
         if let Err(err) = cache_store(&self.inner.dir, &key, &media) {
             self.log(&format!("metadata: cache store {key:?}: {err}"));
         }
+        if let Some(art_q) = &chain.artwork_query
+            && let Some(done) = self.spawn_artwork_backfill(cancel, &key, art_q, &media)
+        {
+            done.wait(cancel);
+            let state = self.lock();
+            if let Some(fresh) = state.mem.get(&key)
+                && same_media_identity(fresh, &media)
+            {
+                media = fresh.clone();
+            }
+        }
         Ok((resolve_from_media(&media, q), false))
     }
 
+    /// Removes one cache entry from memory and disk under the State lock, so
+    /// the delete is serialized against the probed-live revalidation path and
+    /// a probe-warmed entry never survives its own delete. The disk delete
+    /// runs under the lock; callers are infrequent clears, never a hot lookup
+    /// path. An absent or empty key is a no-op, and a disk error leaves memory
+    /// untouched.
+    pub fn cache_delete(&self, key: &str) -> Result<(), Error> {
+        let mut state = self.lock();
+        let _ = crate::cache::cache_delete(&self.inner.dir, key)?;
+        state.mem.remove(key);
+        state.neg.remove(key);
+        state.probed.remove(key);
+        Ok(())
+    }
+
     /// `(*Resolver).CacheLive`: probes the resolver's own cache directory for a
-    /// valid live answer to `key`.
+    /// header-live answer to `key`. The [`cache_live`] gate reads only the
+    /// record header (key, schema, not_found, checked_at freshness, and media
+    /// source). Corrupt non-header payloads still report live here and heal on
+    /// the next full lookup. See [`Resolver::probe_cache`].
     pub fn cache_live(&self, key: &str) -> bool {
         cache_live(&self.inner.dir, key)
     }
 
     /// `ProbeCache`: whether `key` has a live cache answer without ever fetching,
     /// warming the in-memory fast path so a later lookup for the same key is
-    /// served without another store read. The verdict matches [`cache_live`]
-    /// exactly; only the side effect differs. Warmed entries are marked probed so
-    /// an entry removed after the probe is never served from memory.
+    /// served without another store read. This verdict is stricter than
+    /// [`cache_live`]: the entry is fully decoded here, so a header-valid entry
+    /// with a corrupt episode payload reports false here while `cache_live`
+    /// reports true. That split is intentional. `cache_live` is a header gate
+    /// for scan-and-skip callers. A corrupt payload is never warmed into
+    /// memory; it falls through to a full lookup, which re-fetches and
+    /// self-heals the record. Warmed entries are marked probed so an entry
+    /// removed after the probe is never served from memory.
     pub fn probe_cache(&self, key: &str) -> bool {
         if key.is_empty() {
             return false;
@@ -689,12 +779,27 @@ impl Resolver {
     pub(crate) fn neg_expiry(&self, key: &str) -> Option<SystemTime> {
         self.lock().neg.get(key).copied()
     }
+
+    /// Registered race-worker handles not yet reaped (the reap test seam).
+    #[cfg(test)]
+    pub(crate) fn race_thread_count(&self) -> usize {
+        self.lock().race_handles.len()
+    }
+}
+
+/// The `cache_precheck` verdict. `Found` merges go through the returned
+/// guard's `mem` insert either way, so memory and disk hits share one arm.
+enum CachePrecheck {
+    Found(Box<Media>),
+    Negative,
+    Miss,
 }
 
 /// The cached positive that can answer `q`, with a probe-warmed entry
 /// revalidated exactly as Go's `probedLive` does: an entry invalidated after the
-/// probe must never be served from warmed memory.
-fn cached_answer(state: &mut State, dir: &str, key: &str, q: &Query) -> Option<Media> {
+/// probe must never be served from warmed memory. `has` is the presence sample
+/// the caller took outside the lock.
+fn cached_answer(state: &mut State, key: &str, q: &Query, has: bool) -> Option<Media> {
     if !state
         .mem
         .get(key)
@@ -702,7 +807,7 @@ fn cached_answer(state: &mut State, dir: &str, key: &str, q: &Query) -> Option<M
     {
         return None;
     }
-    if !probed_live(state, dir, key) {
+    if !probed_live_with(state, key, has) {
         return None;
     }
     state.mem.get(key).cloned()
@@ -710,12 +815,13 @@ fn cached_answer(state: &mut State, dir: &str, key: &str, q: &Query) -> Option<M
 
 /// `probedLive`: revalidates a probe-warmed entry -- an entry invalidated after
 /// the probe must never be served from warmed memory. Keys never warmed by
-/// `ProbeCache` report true without any I/O.
-fn probed_live(state: &mut State, dir: &str, key: &str) -> bool {
+/// `ProbeCache` report true without any I/O. `has` is the presence sample the
+/// caller took outside the lock, so this runs with no disk access.
+fn probed_live_with(state: &mut State, key: &str, has: bool) -> bool {
     if !state.probed.contains(key) {
         return true;
     }
-    if cache_has(dir, key) {
+    if has {
         return true;
     }
     state.mem.remove(key);
@@ -724,11 +830,60 @@ fn probed_live(state: &mut State, dir: &str, key: &str) -> bool {
     false
 }
 
+enum FoundClass {
+    Strong(Media),
+    Weak(Media),
+    Bare(Media),
+    Drop,
+}
+
+enum RaceOutcome {
+    Found(Box<Media>),
+    Miss,
+    Err(Error),
+    Aborted,
+}
+
+struct RaceMsg {
+    rank: usize,
+    outcome: RaceOutcome,
+}
+
+fn cancel_scopes(scopes: &[Cancel]) {
+    for scope in scopes {
+        scope.cancel();
+    }
+}
+
+fn take_min_strong(strongs: &mut Vec<(usize, u64, Media)>) -> Option<Media> {
+    let at = strongs
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, s)| s.0)
+        .map(|(i, _)| i)?;
+    Some(strongs.swap_remove(at).2)
+}
+
+fn pick_weak(candidates: &[(usize, Media)], title: &str) -> Media {
+    let mut sorted: Vec<(usize, Media)> = candidates
+        .iter()
+        .map(|(rank, media)| (*rank, media.clone()))
+        .collect();
+    sorted.sort_by_key(|(rank, _)| *rank);
+    let mut weighted: Vec<(i32, Media)> = sorted
+        .into_iter()
+        .map(|(rank, media)| (CHAIN_WEIGHT_BASE - rank as i32, media))
+        .collect();
+    let at = pick_chain_candidate(title, &weighted).unwrap_or(0);
+    weighted.swap_remove(at).1
+}
+
 /// The outcome of one chain walk: Go's `(media, definitive, error)` triple.
 struct Chain {
     media: Option<Media>,
     definitive: bool,
     err: Option<Error>,
+    artwork_query: Option<Query>,
 }
 
 impl Chain {
@@ -737,6 +892,7 @@ impl Chain {
             media: Some(media),
             definitive: true,
             err: None,
+            artwork_query: None,
         }
     }
 
@@ -745,6 +901,7 @@ impl Chain {
             media: None,
             definitive: true,
             err: None,
+            artwork_query: None,
         }
     }
 
@@ -753,6 +910,7 @@ impl Chain {
             media: None,
             definitive: false,
             err,
+            artwork_query: None,
         }
     }
 }
@@ -760,13 +918,16 @@ impl Chain {
 impl Resolver {
     /// `fetchMedia`: the chain, then ONE bounded retry under the alternate title
     /// and ONLY after a definitive primary miss. A winning media whose artwork
-    /// is unusable for Discord gets ONE bounded AniList backfill attempt
-    /// ([`Resolver::backfill_artwork`]) before it is returned, so both the
-    /// blocking and the background paths persist the stable cover.
+    /// is unusable for Discord returns at once: the caller persists the
+    /// winner first, then spawns the ONE background artwork backfill for
+    /// its cache key, so neither path waits on the extra provider lookups.
+    /// `artwork_query` carries the query the winner was found under.
     fn fetch_media(&self, cancel: &Cancel, q: &Query) -> Chain {
         let primary = self.fetch_chain(cancel, q);
         if let Some(media) = primary.media {
-            return Chain::found(self.backfill_artwork(cancel, q, media));
+            let mut chain = Chain::found(media);
+            chain.artwork_query = Some(q.clone());
+            return chain;
         }
         if !primary.definitive {
             return Chain::transient(primary.err);
@@ -776,6 +937,7 @@ impl Resolver {
                 media: None,
                 definitive: true,
                 err: primary.err,
+                artwork_query: None,
             };
         };
         if cancel.err().is_some() {
@@ -783,16 +945,134 @@ impl Resolver {
                 media: None,
                 definitive: true,
                 err: primary.err,
+                artwork_query: None,
             };
         }
         let secondary = self.fetch_chain(cancel, &alt);
         if let Some(media) = secondary.media {
-            return Chain::found(self.backfill_artwork(cancel, &alt, media));
+            let mut chain = Chain::found(media);
+            chain.artwork_query = Some(alt);
+            return chain;
         }
         if !secondary.definitive {
             return Chain::transient(secondary.err);
         }
         Chain::missed()
+    }
+
+    /// Spawns the ONE background artwork backfill for `key`: returns media
+    /// at once, and the thread runs the same bounded attempts as
+    /// [`Resolver::backfill_artwork`] under a `timeout * 4` child scope of
+    /// the caller's cancel token. Dedup is one slot per cache key in
+    /// `State::artwork_inflight`; a second caller gets the existing done
+    /// flag to wait on, never a second thread. A spawn failure releases the
+    /// slot, closes the flag, and returns `None` so the lookup never fails.
+    /// Offline, usable artwork, and an already-cancelled caller spawn
+    /// nothing. The caller must have persisted the winner first, so the
+    /// thread merges into a fresh cache entry (see
+    /// [`Resolver::run_artwork_backfill`]).
+    fn spawn_artwork_backfill(
+        &self,
+        cancel: &Cancel,
+        key: &str,
+        q: &Query,
+        media: &Media,
+    ) -> Option<Arc<Done>> {
+        if self.inner.offline || !artwork_unusable(&media.artwork) || cancel.err().is_some() {
+            return None;
+        }
+        let done = {
+            let mut state = self.lock();
+            if let Some(existing) = state.artwork_inflight.get(key) {
+                return Some(Arc::clone(existing));
+            }
+            let done = Done::new();
+            state
+                .artwork_inflight
+                .insert(key.to_string(), Arc::clone(&done));
+            done
+        };
+        let me = self.clone();
+        let key_owned = key.to_string();
+        let q_owned = q.clone();
+        let media_owned = media.clone();
+        let parent = cancel.clone();
+        let thread_done = Arc::clone(&done);
+        let spawned = std::thread::Builder::new()
+            .name("metadata-artwork".to_string())
+            .spawn(move || {
+                me.run_artwork_backfill(parent, &key_owned, q_owned, media_owned, thread_done)
+            });
+        if spawned.is_err() {
+            self.lock().artwork_inflight.remove(key);
+            done.close();
+            return None;
+        }
+        Some(done)
+    }
+
+    /// The background backfill thread: runs the bounded attempts on a copy
+    /// of the winner, then merges ONLY the artwork into the fresh cache
+    /// entry for `key` -- and only when that entry is still the same media
+    /// (source, id, title, kind) with artwork still unusable. A newer or
+    /// different cached media, a vanished or negative entry, or an already
+    /// usable cover aborts the merge untouched. The dedup slot and the done
+    /// flag release on every exit.
+    fn run_artwork_backfill(
+        &self,
+        cancel: Cancel,
+        key: &str,
+        q: Query,
+        media: Media,
+        done: Arc<Done>,
+    ) {
+        struct Release {
+            resolver: Resolver,
+            key: String,
+            done: Arc<Done>,
+        }
+        impl Drop for Release {
+            fn drop(&mut self) {
+                self.resolver.lock().artwork_inflight.remove(&self.key);
+                self.done.close();
+            }
+        }
+        let _release = Release {
+            resolver: self.clone(),
+            key: key.to_string(),
+            done,
+        };
+        let scope = child_scope(&cancel, self.inner.timeout * 4);
+        let enriched = self.backfill_artwork(&scope, &q, media.clone());
+        scope.cancel();
+        if artwork_unusable(&enriched.artwork) {
+            return;
+        }
+        let Some(entry) = cache_load_entry(&self.inner.dir, key) else {
+            return;
+        };
+        if entry.not_found {
+            return;
+        }
+        let Some(mut fresh) = entry.media else {
+            return;
+        };
+        if !same_media_identity(&fresh, &media) || !artwork_unusable(&fresh.artwork) {
+            return;
+        }
+        fresh.artwork = enriched.artwork;
+        {
+            let mut state = self.lock();
+            if let Some(current) = state.mem.get(key)
+                && (!same_media_identity(current, &media) || !artwork_unusable(&current.artwork))
+            {
+                return;
+            }
+            state.mem.insert(key.to_string(), fresh.clone());
+        }
+        if let Err(err) = cache_store(&self.inner.dir, key, &fresh) {
+            self.log(&format!("metadata: cache store artwork {key:?}: {err}"));
+        }
     }
 
     /// `backfillArtwork`: a winner whose own poster is unusable for Discord
@@ -841,26 +1121,333 @@ impl Resolver {
         media
     }
 
-    /// `fetchChain`: iterate the ordered sources; an error is recorded and the
-    /// walk continues (the FIRST error is kept), a `None` answer continues, and
-    /// an eligible movie/series answer is judged by its TITLE. An exact
-    /// normalized title (or one scoring at least 0.98) is strong and settles at
-    /// once; a weaker title is kept as a candidate and the walk continues, so a
-    /// later provider with the exact title still wins. After the walk the
-    /// candidates are compared by [`pick_best_show`]: exact title first, then a
-    /// 0.1 title band broken by provider order then episode count. Completeness
-    /// still beats order: an answer that matches but carries no synopsis is
-    /// kept as the `bare` fallback while the walk continues, and only settles
-    /// when no eligible candidate exists. Cover and length are preferred, never
-    /// gating (a missing cover degrades to the app logo downstream); year never
-    /// gates.
+    /// Racing chain dispatch: zero or one source keeps the exact sequential
+    /// walk; two or more sources race concurrently under the priority and
+    /// grace rules in fetch_chain_race.
     fn fetch_chain(&self, cancel: &Cancel, q: &Query) -> Chain {
+        self.reap_race_threads();
+        let sources = self.ordered_sources(q);
+        if sources.len() <= 1 {
+            return self.fetch_chain_sequential(cancel, q, &sources);
+        }
+        self.fetch_chain_race(cancel, q, sources)
+    }
+
+    /// Classifies one raw provider answer with the sequential walk rules:
+    /// a synopsis-less movie or episode answer is the bare fallback, a
+    /// missing episode or season pack drops the answer, and an eligible
+    /// answer is strong when its title scores at least CHAIN_STRONG_TITLE
+    /// against the normalized query, otherwise weak.
+    fn classify_found(
+        &self,
+        source_name: &str,
+        mut media: Media,
+        q: &Query,
+        normalized_query: &str,
+    ) -> FoundClass {
+        if media.source.is_empty() {
+            media.source = source_name.to_string();
+        }
+        if media.kind == Kind::MOVIE || q.kind == Kind::MOVIE {
+            if media.synopsis.trim().is_empty() {
+                self.log(&format!(
+                    "metadata: source {} answers {:?} without a synopsis, trying next",
+                    source_name, q.title
+                ));
+                return FoundClass::Bare(media);
+            }
+        } else if q.episode == 0 && q.season > 0 {
+            if !season_pack_answers_normalized(&media, q, normalized_query)
+                || media.synopsis.trim().is_empty()
+            {
+                self.log(&format!(
+                    "metadata: source {} lacks season {} for {:?}, trying next",
+                    source_name, q.season, q.title
+                ));
+                return FoundClass::Drop;
+            }
+        } else if let Some(ep) = match_episode_ref(&media.episodes, q) {
+            if ep.synopsis.trim().is_empty() && media.synopsis.trim().is_empty() {
+                self.log(&format!(
+                    "metadata: source {} answers episode {} for {:?} without a synopsis, trying next",
+                    source_name, q.episode, q.title
+                ));
+                return FoundClass::Bare(media);
+            }
+        } else {
+            self.log(&format!(
+                "metadata: source {} lacks episode {} for {:?}, trying next",
+                source_name, q.episode, q.title
+            ));
+            return FoundClass::Drop;
+        }
+        if title_similarity_normalized_query(normalized_query, &media.title) >= CHAIN_STRONG_TITLE {
+            FoundClass::Strong(media)
+        } else {
+            self.log(&format!(
+                "metadata: source {} answers {:?} with a weaker title, keeping it for the cross-source pick",
+                source_name, q.title
+            ));
+            FoundClass::Weak(media)
+        }
+    }
+
+    /// Racing fetchChain: every source runs in its own scoped thread under
+    /// its own child Cancel scope and sends its raw answer to one channel.
+    /// Workers behind rank zero wait at a gate that opens when every
+    /// higher-priority source has finished or after RACE_SPAWN_STAGGER, so
+    /// a fast strong answer settles before lower providers are ever called.
+    /// Acceptance: a strong answer settles at once when no higher-priority
+    /// source is pending, beating held weak and bare answers; the first
+    /// held find (any class) starts the grace clock, and on grace expiry
+    /// the best held find settles (earliest strong, else the cross-source
+    /// pick over held weak answers, else bare) and every scope is
+    /// cancelled. Weak and bare answers otherwise wait for all sources to
+    /// finish, preserving the cross-source pick and the bare fallback.
+    /// With no find: any error is transient (the wave-1 rule, keeping the
+    /// lowest-rank error), a clean all-miss is definitive.
+    fn fetch_chain_race(&self, cancel: &Cancel, q: &Query, sources: Vec<Arc<dyn Source>>) -> Chain {
+        use std::sync::mpsc;
+        let n = sources.len();
+        let (tx, rx) = mpsc::channel::<RaceMsg>();
+        let gate_finished = Arc::new(Mutex::new(HashSet::<usize>::new()));
+        let start = Instant::now();
+        let mut scopes: Vec<Cancel> = Vec::with_capacity(n);
+        let mut spawn_errors: Vec<(usize, Error)> = Vec::new();
+        let mut race_handles: Vec<std::thread::JoinHandle<()>> = Vec::new();
+        for (rank, source) in sources.iter().enumerate() {
+            let scope = child_scope(cancel, self.inner.timeout * 4);
+            scopes.push(scope.clone());
+            let worker_tx = tx.clone();
+            let worker_gate = Arc::clone(&gate_finished);
+            let worker_scope = scope.clone();
+            let worker_source = Arc::clone(source);
+            let worker_q = q.clone();
+            let spawned = std::thread::Builder::new()
+                .name(format!("metadata-source-{rank}"))
+                .spawn(move || {
+                    if rank > 0 {
+                        loop {
+                            if worker_scope.err().is_some() {
+                                let _ = worker_tx.send(RaceMsg {
+                                    rank,
+                                    outcome: RaceOutcome::Aborted,
+                                });
+                                return;
+                            }
+                            let open = {
+                                let done = worker_gate
+                                    .lock()
+                                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                                (0..rank).all(|r| done.contains(&r))
+                            };
+                            if open || start.elapsed() >= RACE_SPAWN_STAGGER {
+                                break;
+                            }
+                            if worker_scope.wait(Duration::from_millis(2)).is_err() {
+                                let _ = worker_tx.send(RaceMsg {
+                                    rank,
+                                    outcome: RaceOutcome::Aborted,
+                                });
+                                return;
+                            }
+                        }
+                    }
+                    let outcome = match worker_source.find(&worker_scope, &worker_q) {
+                        Ok(Some(media)) => RaceOutcome::Found(Box::new(media)),
+                        Ok(None) => RaceOutcome::Miss,
+                        Err(err) => RaceOutcome::Err(err),
+                    };
+                    let _ = worker_tx.send(RaceMsg { rank, outcome });
+                });
+            match spawned {
+                Ok(handle) => race_handles.push(handle),
+                Err(_) => {
+                    spawn_errors.push((rank, Error::other("metadata: source thread spawn failed")))
+                }
+            }
+        }
+        if !race_handles.is_empty() {
+            self.lock().race_handles.extend(race_handles);
+        }
+        drop(tx);
+        let normalized_query = normalize_title(&q.title);
+        let mut pending = vec![true; n];
+        let mut remaining = n;
+        let mut strongs: Vec<(usize, u64, Media)> = Vec::new();
+        let mut candidates: Vec<(usize, Media)> = Vec::new();
+        let mut bare: Option<(usize, Media)> = None;
+        let mut errors: Vec<(usize, Error)> = Vec::new();
+        let mut seq: u64 = 0;
+        let grace = self.inner.race_grace;
+        let mut grace_deadline: Option<Instant> = None;
+        for (rank, err) in spawn_errors {
+            pending[rank] = false;
+            remaining -= 1;
+            self.log(&format!(
+                "metadata: source {} error: {err}",
+                sources[rank].name()
+            ));
+            errors.push((rank, err));
+            gate_finished
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .insert(rank);
+        }
+        let mut cancelled = false;
+        let mut disconnected = false;
+        loop {
+            if remaining == 0 {
+                break;
+            }
+            let wait = match grace_deadline {
+                Some(d) => d
+                    .saturating_duration_since(Instant::now())
+                    .min(Duration::from_millis(25)),
+                None => Duration::from_millis(25),
+            };
+            let msg = match rx.recv_timeout(wait) {
+                Ok(msg) => msg,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    if grace_deadline.is_some_and(|d| Instant::now() >= d) {
+                        break;
+                    }
+                    if cancel.err().is_some() {
+                        cancelled = true;
+                        break;
+                    }
+                    continue;
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    disconnected = true;
+                    break;
+                }
+            };
+            let rank = msg.rank;
+            if rank >= n || !pending[rank] {
+                continue;
+            }
+            pending[rank] = false;
+            remaining -= 1;
+            seq += 1;
+            let mut settle: Option<Media> = None;
+            match msg.outcome {
+                RaceOutcome::Found(media) => {
+                    match self.classify_found(sources[rank].name(), *media, q, &normalized_query) {
+                        FoundClass::Strong(media) => {
+                            strongs.push((rank, seq, media));
+                            if grace_deadline.is_none() {
+                                grace_deadline = Some(Instant::now() + grace);
+                            }
+                        }
+                        FoundClass::Weak(media) => {
+                            candidates.push((rank, media));
+                            if grace_deadline.is_none() {
+                                grace_deadline = Some(Instant::now() + grace);
+                            }
+                        }
+                        FoundClass::Bare(media) => {
+                            if bare.as_ref().is_none_or(|(r, _)| rank < *r) {
+                                bare = Some((rank, media));
+                            }
+                            if grace_deadline.is_none() {
+                                grace_deadline = Some(Instant::now() + grace);
+                            }
+                        }
+                        FoundClass::Drop => {}
+                    }
+                }
+                RaceOutcome::Miss => {}
+                RaceOutcome::Err(err) => {
+                    self.log(&format!(
+                        "metadata: source {} error: {err}",
+                        sources[rank].name()
+                    ));
+                    errors.push((rank, err));
+                }
+                RaceOutcome::Aborted => {
+                    let reason = scopes[rank]
+                        .err()
+                        .or_else(|| cancel.err())
+                        .unwrap_or(CancelError::Cancelled);
+                    errors.push((rank, Error::Cancelled(reason)));
+                }
+            }
+            if !strongs.is_empty() {
+                let min_rank = strongs.iter().map(|s| s.0).min().unwrap_or(usize::MAX);
+                if !(0..min_rank).any(|r| pending[r]) {
+                    settle = take_min_strong(&mut strongs);
+                }
+            }
+            if let Some(media) = settle {
+                cancel_scopes(&scopes);
+                self.reap_race_threads();
+                return Chain::found(media);
+            }
+            gate_finished
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .insert(rank);
+        }
+        cancel_scopes(&scopes);
+        self.reap_race_threads();
+        let grace_expired = remaining > 0
+            && !cancelled
+            && !disconnected
+            && grace_deadline.is_some_and(|d| Instant::now() >= d);
+        if grace_expired {
+            if let Some(s) = strongs.iter().min_by_key(|s| s.1) {
+                return Chain::found(s.2.clone());
+            }
+            if !candidates.is_empty() {
+                return Chain::found(pick_weak(&candidates, &q.title));
+            }
+            if let Some((_, media)) = bare {
+                return Chain::found(media);
+            }
+        }
+        if !strongs.is_empty() {
+            let media = take_min_strong(&mut strongs).unwrap_or_else(|| unreachable!());
+            return Chain::found(media);
+        }
+        if !candidates.is_empty() {
+            return Chain::found(pick_weak(&candidates, &q.title));
+        }
+        if let Some((_, media)) = bare {
+            return Chain::found(media);
+        }
+        if !errors.is_empty() {
+            let first = errors
+                .iter()
+                .min_by_key(|(rank, _)| *rank)
+                .map(|(_, err)| err.clone());
+            return Chain::transient(first);
+        }
+        if remaining > 0 || cancel.err().is_some() {
+            let reason = cancel.err().unwrap_or(CancelError::Cancelled);
+            return Chain::transient(Some(Error::Cancelled(reason)));
+        }
+        Chain::missed()
+    }
+
+    /// Sequential fetchChain (zero or one source): the original walk. An
+    /// error is recorded and the walk continues (the first error is kept),
+    /// a strong title settles at once, weaker answers are collected for
+    /// the cross-source pick, and a synopsis-less answer is kept as bare.
+    /// Any source error without a find is transient; a clean all-miss is
+    /// definitive.
+    fn fetch_chain_sequential(
+        &self,
+        cancel: &Cancel,
+        q: &Query,
+        sources: &[Arc<dyn Source>],
+    ) -> Chain {
         let mut saw_error = false;
-        let mut saw_ok = false;
         let mut first_err: Option<Error> = None;
         let mut bare: Option<Media> = None;
         let mut candidates: Vec<(i32, Media)> = Vec::new();
-        for (rank, source) in self.ordered_sources(q).into_iter().enumerate() {
+        let normalized_query = normalize_title(&q.title);
+        for (rank, source) in sources.iter().enumerate() {
             match source.find(cancel, q) {
                 Err(err) => {
                     self.log(&format!("metadata: source {} error: {err}", source.name()));
@@ -871,7 +1458,6 @@ impl Resolver {
                     continue;
                 }
                 Ok(None) => {
-                    saw_ok = true;
                     continue;
                 }
                 Ok(Some(mut media)) => {
@@ -888,22 +1474,22 @@ impl Resolver {
                             if bare.is_none() {
                                 bare = Some(media);
                             }
-                            saw_ok = true;
                             continue;
                         }
                     } else if q.episode == 0 && q.season > 0 {
-                        if !season_pack_answers(&media, q) || media.synopsis.trim().is_empty() {
+                        if !season_pack_answers_normalized(&media, q, &normalized_query)
+                            || media.synopsis.trim().is_empty()
+                        {
                             self.log(&format!(
                                 "metadata: source {} lacks season {} for {:?}, trying next",
                                 source.name(),
                                 q.season,
                                 q.title
                             ));
-                            saw_ok = true;
                             continue;
                         }
-                    } else if match_episode(&media.episodes, q).is_some() {
-                        if !episode_complete(&media, q) {
+                    } else if let Some(ep) = match_episode_ref(&media.episodes, q) {
+                        if ep.synopsis.trim().is_empty() && media.synopsis.trim().is_empty() {
                             self.log(&format!(
                                 "metadata: source {} answers episode {} for {:?} without a synopsis, trying next",
                                 source.name(),
@@ -913,7 +1499,6 @@ impl Resolver {
                             if bare.is_none() {
                                 bare = Some(media);
                             }
-                            saw_ok = true;
                             continue;
                         }
                     } else {
@@ -923,11 +1508,11 @@ impl Resolver {
                             q.episode,
                             q.title
                         ));
-                        saw_ok = true;
                         continue;
                     }
-                    saw_ok = true;
-                    if title_similarity(&q.title, &media.title) >= CHAIN_STRONG_TITLE {
+                    if title_similarity_normalized_query(&normalized_query, &media.title)
+                        >= CHAIN_STRONG_TITLE
+                    {
                         return Chain::found(media);
                     }
                     self.log(&format!(
@@ -946,7 +1531,7 @@ impl Resolver {
         if let Some(media) = bare {
             return Chain::found(media);
         }
-        if saw_error && !saw_ok {
+        if saw_error {
             return Chain::transient(first_err);
         }
         if let Some(reason) = cancel.err() {
@@ -1017,16 +1602,38 @@ fn artwork_title_matches(winner: &Media, hit: &Media) -> bool {
     if wanted.is_empty() || offered.is_empty() {
         return false;
     }
-    let same = |a: &str, b: &str| a == b || normalize_title(a) == normalize_title(b);
-    if same(wanted, offered) {
+    let wanted_normalized = normalize_title(wanted);
+    let offered_normalized = normalize_title(offered);
+    let same = |a: &str, a_normalized: &str, b: &str, b_normalized: &str| {
+        a == b || a_normalized == b_normalized
+    };
+    if same(wanted, &wanted_normalized, offered, &offered_normalized) {
         return true;
     }
     let wanted_aliases = chain_aliases(wanted);
     let offered_aliases = chain_aliases(offered);
+    let wanted_alias_norms: Vec<String> =
+        wanted_aliases.iter().map(|a| normalize_title(a)).collect();
+    let offered_alias_norms: Vec<String> =
+        offered_aliases.iter().map(|a| normalize_title(a)).collect();
     wanted_aliases
         .iter()
-        .any(|alias| same(alias, offered) || offered_aliases.iter().any(|other| same(alias, other)))
-        || offered_aliases.iter().any(|alias| same(alias, wanted))
+        .zip(&wanted_alias_norms)
+        .any(|(alias, alias_norm)| {
+            same(alias, alias_norm, offered, &offered_normalized)
+                || offered_aliases
+                    .iter()
+                    .zip(&offered_alias_norms)
+                    .any(|(other, other_norm)| same(alias, alias_norm, other, other_norm))
+        })
+        || offered_aliases
+            .iter()
+            .zip(&offered_alias_norms)
+            .any(|(alias, alias_norm)| same(alias, alias_norm, wanted, &wanted_normalized))
+}
+
+fn same_media_identity(a: &Media, b: &Media) -> bool {
+    a.source == b.source && a.source_id == b.source_id && a.title == b.title && a.kind == b.kind
 }
 
 /// A provider may only lend its poster to the same work: exact (or alias)
@@ -1048,32 +1655,27 @@ pub(crate) fn media_answers(media: &Media, q: &Query) -> bool {
     if q.episode == 0 && q.season > 0 {
         return season_pack_answers(media, q);
     }
-    match_episode(&media.episodes, q).is_some()
+    match_episode_ref(&media.episodes, q).is_some()
 }
 
 /// A season-pack query carries no episode number. It answers on a show-level
 /// match when the provider table carries the wanted season.
 pub(crate) fn season_pack_answers(media: &Media, q: &Query) -> bool {
+    let normalized_query = normalize_title(&q.title);
+    season_pack_answers_normalized(media, q, &normalized_query)
+}
+
+fn season_pack_answers_normalized(media: &Media, q: &Query, normalized_query: &str) -> bool {
     q.kind == Kind::SERIES
         && q.episode == 0
         && q.season > 0
         && media.kind != Kind::MOVIE
-        && title_similarity(&q.title, &media.title) >= SEASON_PACK_MIN_SIMILARITY
+        && title_similarity_normalized_query(normalized_query, &media.title)
+            >= SEASON_PACK_MIN_SIMILARITY
         && media
             .episodes
             .iter()
             .any(|e| i64::from(e.season) == q.season)
-}
-
-/// `episodeComplete`: the matched episode -- or, failing that, the show --
-/// carries a synopsis. Mirrors [`resolve_from_media`]'s synopsis preference
-/// (episode first, then show): a bare match keeps the walk going so a later
-/// provider with the complete record wins.
-pub(crate) fn episode_complete(media: &Media, q: &Query) -> bool {
-    let Some(ep) = match_episode(&media.episodes, q) else {
-        return false;
-    };
-    !ep.synopsis.trim().is_empty() || !media.synopsis.trim().is_empty()
 }
 
 /// `artworkUnusable`: the artwork can never survive Discord -- empty, not
@@ -1114,35 +1716,48 @@ pub fn artwork_unusable(artwork: &str) -> bool {
 /// already carries that season: a special numbered `earlier + q.Episode`
 /// must not bind as the genuinely absent S3E1. The flattened case (no rows
 /// at all for the wanted season) still answers through its season-0 row.
-pub(crate) fn match_episode(eps: &[Episode], q: &Query) -> Option<Episode> {
+pub(crate) fn match_episode_ref<'a>(eps: &'a [Episode], q: &Query) -> Option<&'a Episode> {
     if eps.is_empty() || q.episode <= 0 {
         return None;
     }
-    if q.season > 0 {
-        if let Some(ep) = eps
-            .iter()
-            .find(|e| i64::from(e.season) == q.season && e.number == q.episode)
-        {
-            return Some(ep.clone());
-        }
-        let earlier = eps
-            .iter()
-            .filter(|e| e.season > 0 && i64::from(e.season) < q.season)
-            .count();
-        if earlier == 0 {
-            return None;
-        }
-        let total = i32::try_from(earlier).unwrap_or(i32::MAX) + q.episode;
-        let found = eps
-            .iter()
-            .find(|e| e.number == total && i64::from(e.season) <= q.season)
-            .cloned()?;
-        if found.season == 0 && eps.iter().any(|e| i64::from(e.season) == q.season) {
-            return None;
-        }
-        return Some(found);
+    if q.season <= 0 {
+        return eps.iter().find(|e| e.number == q.episode);
     }
-    eps.iter().find(|e| e.number == q.episode).cloned()
+    let mut earlier = 0usize;
+    let mut has_wanted_season = false;
+    let mut fallbacks: Vec<(i32, usize)> = Vec::new();
+    for (idx, e) in eps.iter().enumerate() {
+        let season = i64::from(e.season);
+        if season == q.season && e.number == q.episode {
+            return Some(e);
+        }
+        if season == q.season {
+            has_wanted_season = true;
+        }
+        if e.season > 0 && season < q.season {
+            earlier += 1;
+        }
+        if season <= q.season && i64::from(e.number) > i64::from(q.episode) {
+            fallbacks.push((e.number, idx));
+        }
+    }
+    if earlier == 0 {
+        return None;
+    }
+    let total = i32::try_from(earlier).unwrap_or(i32::MAX) + q.episode;
+    let idx = fallbacks
+        .iter()
+        .find(|(number, _)| *number == total)
+        .map(|(_, idx)| *idx)?;
+    let found = &eps[idx];
+    if found.season == 0 && has_wanted_season {
+        return None;
+    }
+    Some(found)
+}
+
+pub(crate) fn match_episode(eps: &[Episode], q: &Query) -> Option<Episode> {
+    match_episode_ref(eps, q).cloned()
 }
 
 /// `resolveFromMedia`: the user-facing [`Resolution`]. Artwork is ALWAYS the
@@ -1177,7 +1792,7 @@ pub(crate) fn resolve_from_media(media: &Media, q: &Query) -> Resolution {
         resolution.buttons = resolution_buttons(media, None, false, false);
         return resolution;
     }
-    if let Some(ep) = match_episode(&media.episodes, q) {
+    if let Some(ep) = match_episode_ref(&media.episodes, q) {
         resolution.season = i64::from(ep.season);
         resolution.number = ep.number;
         resolution.episode = ep.title.clone();
@@ -1188,7 +1803,7 @@ pub(crate) fn resolve_from_media(media: &Media, q: &Query) -> Resolution {
         if !ep.length.trim().is_empty() {
             resolution.length = ep.length.trim().to_string();
         }
-        resolution.buttons = resolution_buttons(media, Some(&ep), true, false);
+        resolution.buttons = resolution_buttons(media, Some(ep), true, false);
         resolution.found = true;
         return resolution;
     }

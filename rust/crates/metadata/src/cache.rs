@@ -37,7 +37,7 @@ use crate::timefmt::{now_rfc3339, parse_rfc3339};
 /// season) must re-resolve).
 /// A record whose `schema` differs is a whole-record MISS, a `not_found`
 /// record included: a repair that changes what a key SHOULD resolve to ships
-/// a bump, so no stale negative outlives the repair (the 30-day
+/// a bump, so no stale negative outlives the repair (the 24-hour
 /// [`NEGATIVE_TTL`] only bounds how long a fresh miss stays quiet, it is not
 /// the repair clock), and the scan-index skip (`library::scanindex`, gated on
 /// `cache_schema()` + `cache_live`) follows the same version, so one bump
@@ -46,11 +46,11 @@ pub const CACHE_SCHEMA: i32 = 9;
 
 /// `negativeTTL` bounds how long a persisted not-found entry counts as a cached
 /// miss: long enough that rescans stay fast, short enough that a provider
-/// improvement is picked up within a month. `force` always re-attempts.
-pub const NEGATIVE_TTL: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+/// improvement is picked up within 24 hours. `force` always re-attempts.
+pub const NEGATIVE_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// `positiveTTL` bounds how long a persisted media answer counts as a live
-/// hit: the same shape and order as [`NEGATIVE_TTL`], so the store is a
+/// hit: a bounded window like [`NEGATIVE_TTL`], so the store is a
 /// bounded read-through cache and never indefinite storage. An expired
 /// positive is re-fetched, never re-served.
 pub const POSITIVE_TTL: Duration = Duration::from_secs(30 * 24 * 60 * 60);
@@ -260,14 +260,15 @@ pub(crate) fn with_cache<T>(
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     if migrate_legacy(&db, dir) > 0 {
-        db.commit()?;
+        db.sync()?;
     }
     f(&db)
 }
 
-/// `withCacheWrite`: [`with_cache`] for a mutation. It commits (flush + fsync)
-/// before returning, so a stored record is durable exactly as it was when every
-/// call ended in a close that flushed and fsynced.
+/// `withCacheWrite`: [`with_cache`] for a mutation. It commits before
+/// returning: the record is flushed to the store file on every call and
+/// fsynced in batches (see `store::Db::commit`), so a stored record survives
+/// a reopen without an explicit sync and is re-fetchable after power loss.
 pub(crate) fn with_cache_write<T>(
     dir: &str,
     f: impl FnOnce(&Db) -> Result<T, Error>,
@@ -470,13 +471,79 @@ pub fn cache_has(dir: &str, key: &str) -> bool {
     cache_record(&d, key).is_some()
 }
 
-/// `CacheLive`: whether `key` has a VALID LIVE answer in the cache under `dir`.
-/// Unlike the presence-only [`cache_has`], this decodes and validates the stored
-/// record: a positive entry is live only while its TTL has not expired; a
-/// negative entry is live only while its TTL has not expired; corrupt /
-/// wrong-schema / wrong-key / truncated records are not.
+/// `cacheDelete`: removes the single stored record for `key` and reports
+/// whether one was present. An empty key or an absent cache is a no-op, never
+/// an error, and a miss never creates the cache.
+pub fn cache_delete(dir: &str, key: &str) -> Result<bool, Error> {
+    if key.is_empty() {
+        return Ok(false);
+    }
+    let d = resolve_cache_dir(dir);
+    if d.is_empty() || !cache_exists(&d) {
+        return Ok(false);
+    }
+    let mut deleted = false;
+    with_cache_write(&d, |db| {
+        deleted = db.get(key).is_some();
+        if deleted {
+            db.delete(key)?;
+        }
+        Ok(())
+    })?;
+    Ok(deleted)
+}
+
+/// The header fields [`cache_live`] gates on; the episode table and every
+/// other `Media` field are skipped, never decoded.
+#[derive(Debug, Default, Deserialize)]
+struct CacheHead {
+    #[serde(default)]
+    key: String,
+    #[serde(default)]
+    schema: i32,
+    #[serde(default)]
+    media: MediaHead,
+    #[serde(default)]
+    not_found: bool,
+    #[serde(default)]
+    checked_at: String,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct MediaHead {
+    #[serde(default)]
+    source: String,
+}
+
+/// `CacheLive`: whether `key` has a header-live answer in the cache under
+/// `dir`. Unlike the presence-only [`cache_has`], this decodes and validates
+/// only the stored record header (key, schema, not_found, checked_at
+/// freshness, and media source for positives): a positive entry is live only
+/// while its TTL has not expired, and a negative only while its TTL has not
+/// expired. Corrupt non-header fields (for example a corrupt episode payload
+/// that the full decode in [`decode_cache_entry`] rejects) do not make an
+/// entry not-live here. That header-gate semantics is intentional.
+/// Scan-and-skip callers treat the entry as live, and a later full lookup
+/// misses on the corrupt payload, re-fetches, and self-heals the record. A
+/// corrupt or truncated header, a wrong schema, and a wrong key are not live.
+/// The episode table is never decoded, so its cost stays out of this gate.
 pub fn cache_live(dir: &str, key: &str) -> bool {
-    cache_load_entry(dir, key).is_some()
+    let Some(data) = cache_record(dir, key) else {
+        return false;
+    };
+    let Ok(record) = serde_json::from_slice::<CacheHead>(&data) else {
+        return false;
+    };
+    if record.key != key || record.schema != CACHE_SCHEMA {
+        return false;
+    }
+    if record.not_found {
+        return negative_fresh(&record.checked_at, SystemTime::now());
+    }
+    if record.media.source.is_empty() {
+        return false;
+    }
+    positive_fresh(&record.checked_at, SystemTime::now())
 }
 
 /// `cacheLoadEntry`: distinguishes positive hits, fresh negative hits, and
@@ -849,7 +916,16 @@ mod tests {
         let now = SystemTime::now();
         assert!(!negative_fresh("", now));
         assert!(!negative_fresh("0001-01-01T00:00:00Z", now));
+        assert_eq!(NEGATIVE_TTL, Duration::from_secs(24 * 60 * 60));
         assert!(negative_fresh(&format_rfc3339(now), now));
+        assert!(negative_fresh(
+            &format_rfc3339(now - Duration::from_secs(12 * 60 * 60)),
+            now
+        ));
+        assert!(!negative_fresh(
+            &format_rfc3339(now - Duration::from_secs(25 * 60 * 60)),
+            now
+        ));
         assert!(negative_fresh(
             &format_rfc3339(now + Duration::from_secs(60)),
             now

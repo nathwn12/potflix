@@ -108,6 +108,21 @@ fn golden_detection_table() {
             "Season 03 - Stop-Motion Lego Intro.mkv",
             q(Kind::MOVIE, "Stop-Motion Lego Intro", 0, 0, 0, false),
         ),
+        (
+            "seasonal-dash-episode",
+            "[Group] Show S02 - 01 (1080p).mkv",
+            q(Kind::SERIES, "Show", 0, 2, 1, false),
+        ),
+        (
+            "seasonal-four-digit-episode",
+            "Show.S02E1000.1080p.mkv",
+            q(Kind::SERIES, "Show", 0, 2, 1000, false),
+        ),
+        (
+            "native-movie-marker",
+            "[Group] 葬送のフリーレン Movie 01 - Broly.mkv",
+            q(Kind::MOVIE, "葬送のフリーレン: Broly", 0, 0, 0, false),
+        ),
     ];
     for (name, raw, want) in cases {
         let got = parse_raw(raw);
@@ -229,6 +244,14 @@ fn golden_context_table() {
             "Show",
             1,
             q(Kind::SERIES, "Show", 0, 1, 1, false),
+        ),
+        (
+            "drive-root-caseless-show",
+            "01.mkv",
+            r"M:\葬送のフリーレン\01.mkv",
+            "葬送のフリーレン",
+            0,
+            q(Kind::SERIES, "葬送のフリーレン", 0, 0, 1, true),
         ),
     ];
     for (name, raw, path, show, season, want) in cases {

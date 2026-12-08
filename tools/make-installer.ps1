@@ -2,7 +2,7 @@
 #
 # Produces dist\Potflix-Setup-<version>.exe (per-user, no UAC), where <version>
 # is the exe's own VERSIONINFO (the workspace version, rust\Cargo.toml).
-# Requires Pillow (`python`, tested with 11.2.1) and Inno Setup 6 (`ISCC` on PATH,
+# Requires Pillow 13.0.0 (`python -m pip install Pillow==13.0.0`, tested with 13.0.0) and Inno Setup 6 (`ISCC` on PATH,
 # or a machine-wide or per-user standard install).
 $ErrorActionPreference = 'Stop'
 

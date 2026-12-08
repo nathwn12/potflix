@@ -1,0 +1,65 @@
+# Tag-triggered release build + publish.
+# Push a v* tag (docs/RELEASE.md steps 1-9) -> build exe + installer on
+# windows-latest and publish both to the GitHub release for that tag.
+# workflow_dispatch builds the same artifacts for a dry build check but
+# never publishes (publish step is guarded to tag refs only).
+name: release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Derive release version
+        id: version
+        shell: pwsh
+        run: |
+          $cargo = Get-Content rust/Cargo.toml -Raw
+          if ($cargo -notmatch '(?m)^version\s*=\s*"([^"]+)"') { throw "workspace version not found in rust/Cargo.toml" }
+          $workspaceVersion = $Matches[1]
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $version = $env:GITHUB_REF_NAME -replace '^v', ''
+            if ($version -ne $workspaceVersion) { throw "tag version $version does not match rust/Cargo.toml workspace version $workspaceVersion" }
+          } else {
+            $version = $workspaceVersion
+          }
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Release version: $version"
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # 1.99.0
+        with:
+          toolchain: 1.99.0
+      - name: Build potflix.exe
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File tools\rust-build.ps1
+      - name: Install Pillow (pinned)
+        shell: pwsh
+        run: python -m pip install --disable-pip-version-check Pillow==13.0.0
+      - name: Install Inno Setup (Chocolatey, unpinned)
+        shell: pwsh
+        run: choco install innosetup -y --no-progress
+      # tools\make-installer.ps1 takes no version parameter: it reads the
+      # version back from dist\potflix.exe VERSIONINFO (workspace version),
+      # so the derived tag version only names/checks the release above and
+      # the tag must match the workspace version (guarded in the step above).
+      - name: Build installer
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File tools\make-installer.ps1
+      - name: Publish GitHub release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Potflix ${{ steps.version.outputs.version }}
+          files: |
+            dist/potflix.exe
+            dist/Potflix-Setup-*.exe

@@ -17,6 +17,11 @@ pub const SEARCH_CACHE_FILE_NAME: &str = "search-cache.json";
 /// any other version is discarded on load, never guessed at.
 pub const SEARCH_CACHE_VERSION: i32 = 1;
 
+/// How long one cached search answer stays live, in seconds (7 days).
+/// An entry older than this is a miss on SearchCache::get and is
+/// dropped on load, merge and save.
+pub const SEARCH_CACHE_TTL_SECS: u64 = 7 * 24 * 60 * 60;
+
 /// One cached answer: the picker's key, the rows it was answered with, and the
 /// provider legs that failed. `failed` is serde-defaulted so an entry written
 /// before partial answers existed loads with no failures.
@@ -28,6 +33,36 @@ struct CacheEntry {
     rows: Vec<Candidate>,
     #[serde(default)]
     failed: Vec<String>,
+    #[serde(default)]
+    stored_at_secs: u64,
+}
+
+/// One in-memory entry: the public answer plus when it was stored (unix
+/// seconds). Kept separate from CachedSearch so its public shape is
+/// unchanged. A stored-at of 0 is the legacy on-disk default and is
+/// always expired: old entries without the field decode as 0, miss once,
+/// and are refetched rather than served indefinitely.
+#[derive(Debug, Clone)]
+struct StoredEntry {
+    answer: CachedSearch,
+    stored_at_secs: u64,
+}
+
+fn now_unix_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|since| since.as_secs())
+        .unwrap_or(0)
+}
+
+fn entry_is_expired(stored_at_secs: u64, now_secs: u64) -> bool {
+    if stored_at_secs == 0 {
+        return true;
+    }
+    match now_secs.checked_sub(stored_at_secs) {
+        Some(age) => age > SEARCH_CACHE_TTL_SECS,
+        None => true,
+    }
 }
 
 /// A cached search answer: the ranked rows the legs offered plus the provider
@@ -97,7 +132,7 @@ fn kept_failed(failed: &[String]) -> Vec<String> {
 #[derive(Debug, Clone)]
 pub struct SearchCache {
     path: PathBuf,
-    entries: BTreeMap<String, CachedSearch>,
+    entries: BTreeMap<String, StoredEntry>,
 }
 
 /// The picker's answer for `key`, from the default store: `None` on a miss,
@@ -176,14 +211,27 @@ impl SearchCache {
             if key.is_empty() || (rows.is_empty() && failed.is_empty()) {
                 continue;
             }
-            cache.entries.insert(key, CachedSearch { rows, failed });
+            if entry_is_expired(entry.stored_at_secs, now_unix_secs()) {
+                continue;
+            }
+            cache.entries.insert(
+                key,
+                StoredEntry {
+                    answer: CachedSearch { rows, failed },
+                    stored_at_secs: entry.stored_at_secs,
+                },
+            );
         }
         cache
     }
 
     /// The stored answer for `key`: a clone, so the caller owns its answer.
     pub fn get(&self, key: &str) -> Option<CachedSearch> {
-        self.entries.get(&cache_key(key)).cloned()
+        let entry = self.entries.get(&cache_key(key))?;
+        if entry_is_expired(entry.stored_at_secs, now_unix_secs()) {
+            return None;
+        }
+        Some(entry.answer.clone())
     }
 
     /// Stores `rows` and `failed` under `key` and saves in the same call. An
@@ -221,9 +269,13 @@ impl SearchCache {
             if key.is_empty() || (rows.is_empty() && failed.is_empty()) {
                 continue;
             }
-            self.entries
-                .entry(key)
-                .or_insert(CachedSearch { rows, failed });
+            if entry_is_expired(entry.stored_at_secs, now_unix_secs()) {
+                continue;
+            }
+            self.entries.entry(key).or_insert(StoredEntry {
+                answer: CachedSearch { rows, failed },
+                stored_at_secs: entry.stored_at_secs,
+            });
         }
     }
 
@@ -237,9 +289,13 @@ impl SearchCache {
         if key.is_empty() || (rows.is_empty() && failed.is_empty()) {
             return Ok(());
         }
-        let previous = self
-            .entries
-            .insert(key.clone(), CachedSearch { rows, failed });
+        let previous = self.entries.insert(
+            key.clone(),
+            StoredEntry {
+                answer: CachedSearch { rows, failed },
+                stored_at_secs: now_unix_secs(),
+            },
+        );
         match self.save_inner() {
             Ok(()) => Ok(()),
             Err(err) => {
@@ -277,10 +333,12 @@ impl SearchCache {
         let entries: Vec<CacheEntry> = self
             .entries
             .iter()
-            .map(|(key, answer)| CacheEntry {
+            .filter(|(_, entry)| !entry_is_expired(entry.stored_at_secs, now_unix_secs()))
+            .map(|(key, entry)| CacheEntry {
                 key: key.clone(),
-                rows: answer.rows.clone(),
-                failed: answer.failed.clone(),
+                rows: entry.answer.rows.clone(),
+                failed: entry.answer.failed.clone(),
+                stored_at_secs: entry.stored_at_secs,
             })
             .collect();
         let data = serde_json::to_vec(&serde_json::json!({
@@ -519,6 +577,7 @@ mod tests {
         let good = serde_json::json!({
             "key": "Show|2009|series",
             "rows": [serde_json::to_value(cand("tvmaze", "170", "Show")).expect("row")],
+            "stored_at_secs": now_unix_secs(),
         });
         let file = serde_json::json!({
             "version": SEARCH_CACHE_VERSION,
@@ -690,6 +749,7 @@ mod tests {
             "entries": [{
                 "key": "Show|2008|series",
                 "rows": [serde_json::to_value(cand("tvmaze", "169", "Show")).expect("row")],
+                "stored_at_secs": now_unix_secs(),
             }],
         });
         std::fs::write(&path, serde_json::to_vec(&file).expect("json")).expect("write");
@@ -700,6 +760,68 @@ mod tests {
         assert!(
             stored.failed.is_empty(),
             "the missing field defaults to no failures"
+        );
+    }
+
+    #[test]
+    fn expired_entries_are_misses_and_fresh_entries_are_served() {
+        let dir = TempDir::new();
+        let path = cache_path(&dir);
+        let now = now_unix_secs();
+        let fresh_row = serde_json::to_value(cand("tvmaze", "169", "Fresh")).expect("row");
+        let stale_row = serde_json::to_value(cand("tvmaze", "170", "Stale")).expect("row");
+        let legacy_row = serde_json::to_value(cand("tvmaze", "171", "Legacy")).expect("row");
+        let file = serde_json::json!({
+            "version": SEARCH_CACHE_VERSION,
+            "entries": [
+                {"key": "Fresh|2008|series", "rows": [fresh_row], "failed": [], "stored_at_secs": now},
+                {"key": "Stale|2008|series", "rows": [stale_row], "failed": [], "stored_at_secs": now - SEARCH_CACHE_TTL_SECS - 3600},
+                {"key": "Legacy|2008|series", "rows": [legacy_row], "failed": []},
+            ],
+        });
+        std::fs::write(&path, serde_json::to_vec(&file).expect("json")).expect("write");
+        let loaded = SearchCache::load_from(&path);
+        assert!(
+            loaded.get("Fresh|2008|series").is_some(),
+            "a fresh entry is served"
+        );
+        assert!(
+            loaded.get("Stale|2008|series").is_none(),
+            "an entry past the 7 day TTL is a miss"
+        );
+        assert!(
+            loaded.get("Legacy|2008|series").is_none(),
+            "a legacy entry without stored_at_secs decodes as 0 and is expired, so it refetches once"
+        );
+        assert_eq!(
+            loaded.entries.len(),
+            1,
+            "expired entries are dropped on load"
+        );
+
+        let mut cache = SearchCache::load_from(&path);
+        cache
+            .put(
+                "Fresh2|2008|series",
+                &[cand("tvmaze", "172", "Fresh2")],
+                &[],
+            )
+            .expect("put");
+        assert!(cache.get("Fresh2|2008|series").is_some());
+        let raw = std::fs::read_to_string(&path).expect("read the cache");
+        let value: serde_json::Value = serde_json::from_str(&raw).expect("json");
+        for entry in value["entries"].as_array().expect("entries") {
+            assert!(
+                entry["stored_at_secs"].as_u64().is_some_and(|v| v > 0),
+                "put writes stored_at_secs"
+            );
+        }
+        if let Some(entry) = cache.entries.get_mut("fresh2|2008|series") {
+            entry.stored_at_secs = now_unix_secs() - SEARCH_CACHE_TTL_SECS - 1;
+        }
+        assert!(
+            cache.get("Fresh2|2008|series").is_none(),
+            "an in-memory entry past TTL is a miss on get"
         );
     }
 }
