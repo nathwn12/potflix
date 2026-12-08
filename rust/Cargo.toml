@@ -30,7 +30,7 @@ resolver = "3"
 [workspace.package]
 # Single version cell: stamped into the exe VERSIONINFO (APP_VERSION) and read
 # back from it by tools\make-installer.ps1 to name Potflix-Setup-<version>.exe.
-version = "1.3.0"
+version = "1.3.1"
 edition = "2024"
 rust-version = "1.99"
 
