@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/screenshot-card.png" width="448" alt="Potflix card for Better Call Saul (2015) as a TV series, with its poster, the line 2015 · Series · 64 min, and a search result labelled TV series · 2015" />
+  <img src="assets/screenshot-card.png" width="462" alt="Potflix card for Better Call Saul (2015), a TV series at season 1 episode 1, with its poster and the full version label in the status bar" />
 </p>
 
 ## Why Potflix
