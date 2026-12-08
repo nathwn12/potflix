@@ -73,10 +73,29 @@ static MOVIE_MARKER_RE: LazyLock<Regex> = LazyLock::new(|| {
         true,
     )
 });
+static SEASON_PACK_RE: LazyLock<Regex> = LazyLock::new(|| {
+    re(
+        r"(?i)(?:^|[\t\n\f\r ._\-\[\]])(?:Season[\t\n\f\r ._\-]*(\d{1,2})|S(\d{1,2}))(?:$|[\t\n\f\r ._\-\[\]])",
+        true,
+    )
+});
+static SEASON_TOKEN_RE: LazyLock<Regex> = LazyLock::new(|| {
+    re(
+        r"(?i)[\t\n\f\r ._\-]+(?:Season[\t\n\f\r ._\-]*\d{1,2}|S\d{1,2})(?:$|[\t\n\f\r ._\-])",
+        true,
+    )
+});
+static COMPLETE_TOKEN_RE: LazyLock<Regex> =
+    LazyLock::new(|| re(r"(?i)[\t\n\f\r ._\-]+COMPLETE(?:$|[\t\n\f\r ._\-])", true));
 
 /// Go's `lettersRe` (`[A-Za-z]`): does the text carry a usable ASCII letter?
 pub(crate) fn has_ascii_letter(s: &str) -> bool {
     s.bytes().any(|b| b.is_ascii_alphabetic())
+}
+
+/// A native-script title carries usable letters even without ASCII letters.
+pub(crate) fn has_letter(s: &str) -> bool {
+    s.chars().any(char::is_alphabetic)
 }
 
 /// Go's `\b`: an ASCII word character (`\w` is `[0-9A-Za-z_]` in Go).
@@ -136,7 +155,8 @@ pub fn parse_raw(raw_title: &str) -> Query {
         .unwrap_or(raw_title);
     let c = titleclean::clean(s);
     let mut q = parse(&c.title, &c.episode_tag, &c.episode_name);
-    salvage_year(&mut q, &c.episode_tag, s);
+    salvage_year(&mut q, &c.episode_tag, s, &c.episode_name);
+    salvage_season_pack(&mut q, s);
     q
 }
 
@@ -154,7 +174,7 @@ pub fn parse_raw(raw_title: &str) -> Query {
 /// title untouched (`The Blair Witch Project 1999 REMUX AVC MA 2 0` keeps its
 /// junk title and queries with year 1999). A strong SxxEyy tag is never
 /// touched.
-fn salvage_year(q: &mut Query, tag: &str, raw: &str) {
+fn salvage_year(q: &mut Query, tag: &str, raw: &str, name: &str) {
     if q.kind == Kind::SERIES
         && q.absolute
         && q.season == 0
@@ -165,6 +185,36 @@ fn salvage_year(q: &mut Query, tag: &str, raw: &str) {
         && !is_dash_connector_before(raw, num_start)
     {
         let title = format!("{} {}", q.title, n);
+        *q = Query {
+            kind: Kind::MOVIE,
+            title: title.trim().to_string(),
+            year,
+            ..Query::default()
+        };
+        return;
+    }
+    if q.kind == Kind::SERIES
+        && q.absolute
+        && q.season == 0
+        && q.episode > 0
+        && tag.trim() == format!("E{}", q.episode)
+        && !q
+            .title
+            .trim()
+            .eq_ignore_ascii_case(&format!("E{}", q.episode))
+        && let Some(raw_year) = spaced_sequel_year(raw, q.episode)
+    {
+        let (rest, name_year) = strip_trailing_year(name);
+        let year = if is_year_num(name_year) {
+            name_year
+        } else {
+            raw_year
+        };
+        let title = if rest.is_empty() {
+            format!("{} {}", q.title, q.episode)
+        } else {
+            format!("{} {} {}", q.title, q.episode, rest)
+        };
         *q = Query {
             kind: Kind::MOVIE,
             title: title.trim().to_string(),
@@ -280,6 +330,123 @@ fn is_dash_connector_before(s: &str, num_start: usize) -> bool {
         j -= 1;
     }
     j > 0 && b[j - 1] == b'-'
+}
+
+/// Whether the word immediately before a number names an episode.
+fn episode_token_before(s: &str, end: usize) -> bool {
+    let b = s.as_bytes();
+    let mut start = end;
+    while start > 0 && b[start - 1].is_ascii_alphabetic() {
+        start -= 1;
+    }
+    let word = &s[start..end];
+    word.eq_ignore_ascii_case("episode")
+        || word.eq_ignore_ascii_case("ep")
+        || word.eq_ignore_ascii_case("e")
+}
+
+/// A sequel digit embedded in a sentence-style title: the number has a space
+/// on both sides, follows a title letter, and a plausible year follows it.
+/// Dot-delimited release tokens and dash/bracket episode connectors are not
+/// sequel digits.
+fn spaced_sequel_year(s: &str, n: i32) -> Option<i32> {
+    let b = s.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        if !b[i].is_ascii_digit() {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < b.len() && b[i].is_ascii_digit() {
+            i += 1;
+        }
+        let end = i;
+        if end - start > 3 || start == 0 || end == b.len() || b[start - 1] != b' ' || b[end] != b' '
+        {
+            continue;
+        }
+        let mut j = start;
+        while j > 0 && b[j - 1] == b' ' {
+            j -= 1;
+        }
+        if j == 0 || !b[j - 1].is_ascii_alphabetic() || episode_token_before(s, j) {
+            continue;
+        }
+        if s[start..end].parse::<i32>().ok() != Some(n) || n <= 0 {
+            continue;
+        }
+        let year = paren_year(&s[end..]).or_else(|| raw_year(&s[end..]))?;
+        if is_year_num(year) {
+            return Some(year);
+        }
+    }
+    None
+}
+
+/// A trailing parenthesised year in a leftover episode name, removed from the
+/// title text so the year is not duplicated.
+fn strip_trailing_year(s: &str) -> (&str, i32) {
+    if let Some(caps) = YEAR_SUFFIX_RE.captures(s) {
+        let y = atoi(group(&caps, 2));
+        if is_year_num(y) {
+            return (group(&caps, 1).trim(), y);
+        }
+    }
+    (s.trim(), 0)
+}
+
+/// A season number from a raw name that carries no episode number. The season
+/// token must follow a title word, so a leading Season 3 - Title is not a
+/// season pack.
+fn season_pack_number(s: &str) -> Option<i64> {
+    let mut from = 0usize;
+    loop {
+        let hay = &s[from..];
+        let (mstart, mend) = SEASON_PACK_RE.find(hay)?;
+        let caps = SEASON_PACK_RE.captures(hay)?;
+        let a = group(&caps, 1);
+        let b = group(&caps, 2);
+        let raw = if a.is_empty() { b } else { a };
+        let n = atoi64(raw);
+        if n > 0 && s[..from + mstart].chars().any(char::is_alphabetic) {
+            return Some(n);
+        }
+        if mend == 0 {
+            return None;
+        }
+        from += mend;
+    }
+}
+
+/// Removes the season token and a trailing COMPLETE marker from a title.
+fn strip_season_pack_noise(s: &str) -> String {
+    let t = SEASON_TOKEN_RE.replace_all(s, " ");
+    COMPLETE_TOKEN_RE
+        .replace_all(&t, " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Rewrites a season pack as a series season with no episode number.
+fn salvage_season_pack(q: &mut Query, raw: &str) {
+    if q.kind != Kind::MOVIE || q.season != 0 || q.episode != 0 {
+        return;
+    }
+    let Some(season) = season_pack_number(raw) else {
+        return;
+    };
+    let title = strip_season_pack_noise(&q.title);
+    if title.is_empty() || !has_letter(&title) {
+        return;
+    }
+    *q = Query {
+        kind: Kind::SERIES,
+        title,
+        season,
+        ..Query::default()
+    };
 }
 
 /// The first parenthesised plausible release year in the raw filename.
@@ -436,7 +603,7 @@ pub fn parse(title: &str, episode_tag: &str, episode_name: &str) -> Query {
             ..Query::default()
         };
     }
-    if q.title.is_empty() || !has_ascii_letter(&q.title) {
+    if q.title.is_empty() || !has_letter(&q.title) {
         if let Some(caps) = YEAR_ONLY_RE.captures(&q.title) {
             let y = atoi(group(&caps, 1));
             if is_year_num(y) {

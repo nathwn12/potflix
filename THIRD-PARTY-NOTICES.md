@@ -52,7 +52,7 @@ Licence facts and required credit live only in this section.
 
 - **TVmaze** (`https://api.tvmaze.com`) — TV series names, episode tables,
   posters and summaries. Licence: CC BY-SA. Credit TVmaze and link back.
-  Terms: https://www.tvmaze.com/api
+  Terms: <https://www.tvmaze.com/api>
 - **AniList** (`https://graphql.anilist.co`) — anime names, episode lists and
   artwork. AniList's Terms (fetched 2026-10-15) allow free non-commercial use
   (commercial use under $150/month revenue needs no express permission) and
@@ -68,14 +68,14 @@ Licence facts and required credit live only in this section.
   cached is republished, redistributed, or bulk-collected. Fetch spacing is
   2000 ms (30/min), matching the documented current degraded limit.
   Licence: AniList Terms for personal, non-commercial use.
-  Terms: https://anilist.co/terms
+  Terms: <https://anilist.co/terms>
 - **Tenrai** (`https://api.tenrai.org`) — anime and manga catalogue data and
   cover art. Licence: None stated. The FAQ permits commercial and
   non-commercial use with no restrictions; data rights belong to the data
-  owners. Terms: https://api.tenrai.org/faq
+  owners. Terms: <https://api.tenrai.org/faq>
 - **Kitsu** (`https://kitsu.io/api/edge`) — anime names, episode counts and
   cover art. Licence: Apache 2.0 as stated in the Kitsu API docs.
-  Terms: https://hummingbird-me.github.io/api-docs/
+  Terms: <https://hummingbird-me.github.io/api-docs/>
 - **Cinemeta** (`https://v3-cinemeta.strem.io`) — Stremio's default catalog
   addon (`com.linvo.cinemeta`): movie and series lookup by IMDb id, with
   TMDB-derived descriptions, ratings, genres and runtimes. Artwork is served
@@ -84,28 +84,28 @@ Licence facts and required credit live only in this section.
   check) and the Jikan anime leg (discontinued 2026-10-01;
   `api.jikan.moe` no longer answers).
   Licence: Unverified. Stremio's TOS states no licence for Cinemeta data.
-  Terms: unverified — https://cinemeta.strem.io/ — raw error: `empty response: https://cinemeta.strem.io/ returned HTTP 200 with no content`. Stremio TOS: https://www.stremio.com/tos states no data licence.
+  Terms: unverified — <https://cinemeta.strem.io/> — raw error: `empty response: https://cinemeta.strem.io/ returned HTTP 200 with no content`. Stremio TOS: <https://www.stremio.com/tos> states no data licence.
 - **EpisoDate** (`https://www.episodate.com`) — TV series names and episode
   tables. A small community database; unofficial, may change without notice.
   Licence: CC BY-SA. Credit EpisoDate.com and link back.
-  Terms: https://www.episodate.com/api
+  Terms: <https://www.episodate.com/api>
 - **Bangumi** (`https://api.bgm.tv`, keyless subject search) — anime and
   live-TV subject search (titles, episode count, air date, synopsis). Manual
   search only. Not an artwork fallback and not in the playback chain.
   Display title is the native `name`, falling back to the Chinese title.
   Licence: CC BY-SA for subject data. Attribute Bangumi.
-  Terms: https://bangumi.tv/about/copyright
+  Terms: <https://bangumi.tv/about/copyright>
 - **ANN** (`https://cdn.animenewsnetwork.com`, encyclopedia API) — anime
   names, episode counts and summaries. Unofficial; may change without
   notice. Licence: ANN Encyclopedia API Terms of Service. List ANN as the
   source and link the entry.
-  Terms: https://www.animenewsnetwork.com/encyclopedia/api.php
+  Terms: <https://www.animenewsnetwork.com/encyclopedia/api.php>
 - **AnimeSchedule** (`https://animeschedule.net`) — anime air times. Licence:
   AnimeSchedule API Terms of Use. Show a visible "Powered by AnimeSchedule.net"
-  link. Terms: https://animeschedule.net/api-terms-of-use
+  link. Terms: <https://animeschedule.net/api-terms-of-use>
 - **IMDb** (`https://www.imdb.com`) — title metadata for the resolver chain.
   Licence: IMDb Conditions of Use for personal, non-commercial use. Credit
-  IMDb and follow its conditions. Terms: https://www.imdb.com/conditions/
+  IMDb and follow its conditions. Terms: <https://www.imdb.com/conditions/>
 
 ## Bundled logo fonts
 
