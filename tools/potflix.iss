@@ -30,7 +30,6 @@ SolidCompression=yes
 WizardStyle=modern
 DisableProgramGroupPage=yes
 CloseApplications=yes
-RestartManager=yes
 
 [Files]
 Source: "..\dist\potflix.exe"; DestDir: "{app}"
