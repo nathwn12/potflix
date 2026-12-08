@@ -11,6 +11,6 @@ permissions:
 
 jobs:
   checkup:
-    uses: nathwn12/nstack-fleet/.github/workflows/checkup.yml@main
+    uses: ./.github/workflows/checkup-core.yml
     with:
       strict: true

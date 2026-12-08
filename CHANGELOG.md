@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.3] - 2026-12-08
+
+### Fixed
+
+- The status bar shows the full version label, including the patch number, instead of a shortened major-and-minor label.
+
 ## [1.3.2] - 2026-12-08
 
 ### Fixed

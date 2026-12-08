@@ -1,0 +1,29 @@
+name: checkup-core
+
+on:
+  workflow_call:
+    inputs:
+      strict:
+        description: Run the docs check in strict mode
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  checkup:
+    name: checkup
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '20'
+      - run: node scripts/docs-check.mjs ${{ inputs.strict && '--strict' || '--report' }}
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - run: cargo test --workspace --locked -- --test-threads=1
+        working-directory: rust

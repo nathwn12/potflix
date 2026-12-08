@@ -4370,21 +4370,11 @@ thread_local! {
 }
 
 /// The status bar's right-aligned version, read from the same constant the
-/// window already uses ([`crate::settings::APP_VERSION`], `x.y.z` -> `vx.y`).
-/// Pure so the paint and its tests agree on the exact short form.
+/// window already uses ([`crate::settings::APP_VERSION`], `x.y.z` -> `vx.y.z`).
+/// Pure so the paint and its tests agree on the exact label.
 #[must_use]
 pub fn app_version_short() -> String {
-    let v = crate::settings::APP_VERSION;
-    let mut parts = v.split('.');
-    let major = parts.next().unwrap_or("").trim();
-    let minor = parts.next().unwrap_or("").trim();
-    if major.is_empty() {
-        return format!("v{v}");
-    }
-    if minor.is_empty() {
-        return format!("v{major}");
-    }
-    format!("v{major}.{minor}")
+    format!("v{}", crate::settings::APP_VERSION)
 }
 
 /// The narrow hero meta, derived from the record only: a movie never carries
@@ -13144,7 +13134,7 @@ fn paint_scan_bar(hdc: Gdi::HDC, status: Rect, dpi: i32, st: &UiState) {
     );
 }
 
-/// The status bar's right-aligned version (`v<major>.<minor>` from
+/// The status bar's right-aligned version (`v<major>.<minor>.<patch>` from
 /// [`crate::settings::APP_VERSION`]): 12px muted, vertically centred in the
 /// 24px bar, inset 16px from the window's right edge. Pure text, no control.
 ///
@@ -13162,12 +13152,12 @@ pub fn status_version_rect(status: Rect, dpi: i32) -> Rect {
 }
 
 /// The status version's font: the ONE source both the fit measurement and the
-/// paint read, so the measured short version is the rendered short version.
+/// paint read, so the measured version label is the rendered version label.
 fn version_font(dpi: i32) -> Gdi::HFONT {
     brand::ui(scale_px(dpi, 12), brand::UI_WEIGHT)
 }
 
-/// `GetTextExtent` width of the short version in the painted font: the proof
+/// `GetTextExtent` width of the version label in the painted font: the proof
 /// the brief demands. `None` when no DC/font is available.
 #[must_use]
 pub fn measure_version_width(dpi: i32) -> Option<i32> {
@@ -23745,14 +23735,10 @@ mod tests {
     /// `H:MM[:SS]`; paused counts up and holds the bar; no anchor hides it.
     #[test]
     fn hero_meta_and_version_derive_from_the_record() {
-        let mut version_parts = crate::settings::APP_VERSION.split('.');
-        let major = version_parts.next().unwrap_or("").trim();
-        let minor = version_parts.next().unwrap_or("").trim();
         assert_eq!(
             app_version_short(),
-            format!("v{major}.{minor}"),
-            "from {}",
-            crate::settings::APP_VERSION
+            format!("v{}", crate::settings::APP_VERSION),
+            "the status label carries every version segment"
         );
         assert_eq!(
             hero_meta_for(2024, true, false, "2h 46m", 0, 0, 0),

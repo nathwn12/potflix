@@ -12,15 +12,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/screenshot-card.png" width="420" alt="Potflix card for Dune: Part Two with its fetched poster, 2024 · Film · 2h 46m, and an empty Fix match search below" />
-</p>
-
-<p align="center">
-  <img src="assets/screenshot-card-empty.png" width="420" alt="Potflix card in its initial empty state: nothing playing, no poster, and an empty Fix match search" />
-</p>
-
-<p align="center">
-  <img src="assets/screenshot-settings.png" width="300" alt="Potflix settings window showing Discord connection, close to tray, run at startup, theme, and clear metadata" />
+  <img src="assets/screenshot-card.png" width="462" alt="Potflix card for Better Call Saul (2015), a TV series at season 1 episode 1, with its poster and the full version label in the status bar" />
 </p>
 
 ## Why Potflix
