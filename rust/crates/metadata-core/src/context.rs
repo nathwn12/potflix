@@ -5,7 +5,7 @@ use titleclean::clean;
 use titleclean::javacompat::port_pattern;
 
 use crate::parse::{
-    POT_PLAYER_SUFFIX, atoi64, extra_re_matches, group, has_ascii_letter, is_theme, is_year_num,
+    POT_PLAYER_SUFFIX, atoi64, extra_re_matches, group, has_letter, is_theme, is_year_num,
     word_bounded_match,
 };
 use crate::types::{Kind, Query};
@@ -66,6 +66,33 @@ static ROOT_LOOK_RE: LazyLock<Regex> = LazyLock::new(|| re(r"^[^a-z]*$", false))
 /// `seasonSuffixRe` trims a trailing season token off a cleaned folder show
 /// ("Mr Harbor S01" -> "Mr Harbor").
 static SEASON_SUFFIX_RE: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)[\t\n\f\r ]+S\d{1,2}$", true));
+static SEASON_PACK_FOLDER_RE: LazyLock<Regex> = LazyLock::new(|| {
+    re(
+        r"(?i)[\t\n\f\r ._\-]+S\d{1,2}[\t\n\f\r ._\-]+COMPLETE$",
+        true,
+    )
+});
+static TRAIL_PAREN_YEAR_RE: LazyLock<Regex> =
+    LazyLock::new(|| re(r"[\t\n\f\r ._\-]*\((?:19|20)\d{2}\)$", false));
+static CLEAN_TRAIL_YEAR_RE: LazyLock<Regex> =
+    LazyLock::new(|| re(r"[\t\n\f\r ._\-]*\((19\d{2}|20\d{2})\)$", false));
+static RAW_DOT_RELEASE_YEAR_RE: LazyLock<Regex> = LazyLock::new(|| {
+    let pat = format!(
+        r"\.(?:19\d{{2}}|20\d{{2}})\.(?:{})(?:$|[._\- ])",
+        titleclean::clean::TAGS_ALT
+    );
+    re(&pat, true)
+});
+
+/// Restores a trailing parenthesised year in a cleaned folder title to plain
+/// title text.
+fn unparenthesize_trailing_year(s: &str) -> String {
+    let Some((a, _)) = CLEAN_TRAIL_YEAR_RE.find(s) else {
+        return s.to_string();
+    };
+    let caps = CLEAN_TRAIL_YEAR_RE.captures(s).expect("find agreed");
+    format!("{} {}", &s[..a], group(&caps, 1))
+}
 /// `videoExtRe` strips one trailing media extension before number hunting.
 static VIDEO_EXT_RE: LazyLock<Regex> = LazyLock::new(|| {
     re(
@@ -207,14 +234,19 @@ pub fn context_from_path(path: &str) -> (String, i64) {
             continue;
         }
         let t = clean(d).title;
-        let t = SEASON_SUFFIX_RE
-            .replace_all(t.trim(), "")
-            .trim()
-            .to_string();
-        if t.is_empty() || QUALITY_TITLE_RE.is_match(&t) || !has_ascii_letter(&t) {
+        let t = SEASON_SUFFIX_RE.replace_all(t.trim(), "");
+        let t = SEASON_PACK_FOLDER_RE.replace_all(&t, "");
+        let t = t.trim();
+        let t = if RAW_DOT_RELEASE_YEAR_RE.is_match(d) {
+            TRAIL_PAREN_YEAR_RE.replace_all(t, "")
+        } else {
+            unparenthesize_trailing_year(t)
+        };
+        let t = t.trim();
+        if t.is_empty() || QUALITY_TITLE_RE.is_match(t) || !has_letter(t) {
             continue;
         }
-        show = t;
+        show = t.to_string();
         break;
     }
     if show.is_empty() {

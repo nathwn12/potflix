@@ -28,6 +28,9 @@ pub const NEGATIVE_BACKOFF: Duration = Duration::from_secs(10 * 60);
 /// downstream. The backfill budget mirrors the presence guard exactly.
 const ARTWORK_BUDGET: usize = 300;
 
+/// Mirrors metadata-core's matcher floor, which is crate-private.
+const SEASON_PACK_MIN_SIMILARITY: f64 = 0.5;
+
 /// The hard cap on EXTRA provider lookups one backfill may spend. The
 /// winner's own poster is free; the anime rank lists six providers, so five
 /// other providers can be asked before the artwork is left untouched. TV has
@@ -888,6 +891,17 @@ impl Resolver {
                             saw_ok = true;
                             continue;
                         }
+                    } else if q.episode == 0 && q.season > 0 {
+                        if !season_pack_answers(&media, q) || media.synopsis.trim().is_empty() {
+                            self.log(&format!(
+                                "metadata: source {} lacks season {} for {:?}, trying next",
+                                source.name(),
+                                q.season,
+                                q.title
+                            ));
+                            saw_ok = true;
+                            continue;
+                        }
                     } else if match_episode(&media.episodes, q).is_some() {
                         if !episode_complete(&media, q) {
                             self.log(&format!(
@@ -1031,7 +1045,24 @@ pub(crate) fn media_answers(media: &Media, q: &Query) -> bool {
     if media.kind == Kind::MOVIE || q.kind == Kind::MOVIE {
         return true;
     }
+    if q.episode == 0 && q.season > 0 {
+        return season_pack_answers(media, q);
+    }
     match_episode(&media.episodes, q).is_some()
+}
+
+/// A season-pack query carries no episode number. It answers on a show-level
+/// match when the provider table carries the wanted season.
+pub(crate) fn season_pack_answers(media: &Media, q: &Query) -> bool {
+    q.kind == Kind::SERIES
+        && q.episode == 0
+        && q.season > 0
+        && media.kind != Kind::MOVIE
+        && title_similarity(&q.title, &media.title) >= SEASON_PACK_MIN_SIMILARITY
+        && media
+            .episodes
+            .iter()
+            .any(|e| i64::from(e.season) == q.season)
 }
 
 /// `episodeComplete`: the matched episode -- or, failing that, the show --
@@ -1138,6 +1169,12 @@ pub(crate) fn resolve_from_media(media: &Media, q: &Query) -> Resolution {
         resolution.number = 0;
         resolution.found = true;
         resolution.buttons = resolution_buttons(media, None, false, true);
+        return resolution;
+    }
+    if q.episode == 0 && q.season > 0 && season_pack_answers(media, q) {
+        resolution.episode = format!("Season {}", q.season);
+        resolution.found = true;
+        resolution.buttons = resolution_buttons(media, None, false, false);
         return resolution;
     }
     if let Some(ep) = match_episode(&media.episodes, q) {
@@ -1315,6 +1352,85 @@ mod chain_pick_tests {
             .expect("LookupNow")
     }
 
+    #[test]
+    fn season_pack_resolves_to_show_level_card() {
+        let dir = TempDir::new();
+        let q = metadata_core::parse::parse_raw("Show.S01.COMPLETE.1080p.mkv");
+        assert_eq!((q.kind, q.season, q.episode), (Kind::SERIES, 1, 0));
+        let media = chain_media("tvmaze", Kind::SERIES, "Show", 2);
+        let fake = FakeSource::with_media("tvmaze", media.clone());
+        let resolver = resolver_with(&dir.path(), vec![fake.shared()]);
+
+        let res = lookup(&resolver, &q);
+        assert!(res.found, "season pack must answer: {res:?}");
+        assert_eq!(res.series, "Show");
+        assert_eq!(res.season, 1);
+        assert_eq!(res.artwork, media.artwork);
+        assert_eq!(res.number, 0);
+        assert_eq!(res.episode, "Season 1");
+        assert!(!res.is_movie);
+
+        let q = metadata_core::parse::parse_raw("Show.S01E02.1080p.mkv");
+        let res = lookup(&resolver, &q);
+        assert!(res.found, "episode-exact path unchanged: {res:?}");
+        assert_eq!((res.season, res.number), (1, 2));
+        assert_eq!(res.episode, "Episode 2");
+    }
+
+    #[test]
+    fn season_path_negatives_do_not_answer() {
+        let q = metadata_core::parse::parse_raw("Inception (2010).mkv");
+        let dir = TempDir::new();
+        let media = chain_media("cinemeta", Kind::MOVIE, "Inception", 0);
+        let resolver = resolver_with(
+            &dir.path(),
+            vec![FakeSource::with_media("cinemeta", media).shared()],
+        );
+        let res = lookup(&resolver, &q);
+        assert!(res.found && res.is_movie, "movie path unchanged: {res:?}");
+        assert_eq!(res.season, 0);
+        assert!(res.episode.is_empty(), "no season card: {res:?}");
+
+        let q = Query {
+            kind: Kind::SERIES,
+            title: "Show".to_string(),
+            ..Query::default()
+        };
+        let dir = TempDir::new();
+        let media = chain_media("tvmaze", Kind::SERIES, "Show", 2);
+        let resolver = resolver_with(
+            &dir.path(),
+            vec![FakeSource::with_media("tvmaze", media).shared()],
+        );
+        let res = lookup(&resolver, &q);
+        assert!(!res.found, "season-0 query must not answer: {res:?}");
+        assert!(res.episode.is_empty());
+
+        let q = metadata_core::parse::parse_raw("Show.S02.COMPLETE.1080p.mkv");
+        let dir = TempDir::new();
+        let media = chain_media("tvmaze", Kind::SERIES, "Show", 2);
+        let resolver = resolver_with(
+            &dir.path(),
+            vec![FakeSource::with_media("tvmaze", media).shared()],
+        );
+        let res = lookup(&resolver, &q);
+        assert!(
+            !res.found,
+            "provider without season 2 must not answer: {res:?}"
+        );
+        assert!(res.episode.is_empty());
+
+        let q = metadata_core::parse::parse_raw("Show.S01.COMPLETE.1080p.mkv");
+        let dir = TempDir::new();
+        let media = chain_media("tvmaze", Kind::SERIES, "Other", 2);
+        let resolver = resolver_with(
+            &dir.path(),
+            vec![FakeSource::with_media("tvmaze", media).shared()],
+        );
+        let res = lookup(&resolver, &q);
+        assert!(!res.found, "wrong-title provider must not answer: {res:?}");
+        assert!(res.episode.is_empty());
+    }
     /// The two automatic misses: a later exact title must beat the earlier
     /// fuzzy answer the chain used to settle on.
     #[test]
