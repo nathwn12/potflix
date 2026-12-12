@@ -108,6 +108,10 @@ Potflix is not affiliated with any provider.
 
 Request a correction or removal through the [issue tracker](https://github.com/nathwn12/potflix/issues).
 
+## License
+
+Potflix is available under the MIT License. See [LICENSE](LICENSE) for the full text. Copyright (c) 2026 nathan.
+
 ## Links
 
 - [Issues](https://github.com/nathwn12/potflix/issues)
