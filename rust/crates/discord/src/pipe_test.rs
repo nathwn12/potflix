@@ -14,10 +14,8 @@ use crate::{
     Reply, RetryEvent, backoff_delay,
 };
 
-/// Discord's READY dispatch: the client refuses to send commands before it.
 pub(crate) const READY: &[u8] = br#"{"cmd":"DISPATCH","evt":"READY","data":{"v":1}}"#;
 
-/// Closes the client when the test ends (Go's `t.Cleanup`).
 pub(crate) struct ClientGuard(pub(crate) Client);
 
 impl Deref for ClientGuard {
@@ -34,7 +32,6 @@ impl Drop for ClientGuard {
     }
 }
 
-/// Accepts one connection on a fresh pipe instance, off the test thread.
 pub(crate) fn spawn_accept(
     srv: Arc<FakeServer>,
 ) -> (mpsc::Receiver<FakeConn>, mpsc::Receiver<io::Error>) {
@@ -51,7 +48,6 @@ pub(crate) fn spawn_accept(
     (rx, erx)
 }
 
-/// Waits for an accepted connection (Go's `select` on accept / acceptErr / 5s).
 pub(crate) fn accept_one(
     rx: &mpsc::Receiver<FakeConn>,
     erx: &mpsc::Receiver<io::Error>,
@@ -66,8 +62,6 @@ pub(crate) fn accept_one(
     }
 }
 
-/// connectPair: starts a FakeServer on `suffix` and a Client pointed at it, waits
-/// for the connection, consumes and returns the client's handshake frame.
 pub(crate) fn connect_pair(suffix: i32, mut cfg: Config) -> (ClientGuard, FakeConn, Vec<u8>) {
     let srv = FakeServer::new(suffix);
     let base = srv.base.clone();
@@ -97,7 +91,6 @@ pub(crate) fn connect_pair(suffix: i32, mut cfg: Config) -> (ClientGuard, FakeCo
     (c, sc, hs)
 }
 
-/// Blocks until the client's generation reaches `want`.
 pub(crate) fn wait_ready(c: &Client, want: i64) {
     let deadline = Instant::now() + Duration::from_secs(3);
     while c.generation() < want {
@@ -111,7 +104,6 @@ pub(crate) fn wait_ready(c: &Client, want: i64) {
     }
 }
 
-/// Decodes the nonce from a client frame payload.
 pub(crate) fn nonce_of(payload: &[u8]) -> String {
     let m: Value = serde_json::from_slice(payload)
         .unwrap_or_else(|e| panic!("decode frame {}: {e}", String::from_utf8_lossy(payload)));
@@ -125,8 +117,6 @@ pub(crate) fn nonce_of(payload: &[u8]) -> String {
     nonce.to_string()
 }
 
-/// Waits for the next retry delay the supervisor asked for (skipping the
-/// `Woke` events), bounded so a broken supervisor fails instead of hanging.
 fn next_wait(rx: &mpsc::Receiver<RetryEvent>, what: &str) -> Duration {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
@@ -141,7 +131,6 @@ fn next_wait(rx: &mpsc::Receiver<RetryEvent>, what: &str) -> Duration {
 #[test]
 fn test_handshake_payload() {
     const ID: &str = "987654321098765432";
-    // server on suffix 3: 0..2 must fail first
     let (_c, sc, hs) = connect_pair(
         3,
         Config {
@@ -183,7 +172,7 @@ fn test_reconnect_after_drop() {
                 sc.close();
                 return;
             }
-            sc.close(); // drop so the client must reconnect
+            sc.close();
         }
     }));
 
@@ -210,9 +199,6 @@ fn test_reconnect_after_drop() {
         .unwrap_or_else(|_| panic!("OnDrop was not called after the server closed the pipe"));
 }
 
-/// The backoff curve, pinned without a supervisor: the first retry waits exactly
-/// the base delay, every further consecutive unhealthy session doubles it, and
-/// the wait saturates at the cap. A very large counter must clamp, not panic.
 #[test]
 fn test_backoff_delay_curve() {
     let base = Duration::from_millis(100);
@@ -236,7 +222,6 @@ fn test_backoff_delay_curve() {
         BACKOFF_MAX,
         "a very large counter clamps at the cap and does not overflow or panic"
     );
-    // A configured base larger than the cap is never sped up.
     let slow = Duration::from_secs(120);
     assert_eq!(
         backoff_delay(slow, u32::MAX),
@@ -245,11 +230,6 @@ fn test_backoff_delay_curve() {
     );
 }
 
-/// Proves the reconnect storm is damped: a peer that accepts the connection and
-/// closes it before READY is an unhealthy session, so the supervisor asks for
-/// the base delay before the first retry and twice that before the retry after
-/// the second consecutive failure. Observed through the test-only retry probe,
-/// so no test sleeps the real backoff.
 #[test]
 fn test_consecutive_unhealthy_sessions_back_off() {
     let srv = FakeServer::new(0);
@@ -257,7 +237,6 @@ fn test_consecutive_unhealthy_sessions_back_off() {
     drop(thread::spawn(move || {
         for _ in 0..3 {
             let Ok(sc) = srv.accept() else { return };
-            // Consume the handshake, then drop the connection without READY.
             if sc.read_frame().is_err() {
                 sc.close();
                 return;
@@ -293,21 +272,12 @@ fn test_consecutive_unhealthy_sessions_back_off() {
         "the second consecutive failure must be damped"
     );
 
-    // The damped wait followed real reconnects: the drop callback fired for both
-    // dead sessions, and the second accept above proves the first retry dialed.
     for i in 0..2 {
         drx.recv_timeout(Duration::from_secs(5))
             .unwrap_or_else(|_| panic!("drop {i} was never reported"));
     }
 }
 
-/// Proves a healthy session resets the backoff: an unhealthy session raises the
-/// counter, a session that reached READY and stayed up past the grace resets it,
-/// and the next two consecutive unhealthy sessions back off from the plain retry
-/// delay again (base, then base * 2). A broken reset would keep doubling from the
-/// raised counter (base * 2, base * 4, ...), which this sequence can never show.
-/// The grace is shrunk via the test seam, so the classification needs no real
-/// 45 s wait.
 #[test]
 fn test_healthy_session_resets_backoff() {
     let srv = FakeServer::new(0);
@@ -319,8 +289,6 @@ fn test_healthy_session_resets_backoff() {
                 sc.close();
                 return;
             }
-            // Session 1 and 3/4: never READY -- unhealthy. Session 2: READY, alive
-            // well past the (shrunk) grace, then dropped -- healthy.
             if session == 1 {
                 if sc.write_frame(OP_FRAME, READY).is_err() {
                     sc.close();
@@ -340,19 +308,11 @@ fn test_healthy_session_resets_backoff() {
         retry_delay: retry,
         ..Config::default()
     });
-    // Test seam: 300 ms alive classifies healthy against a 50 ms grace, where the
-    // production grace (`READY_GRACE`, 45 s) would need a real 45 s wait.
     client.ready_grace = Duration::from_millis(50);
     client.retry_probe = Some(ptx);
     let c = ClientGuard(client);
     c.start();
 
-    // The client can lose the race against the server's first pipe instance, and
-    // that leading dial failure is an extra unhealthy session with its own wait
-    // before the session under test. So wait for the window instead: `base, base`
-    // in a row can only follow a reset (an unhealthy session increments, so it
-    // can never produce two equal waits), and the closing `base * 2` is the
-    // second consecutive unhealthy session re-damping from the base.
     let want = [retry, retry, retry * 2];
     let mut seen: Vec<Duration> = Vec::new();
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -365,10 +325,6 @@ fn test_healthy_session_resets_backoff() {
     }
 }
 
-/// The sustained worst case stays inside the ~2/min guidance: a peer dying
-/// just past `READY_GRACE` resets the backoff every cycle, so the cycle is the
-/// default retry delay plus the grace. The grace lives in the 30-60 s band and
-/// that cycle reconnects at most twice a minute.
 #[test]
 fn test_ready_grace_bounds_worst_case_rate() {
     assert!(
@@ -383,13 +339,8 @@ fn test_ready_grace_bounds_worst_case_rate() {
     );
 }
 
-/// Proves a shutdown never waits out the backoff: `close()` returns at once and
-/// the supervisor's long retry wait ends immediately -- observed as the probe's
-/// `Woke` event within two seconds of a wait that would otherwise last 30 s.
 #[test]
 fn test_close_wakes_a_long_backoff() {
-    // A server namespace with no pipe instance: every dial fails, so the first
-    // retry is the long backoff.
     let srv = FakeServer::new(0);
     let base = srv.base.clone();
 
@@ -426,15 +377,10 @@ fn test_close_wakes_a_long_backoff() {
     }
 }
 
-/// Proves the reviewer's MEDIUM finding is closed: a peer that accepts the
-/// connection, completes READY, then stops draining must not stall the client.
-/// The send returns once the write deadline expires, the client drops the
-/// truncated connection and reconnects, and a later push is served on the fresh
-/// connection.
 #[test]
 fn test_stalled_peer_write_is_bounded() {
     let srv = Arc::new(FakeServer {
-        buffer_bytes: 256, // small enough that a normal SET_ACTIVITY blocks
+        buffer_bytes: 256,
         ..FakeServer::new(0)
     });
     let base = srv.base.clone();
@@ -450,7 +396,6 @@ fn test_stalled_peer_write_is_bounded() {
         })),
         ..Config::default()
     });
-    // test-only; the production default is ACK_TIMEOUT
     client.write_timeout = Duration::from_millis(200);
     let c = Arc::new(ClientGuard(client));
     c.start();
@@ -462,8 +407,6 @@ fn test_stalled_peer_write_is_bounded() {
         .unwrap_or_else(|e| panic!("write READY: {e}"));
     wait_ready(&c, 1);
 
-    // The server now stops reading. A payload larger than the pipe buffer blocks
-    // in the write unless the deadline bounds it.
     let (stx, srx) = mpsc::channel();
     let start = Instant::now();
     {
@@ -526,11 +469,6 @@ fn test_stalled_peer_write_is_bounded() {
     sc2.close();
 }
 
-/// Proves the unproven-session fix: a peer that accepts a command and NEVER
-/// answers it must not leave the client limping on that connection. The ack
-/// timeout reports the nonce once, drops the connection, and the supervisor
-/// reconnects with a fresh handshake; a later command is delivered on the new
-/// session instead of being swallowed by the dead one.
 #[test]
 fn test_ack_timeout_drops_connection_and_reconnects() {
     let srv = Arc::new(FakeServer::new(0));
@@ -556,7 +494,6 @@ fn test_ack_timeout_drops_connection_and_reconnects() {
         .unwrap_or_else(|e| panic!("write READY: {e}"));
     wait_ready(&c, 1);
 
-    // The peer reads the command and never answers it.
     c.clear_activity()
         .unwrap_or_else(|e| panic!("clear_activity: {e}"));
     let (op, frame) = sc
@@ -565,8 +502,6 @@ fn test_ack_timeout_drops_connection_and_reconnects() {
     assert_eq!(op, OP_FRAME, "clear opcode");
     let unacked = nonce_of(&frame);
 
-    // The ack timeout must drop that connection; accept the reconnect and
-    // complete its handshake, which is what bumps the generation.
     let (rx2, erx2) = spawn_accept(Arc::clone(&srv));
     let sc2 = accept_one(
         &rx2,
@@ -581,14 +516,11 @@ fn test_ack_timeout_drops_connection_and_reconnects() {
         .unwrap_or_else(|e| panic!("write READY (reconnect): {e}"));
     wait_ready(&c, 2);
 
-    // The callback fired for the unanswered command, by its own nonce (the
-    // removal in `ack_expired` is what keeps it to one report per command).
     match arx.recv_timeout(Duration::from_secs(3)) {
         Ok(nonce) => assert_eq!(nonce, unacked, "reported nonce"),
         Err(_) => panic!("on_ack_timeout did not fire for the unanswered command"),
     }
 
-    // A later command is delivered on the fresh session, not on the dead one.
     c.clear_activity()
         .unwrap_or_else(|e| panic!("later clear_activity: {e}"));
     let (op, frame) = sc2
@@ -601,9 +533,6 @@ fn test_ack_timeout_drops_connection_and_reconnects() {
     sc2.close();
 }
 
-/// Proves the reviewer's LOW finding is closed: two sends that overlap
-/// (clear-on-exit racing the poll loop) each keep their own verdict; the earlier
-/// one is not silently overwritten by the later.
 #[test]
 fn test_overlapping_sends_both_accounted() {
     let (rtx, rrx) = mpsc::channel();
@@ -633,8 +562,6 @@ fn test_overlapping_sends_both_accounted() {
     }
     drop(dtx);
 
-    // Read both frames: both sends are now in flight (both begin_pending calls
-    // happened before either reply can be written).
     let mut nonces = Vec::new();
     for i in 0..2 {
         let (op, frame) = sc

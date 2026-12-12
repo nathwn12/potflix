@@ -11,24 +11,16 @@ use crate::Error;
 use crate::artwork::{cap_synopsis, first_non_empty, strip_html};
 use crate::serdeutil::null_default;
 
-/// The provider's default host.
 pub const ANILIST_DEFAULT_BASE: &str = "https://graphql.anilist.co";
 
-/// `anilistQuery`, verbatim: `type: ANIME` is inline, so no `media` filter is
-/// needed. A `Page` of candidates is ranked locally (`pick_best_show` plus a
-/// soft year preference): a singular `Media(search:)` hands back only the
-/// server's top pick, which for `dragon ball super` is the 2015 series while
-/// the 2026 `Dragon Ball Super: Beerus` release never surfaces.
 pub const ANILIST_QUERY: &str = "query ($search:String){Page(perPage:10){media(search:$search,type:ANIME){id idMal title{romaji english} synonyms format season seasonYear episodes genres duration siteUrl description coverImage{extraLarge large} bannerImage streamingEpisodes{title url site thumbnail}}}}";
 
-/// `anilistSource`.
 pub struct AnilistSource {
     base: String,
     client: HttpClient,
 }
 
 impl AnilistSource {
-    /// A source pointed at `base` (`""` means [`ANILIST_DEFAULT_BASE`]).
     pub fn new(base: impl Into<String>, client: HttpClient) -> AnilistSource {
         AnilistSource {
             base: base.into(),
@@ -85,8 +77,6 @@ struct AnilistMedia {
     title: AnilistTitle,
     #[serde(default, deserialize_with = "null_default")]
     synonyms: Vec<String>,
-    /// `TV`, `MOVIE`, `OVA`, `ONA`, ...: the entry's own form, so a manual
-    /// search can offer a movie as a movie.
     #[serde(default, deserialize_with = "null_default")]
     format: String,
     #[serde(rename = "seasonYear", default)]
@@ -95,8 +85,6 @@ struct AnilistMedia {
     genres: Vec<String>,
     #[serde(default)]
     duration: Option<i32>,
-    /// The entry's total episode count (`episodes` in ANILIST_QUERY): a search
-    /// row carries the number without fetching a table.
     #[serde(default)]
     episodes: Option<i32>,
     #[serde(rename = "siteUrl", default, deserialize_with = "null_default")]
@@ -135,9 +123,6 @@ struct AnilistResp {
     errors: Option<serde_json::Value>,
 }
 
-/// A 200 body carrying a provider error or a null payload is transient, never
-/// a definitive miss: returning `Ok(None)` here would persist a 30-day
-/// negative and never mark the leg failed.
 fn anilist_items(parsed: AnilistResp) -> Result<Vec<AnilistMedia>, Error> {
     if let Some(errors) = parsed.errors
         && !errors.is_null()
@@ -155,12 +140,10 @@ fn anilist_items(parsed: AnilistResp) -> Result<Vec<AnilistMedia>, Error> {
     Ok(page.media)
 }
 
-/// Go's `\s`, which `regexp` defines as `[\t\n\f\r ]`.
 fn is_go_space(c: char) -> bool {
     matches!(c, '\t' | '\n' | '\u{000c}' | '\r' | ' ')
 }
 
-/// Java/Go's default `.`: any code point except a line terminator.
 fn is_line_terminator(c: char) -> bool {
     matches!(c, '\n' | '\r' | '\u{0085}' | '\u{2028}' | '\u{2029}')
 }
@@ -187,13 +170,6 @@ fn positive(digits: &str) -> Option<i32> {
     digits.parse::<i32>().ok().filter(|n| *n > 0)
 }
 
-/// `anilistEpNumRe = (?i)^episode\s+(\d+)(?:\.\d+)?\s*(?:-\s*(.*))?$`, hand-rolled
-/// because the workspace pins no regex crate and `titleclean`'s matcher (built
-/// for Java's pattern set) carries no `(?i)` flag, `\s` or `\b`.
-///
-/// `None` means the pattern did not match (which includes Go's `Atoi` guard
-/// failing on an over-long digit run). `Some((n, None))` is Go's
-/// NON-PARTICIPATING trailing group: the caller then keeps the whole title.
 fn match_episode_prefix(s: &str) -> Option<(i32, Option<&str>)> {
     let head = s.get(.."episode".len())?;
     if !head.eq_ignore_ascii_case("episode") {
@@ -223,7 +199,6 @@ fn match_episode_prefix(s: &str) -> Option<(i32, Option<&str>)> {
     Some((number, Some(tail)))
 }
 
-/// `anilistLeadingNumRe = ^(\d{1,4})(?:\.\d+)?\s*-\s*(.+)$`.
 fn match_leading_number(s: &str) -> Option<(i32, &str)> {
     let (digits, rest) = take_digits(s);
     if digits.is_empty() || digits.len() > 4 {
@@ -248,9 +223,6 @@ fn match_leading_number(s: &str) -> Option<(i32, &str)> {
     Some((number, tail))
 }
 
-/// `parseAnilistEpisode`: the episode number from the entry's title when it
-/// carries one, plus that prefix stripped for the display title. `fallback` (the
-/// running index) is returned only when no number is present.
 pub(crate) fn parse_anilist_episode(s: &str, fallback: i32) -> (i32, String) {
     let trimmed = s.trim();
     if let Some((number, tail)) = match_episode_prefix(trimmed) {
@@ -269,12 +241,6 @@ pub(crate) fn parse_anilist_episode(s: &str, fallback: i32) -> (i32, String) {
     (0, trimmed.to_string())
 }
 
-/// `canonicalTitle`: verified English wins; otherwise romaji. Synonyms are
-/// NEVER display text -- they stay in `match_aliases` for matching only, but
-/// an unverified synonym must not stand in as the English card title (live
-/// `Media(id:20760)` carries `english` null with a FIRST synonym of romaji
-/// arc names while the English title sits third, so the synonym fallback
-/// displayed arc names and dropped `Gintama` from the card).
 fn canonical_title(english: &str, romaji: &str) -> String {
     let english = english.trim();
     if !english.is_empty() {
@@ -283,9 +249,6 @@ fn canonical_title(english: &str, romaji: &str) -> String {
     romaji.trim().to_string()
 }
 
-/// The entry's match titles: every non-empty one of english, romaji and the
-/// synonyms, so a romaji query still finds the English-titled main series
-/// instead of a romaji-named special.
 fn match_aliases(english: &str, synonyms: &[String], romaji: &str) -> Vec<String> {
     let mut out = Vec::new();
     for title in std::iter::once(english)
@@ -300,12 +263,6 @@ fn match_aliases(english: &str, synonyms: &[String], romaji: &str) -> Vec<String
     out
 }
 
-/// Generic tokens carry no identity: function words (articles, prepositions,
-/// conjunctions), romanised particles, and release-form vocabulary recur
-/// across unrelated entries, so sharing one proves nothing about which work
-/// the query names. This is a closed vocabulary list, not a length rule: a
-/// short content token (`kai`) corroborates while a long generic one
-/// (`season`) never does.
 fn is_generic_token(token: &str) -> bool {
     matches!(
         token,
@@ -379,8 +336,6 @@ fn is_generic_token(token: &str) -> bool {
     )
 }
 
-/// Numbered labels (`2nd`, `3rd`, ...) are numeral forms, not names: like a
-/// bare numeral they mark an installment and can never establish identity.
 fn is_ordinal_numeral(token: &str) -> bool {
     for suffix in ["st", "nd", "rd", "th"] {
         if let Some(stem) = token.strip_suffix(suffix)
@@ -393,26 +348,12 @@ fn is_ordinal_numeral(token: &str) -> bool {
     false
 }
 
-/// A corroborating token is a content token: it carries a letter (so bare
-/// numerals never corroborate) and is not generic (see
-/// [`is_generic_token`]). What matters is whether the token can establish
-/// identity, never how long it is -- `kai` corroborates while `ova` does
-/// not.
 fn is_content_token(token: &str) -> bool {
     token.chars().any(|c| c.is_alphabetic())
         && !is_generic_token(token)
         && !is_ordinal_numeral(token)
 }
 
-/// Canonical corroboration for the year override. Canonical titles decide
-/// identity; an alias may extend identity ONLY with canonical
-/// corroboration: the query shares a content token (see
-/// [`is_content_token`]) with the candidate's canonical (`english` +
-/// `romaji`) titles. An alias-only cover with no such token must not
-/// authorize a year override -- `Space Battleship Yamato`/1974 reaches `1650`
-/// (`yamato` is in `Uchuu Senkan Yamato`) and `DBZ Kai`/2014 reaches `20635`
-/// (`kai` is in `Dragon Ball Kai`), while `Monster`/2019 keeps `19` (nothing
-/// in `Golden Kamuy 2nd Season OVA` overlaps `monster`).
 fn query_corroborated_by_canonical(query: &str, english: &str, romaji: &str) -> bool {
     let canonical = [english, romaji]
         .into_iter()
@@ -423,12 +364,6 @@ fn query_corroborated_by_canonical(query: &str, english: &str, romaji: &str) -> 
         .any(|token| is_content_token(&token) && canonical.contains(&token))
 }
 
-/// The entry's canonical titles for year-override coverage: verified
-/// `english` + `romaji` only. Synonyms stay in [`match_aliases`] for
-/// ordinary matching/scoring, but an unverified synonym must never authorize
-/// a year override (live `124756` carries a `"Monster"` synonym with year
-/// 2019 that would otherwise steal a `Monster`/2019 query from the 2004
-/// series `19`, whose canonical titles do cover it).
 fn canonical_aliases(english: &str, romaji: &str) -> Vec<String> {
     let mut out = Vec::new();
     for title in [english, romaji] {
@@ -449,11 +384,6 @@ impl crate::resolver::Source for AnilistSource {
         crate::resolver::SearchPath::Anime
     }
 
-    /// `Find`: the keyless GraphQL endpoint, candidates ranked locally by
-    /// title with a soft year preference, absolute episodes built from
-    /// `streamingEpisodes`, sorted by Number for deterministic ordering. A
-    /// low-confidence best is a definitive MISS, never a wrong show; year
-    /// never gates, it only swaps one complete answer for another.
     fn find(&self, cancel: &Cancel, q: &Query) -> Result<Option<Media>, Error> {
         if q.kind == Kind::MOVIE || q.title.is_empty() {
             return Ok(None);
@@ -544,11 +474,6 @@ impl crate::resolver::Source for AnilistSource {
         Ok(Some(out))
     }
 
-    /// The manual search's rows: the same one-POST `Page` answer, each entry
-    /// whose title clears the matcher's floor as its own pickable row. The
-    /// entry's own `format` decides the kind (`MOVIE` is a movie, everything
-    /// else a series), and no episode table is fetched: `streamingEpisodes`
-    /// rides along in the answer, but a search row stays candidate-ready.
     fn find_all(&self, cancel: &Cancel, q: &Query) -> Result<Vec<Media>, Error> {
         if q.title.is_empty() {
             return Ok(Vec::new());
@@ -596,9 +521,6 @@ impl crate::resolver::Source for AnilistSource {
     }
 }
 
-/// The candidate-ready [`Media`] for one AniList entry: identity, year, cover,
-/// rating metadata and page URL, with the kind the caller derives from the
-/// entry's `format`. The episode table is the caller's to fill.
 fn anilist_media(media: &AnilistMedia, title: String, kind: Kind) -> Media {
     let show_url = if media.id_mal > 0 {
         format!("https://myanimelist.net/anime/{}", media.id_mal)
@@ -629,10 +551,6 @@ fn anilist_media(media: &AnilistMedia, title: String, kind: Kind) -> Media {
     }
 }
 
-/// The token test is vocabulary, not length: the three corroborating tokens
-/// the year override depends on (`kai`, `yamato`, `monster`) count, while
-/// function words, particles, release-form words, ordinals and bare numbers
-/// never do -- however long or short either side runs.
 #[cfg(test)]
 mod content_token_tests {
     use super::{is_content_token, query_corroborated_by_canonical};
@@ -672,8 +590,6 @@ mod content_token_tests {
 mod episode_count_tests {
     use super::{AnilistResp, Kind, anilist_items, anilist_media};
 
-    /// The query already asks for `episodes`; the integer becomes the search
-    /// row's count without fetching a table.
     #[test]
     fn anilist_episodes_integer_fills_the_search_count() {
         let json = r#"{"data":{"Page":{"media":[
@@ -686,7 +602,6 @@ mod episode_count_tests {
         assert!(media.episodes.is_empty(), "no table is fetched");
     }
 
-    /// A null/missing count is 0, which the ranker treats as neutral.
     #[test]
     fn anilist_missing_episodes_is_zero() {
         let json = r#"{"data":{"Page":{"media":[

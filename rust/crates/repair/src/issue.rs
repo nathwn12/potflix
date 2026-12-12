@@ -5,26 +5,13 @@ use crate::report::{Report, issue_body, issue_title};
 use crate::sanitize::one_line;
 use crate::{Error, Result};
 
-/// Runs `gh` and returns its stdout.
-///
-/// Go's `type Runner func(ctx context.Context, args ...string) (string, error)`,
-/// minus the context (the crate has no async runtime): a caller supplies `gh`, a
-/// stub, or nothing at all.
 pub type Runner = Box<dyn Fn(&[String]) -> Result<String> + Send + Sync>;
 
-/// The executable looked up and run when no runner is injected.
 pub const DEFAULT_GH_BIN: &str = "gh";
 
-/// The `gh` seams: the executable name and the "is gh on PATH" answer.
-///
-/// Go pinned the package variables `ghBin` and `hasGH` for this. Fields are the
-/// Rust form of the same seam, per call instead of global: a test can pin a name
-/// that cannot exist and answer "installed" without touching the machine.
 #[derive(Debug, Default, Clone)]
 pub struct Gh {
-    /// The `gh` executable name. `None` means [`DEFAULT_GH_BIN`].
     pub bin: Option<String>,
-    /// Whether a `gh` is on PATH. `None` probes PATH for the executable name.
     pub installed: Option<bool>,
 }
 
@@ -43,33 +30,22 @@ impl Gh {
     }
 }
 
-/// Configures issue creation.
 #[derive(Default)]
 pub struct Options {
-    /// `owner/name`. Empty means "the repository gh is already in", which works
-    /// for the gh path but cannot build a fallback URL.
     pub repo: String,
-    /// The gh invocation. `None` uses a real gh when [`Gh::installed`] reports
-    /// one is on PATH.
     pub runner: Option<Runner>,
-    /// Attached in order as repeated `--label` flags.
     pub labels: Vec<String>,
-    /// The `gh` seams.
     pub gh: Gh,
 }
 
-/// Reports whether a `gh` executable is on PATH. It looks the file up, it does
-/// not run it and it never touches the network.
 pub fn has_gh() -> bool {
     has_gh_named(DEFAULT_GH_BIN)
 }
 
-/// [`has_gh`] for an explicit executable name (Go's `ghBin` seam).
 pub fn has_gh_named(bin: &str) -> bool {
     which(bin).is_some()
 }
 
-/// The PATH lookup `exec.LookPath` did, without running anything.
 fn which(bin: &str) -> Option<PathBuf> {
     let path = Path::new(bin);
     if path.components().count() > 1 {
@@ -103,22 +79,6 @@ fn which(bin: &str) -> Option<PathBuf> {
     None
 }
 
-/// Files the report as a GitHub issue and returns the issue URL.
-///
-/// With a usable runner (`opts.runner`, else a real `gh` on PATH) it runs
-/// `gh issue create --repo <repo> --title <t> --body <b> [--label L]...` and
-/// returns the URL gh printed. Without one it returns a prefilled
-/// `https://github.com/<repo>/issues/new?title=...&body=...` URL and no error:
-/// nothing failed, there is simply no `gh` to run.
-///
-/// When a runner exists and fails, both are returned: the prefilled URL and the
-/// error, so the caller can offer the manual path without hiding the failure.
-/// A request that carried label flags is retried the same way EXACTLY ONCE
-/// without them (a repo that lacks one label rejects the whole create): the
-/// retry's URL is returned while the error still carries the FIRST attempt's
-/// cause text, so the operator learns why the labels were dropped. With no
-/// label flags there is no retry, and when both attempts fail the error carries
-/// both causes' text. The body is sanitized in either case ([`issue_body`]).
 pub fn create_issue(r: &Report, opts: &Options) -> (String, Option<Error>) {
     let title = issue_title(r);
     let body = issue_body(r);
@@ -193,8 +153,6 @@ pub fn create_issue(r: &Report, opts: &Options) -> (String, Option<Error>) {
     }
 }
 
-/// One create attempt: the injected runner when there is one, else the real
-/// `gh`. The retry path reuses it so the two branches can never drift.
 fn run_attempt(opts: &Options, args: &[String]) -> Result<String> {
     match &opts.runner {
         Some(runner) => runner(args),
@@ -202,8 +160,6 @@ fn run_attempt(opts: &Options, args: &[String]) -> Result<String> {
     }
 }
 
-/// The argv handed to gh. It is built once so the injected-runner path and the
-/// real-gh path can never drift apart.
 fn issue_args(repo: &str, title: &str, body: &str, labels: &[String]) -> Vec<String> {
     let mut args = vec!["issue".to_string(), "create".to_string()];
     let r = repo.trim();
@@ -225,7 +181,6 @@ fn issue_args(repo: &str, title: &str, body: &str, labels: &[String]) -> Vec<Str
     args
 }
 
-/// The prefilled new-issue URL used when gh is unavailable.
 fn issue_url(repo: &str, title: &str, body: &str, labels: &[String]) -> Result<String> {
     let mut r = repo.trim().trim_matches('/').to_string();
     if let Some(rest) = r.strip_prefix("https://github.com/") {
@@ -254,8 +209,6 @@ fn issue_url(repo: &str, title: &str, body: &str, labels: &[String]) -> Result<S
     ))
 }
 
-/// Go's `url.QueryEscape` for the query component: alphanumerics and `-_.~`
-/// survive, a space is `+`, everything else is `%XX` (uppercase), byte-wise.
 fn query_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for &b in s.as_bytes() {
@@ -270,7 +223,6 @@ fn query_escape(s: &str) -> String {
     out
 }
 
-/// The real [`Runner`]: it runs gh and returns its stdout.
 fn run_gh(bin: &str, args: &[String]) -> Result<String> {
     let Some(first) = args.first() else {
         return Err(Error::new("repair: runGH: no args"));
@@ -290,8 +242,6 @@ fn run_gh(bin: &str, args: &[String]) -> Result<String> {
     }
 }
 
-/// Returns the first http(s) URL in `s` -- gh prints the created issue's URL on
-/// its own line.
 fn first_url(s: &str) -> String {
     for line in s.split('\n') {
         let line = line.trim();
@@ -322,8 +272,6 @@ mod tests {
     use super::*;
     use crate::test_support::{parse_query, sample_report};
 
-    /// Go's `pinGH`: the "is gh installed" answer and the executable name, with
-    /// the real gh never executed.
     fn gh(installed: bool, bin: &str) -> Gh {
         Gh {
             bin: Some(bin.to_string()),
@@ -331,7 +279,6 @@ mod tests {
         }
     }
 
-    /// A runner that records the argv it was handed and returns `stdout`.
     struct Capture {
         calls: Arc<Mutex<Vec<Vec<String>>>>,
         stdout: String,
@@ -422,9 +369,6 @@ mod tests {
         assert_eq!(*got, want, "argv");
     }
 
-    /// The no-gh path is deterministic: the seam says gh is missing, so
-    /// CreateIssue must return a prefilled URL and no error, whether or not gh
-    /// really exists.
     #[test]
     fn TestCreateIssueFallsBackToAPrefilledURL() {
         let r = sample_report();
@@ -484,8 +428,6 @@ mod tests {
         );
     }
 
-    /// A runner that fails still hands back the prefilled URL, alongside the
-    /// error. With no label flags there is no retry: exactly one attempt.
     #[test]
     fn TestCreateIssueRunnerFailureReturnsFallbackAndError() {
         const BOOM: &str = "gh: not logged in";
@@ -516,9 +458,6 @@ mod tests {
         assert_eq!(*calls.lock().expect("lock"), 1, "no labels, no retry");
     }
 
-    /// A label gh cannot attach fails the first create; the retry omits the
-    /// label flags, its URL is returned, and the error still names the first
-    /// failure.
     #[test]
     fn TestCreateIssueRetriesOnceWithoutLabels() {
         let r = sample_report();
@@ -579,8 +518,6 @@ mod tests {
         );
     }
 
-    /// Both attempts failing loses nothing: the returned error's cause text
-    /// carries both causes.
     #[test]
     fn TestCreateIssueBothAttemptsFailCarriesBothCauses() {
         let calls: Arc<Mutex<Vec<Vec<String>>>> = Arc::new(Mutex::new(Vec::new()));
@@ -629,9 +566,6 @@ mod tests {
         );
     }
 
-    /// With no injected runner and a gh name that cannot exist, the real-gh
-    /// branch runs, the spawn fails, and the call degrades to the fallback. No gh
-    /// process is ever started.
     #[test]
     fn TestCreateIssueRealGHBranchDegradesWhenGHIsMissing() {
         let opts = Options {
@@ -680,6 +614,6 @@ mod tests {
             !has_gh_named("potflix-no-such-gh-binary"),
             "HasGH found a binary that cannot exist"
         );
-        let _ = has_gh(); // must not panic either
+        let _ = has_gh();
     }
 }

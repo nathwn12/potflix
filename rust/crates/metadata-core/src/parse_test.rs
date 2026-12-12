@@ -2,23 +2,6 @@ use crate::context::resolve_query;
 use crate::parse::{date_year, parse, parse_raw};
 use crate::types::{Kind, Query};
 
-/// The six library shapes the resolver must classify, as one table. A row
-/// without a path goes through `parse_raw`; a row with one goes through
-/// `resolve_query` (the folder supplies the show and, for a bare-number file,
-/// the season). The two `tv-multiple-seasons` rows deliberately use the SAME
-/// raw filename (`05.mkv`) under different `Season N` folders: that is the
-/// shape the path-aware cache must not collapse into one title-only key.
-///
-/// Documented limitations, deliberately NOT encoded as passing expectations
-/// and NOT fixed here (changing `parse.rs` semantics would require a
-/// CACHE_SCHEMA bump, which is outside this lane):
-///   * `Madagascar 3 Europes Most Wanted 2012.mkv` currently resolves to
-///     SERIES "Madagascar" E3 (absolute), not MOVIE "Madagascar 3". The
-///     numbered-sequel row below uses a shape the current parser handles
-///     (`Now You See Me 2 (2016)`), not a silent expectation change.
-///   * The reported `Cars 3 (2017) (1080p...)` -> "Cars" E3 was NOT
-///     reproducible: the current parser yields MOVIE "Cars 3", year 2017 for
-///     the parenthesised-year spellings tried. No expectation was changed.
 #[test]
 fn parse_six_shape_matrix() {
     let cases: &[(&str, &str, &str, Query)] = &[
@@ -166,7 +149,6 @@ fn parse_six_shape_matrix() {
     );
 }
 
-/// Shorthand for the Go table rows: a query with only the named fields set.
 fn q(kind: Kind, title: &str) -> Query {
     Query {
         kind,
@@ -306,12 +288,6 @@ fn parse_titleclean_movie() {
     assert_eq!((got.title.as_str(), got.year), ("Inception", 2010));
 }
 
-/// `TestParseMovieMarker` pins the movie-marker rule: a "Movie"/"the Movie"
-/// marker in the cleaned title, with its number or a trailing subtitle, means
-/// the file is a film -- the marker (and its number) is stripped, the trailing
-/// subtitle is composed back onto the base title, and the weak absolute tag
-/// titleclean's ALT_EP split left behind is dropped. The last three rows are
-/// REGRESSIONS asserted unchanged.
 #[test]
 fn parse_movie_marker() {
     let cases: &[(&str, Kind, &str, i32)] = &[
@@ -385,12 +361,6 @@ fn parse_raw_strips_suffix() {
     assert_eq!(parse_raw("Show.S01E02.Pilot.1080p.mkv"), want, "bare");
 }
 
-/// Addition: the ALT_EP year scars. A parenthesised year whose digit
-/// titleclean's ALT_EP split ate is still a release year: `Now You See Me 2
-/// (2016)` must classify as the MOVIE `Now You See Me 2` (sequel digit
-/// restored, never an episode); a junk-bearing movie filename whose cleaned
-/// title carries no year still queries with the raw's plausible year, the
-/// title untouched. A strong SxxEyy tag outranks both.
 #[test]
 fn parse_raw_salvages_parenthesised_and_junk_years() {
     let q = parse_raw("Now You See Me 2 (2016)");
@@ -421,9 +391,6 @@ fn parse_raw_salvages_parenthesised_and_junk_years() {
     );
 }
 
-/// A dashed episode number before a parenthesised year is an episode, never a
-/// sequel digit: `Show - 05 (2019)` (and its `-05`/`- 5` shapes) stays SERIES
-/// E5, while the genuine `Title N (YYYY)` sequel still flips to MOVIE.
 #[test]
 fn parse_raw_dashed_episode_never_flips_to_movie() {
     for raw in ["Show - 05 (2019)", "Show-05 (2019)", "Show - 5 (2019)"] {
@@ -442,10 +409,6 @@ fn parse_raw_dashed_episode_never_flips_to_movie() {
     );
 }
 
-/// A bare year titleclean mistook for the release year loses to the raw
-/// parenthesised year: `Blade Runner 2049 (2017)` salvages 2017 with the 2049
-/// restored to the title, while the junk-name fallback still salvages the
-/// last standalone token (1999).
 #[test]
 fn parse_raw_prefers_parenthesised_year_over_bare_title_year() {
     let q = parse_raw("Blade Runner 2049 (2017)");
@@ -459,11 +422,6 @@ fn parse_raw_prefers_parenthesised_year_over_bare_title_year() {
     assert_eq!(q.year, 1999, "junk fallback still salvages 1999: {q:?}");
 }
 
-/// `TestParseBonusVariantCoverage` is the executable parse table for the 34
-/// synthetic bonus-variant negative-cache keys: 18 phrase-stem extras are
-/// KindUnknown (each saves one ~3000 ms wasted iTunes lookup); the other 16
-/// stay KindMovie because no phrase stem covers them without risking a real
-/// title.
 #[test]
 fn parse_bonus_variant_coverage() {
     let cases: &[(&str, Kind)] = &[
@@ -522,8 +480,6 @@ fn parse_bonus_variant_coverage() {
     assert_eq!(unknown, 18, "table drift: a stem or titleclean changed");
 }
 
-/// `TestParseExtrasNoRealTitleCollision` is the collision guard: the synthetic
-/// representative titles must still parse as Movie/Series, never Unknown.
 #[test]
 fn parse_extras_no_real_title_collision() {
     let cases: &[(&str, Kind)] = &[
@@ -556,9 +512,6 @@ fn parse_extras_no_real_title_collision() {
     }
 }
 
-/// `TestParseTimeLapseStemConstrained` pins the time-lapse fix: the bare film
-/// "Time Lapse" (2014) is fetched, while the observed "time lapse video" extras
-/// phrasing is still skipped.
 #[test]
 fn parse_time_lapse_stem_constrained() {
     for file in ["Time.Lapse.2014.mkv", "Time.Lapse.2014.1080p.mkv"] {
@@ -575,9 +528,6 @@ fn parse_time_lapse_stem_constrained() {
     );
 }
 
-/// `TestParseAmbiguousExtras` states the four ambiguous classifications and why:
-/// each stays fetched because the only stem that would catch it is a single
-/// common word or a bare chapter number, both barred.
 #[test]
 fn parse_ambiguous_extras() {
     let cases: &[(&str, &str)] = &[
@@ -602,8 +552,6 @@ fn parse_ambiguous_extras() {
     }
 }
 
-/// Addition: `dateYear`'s four-byte read and 1900-2100 gate (no Go test covers
-/// it directly; the providers exercise it through TVmaze/iTunes/Jikan dates).
 #[test]
 fn date_year_reads_the_leading_four_bytes() {
     assert_eq!(date_year("2008-01-20"), 2008);
@@ -616,9 +564,6 @@ fn date_year_reads_the_leading_four_bytes() {
     assert_eq!(date_year(""), 0);
 }
 
-/// Addition: a direct negative control for the `\b` emulation. Go's `extraRe`
-/// is `\b(...)\b`, so an extras phrase embedded in a longer word is NOT an
-/// extra, while the same phrase standing alone is.
 #[test]
 fn extra_phrases_need_word_boundaries() {
     for file in ["MyExtrasMovie.mkv", "trailersx.mkv", "galleryland.mkv"] {

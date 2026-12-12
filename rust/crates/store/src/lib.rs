@@ -16,43 +16,23 @@ const HEADER_SIZE: usize = 24;
 const TAG_PUT: u8 = 1;
 const TAG_DELETE: u8 = 2;
 
-/// 1 MiB of delta before an automatic compact.
 const DEFAULT_COMPACT_THRESHOLD: i64 = 1 << 20;
-/// The append buffer size, and so also the streaming size of a snapshot, as the
-/// Go original's `bufio` sizes.
 const APPEND_BUF_SIZE: usize = 64 << 10;
-/// The replay read-ahead size.
 const REPLAY_BUF_SIZE: usize = 1 << 20;
-/// Commits between fsyncs: `commit` flushes every time and fsyncs only when
-/// this many commits have accumulated since the last fsync (or on `sync`).
 const SYNC_EVERY_COMMITS: u32 = 32;
 
-/// The map behind the store: byte keys, shared byte values.
 type Records = HashMap<Vec<u8>, Arc<[u8]>>;
 
-/// Options for [`open`]. [`Options::default`] is usable as it is: no per-write
-/// fsync, a 1 MiB delta budget, and no size limit on values.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Options {
-    /// Makes every `put` and `delete` fsync before returning, as if each were
-    /// followed by [`Db::commit`]. Off by default; an abrupt process kill is
-    /// already survivable without it, since a torn tail is repaired on the next
-    /// [`open`]. Turn it on only for host crashes or power loss.
     pub sync_on_commit: bool,
 
-    /// The delta budget in bytes: once that many bytes have been appended since
-    /// the last snapshot, the next `put` or `delete` rewrites the file as a
-    /// fresh snapshot (an O(records) rewrite inside that one call). Zero or
-    /// negative means the 1 MiB default.
     pub compact_threshold: i64,
 
-    /// Rejects a longer value with [`Error::ValueTooLarge`]. Zero or negative
-    /// means unlimited.
     pub max_value_size: i64,
 }
 
 impl Options {
-    /// `normalizeOptions`: the zero value is usable.
     fn normalized(self) -> Options {
         Options {
             sync_on_commit: self.sync_on_commit,
@@ -70,52 +50,31 @@ impl Options {
     }
 }
 
-/// A point-in-time snapshot of the store's accounting.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Stats {
-    /// Live keys.
     pub records: i64,
-    /// File bytes at the last baseline (`open` or `compact`).
     pub snapshot_bytes: i64,
-    /// Frame bytes appended since that baseline.
     pub delta_bytes: i64,
-    /// Rewrites this session (not persisted).
     pub compactions: i64,
 }
 
-/// The errors a store operation reports.
-///
-/// The three sentinels of the Go original are the first three variants, and
-/// [`Error::is_removed`] is `errors.Is(err, ErrRemoved)`: it also sees through
-/// the sticky wrapper, so every caller sees one predicate instead of the
-/// wrapping shape.
 #[derive(Clone, Debug)]
 pub enum Error {
-    /// `ErrClosed`: every mutating method after [`Db::close`].
     Closed,
-    /// `ErrValueTooLarge`: a value longer than `Options::max_value_size`.
     ValueTooLarge,
-    /// `ErrRemoved`: a durability claim (`commit`, a mutation under
-    /// `sync_on_commit`, `close`) after another party removed the store file or
-    /// its directory.
     Removed(PathBuf),
-    /// The sticky append/flush failure recorded first, reported by every
-    /// mutation and `commit` until [`Db::compact`] repairs the file. The Go
-    /// original wraps its sticky error the same way.
     EarlierAppendFailed(Arc<Error>),
-    /// An OS call failed.
     Io {
         op: &'static str,
         path: PathBuf,
-        /// `Arc` so the error stays copyable into the sticky slot.
         source: Arc<io::Error>,
     },
-    /// The file does not start with `PFLXST01`, so it is not a store file.
     BadMagic,
-    /// The header's format version is not 1.
     UnsupportedVersion(u32),
-    /// The header CRC does not cover the header's first 16 bytes.
-    HeaderCrcMismatch { got: u32, want: u32 },
+    HeaderCrcMismatch {
+        got: u32,
+        want: u32,
+    },
 }
 
 impl Error {
@@ -127,17 +86,14 @@ impl Error {
         }
     }
 
-    /// `errors.Is(err, ErrClosed)`.
     pub fn is_closed(&self) -> bool {
         matches!(self, Error::Closed)
     }
 
-    /// `errors.Is(err, ErrValueTooLarge)`.
     pub fn is_value_too_large(&self) -> bool {
         matches!(self, Error::ValueTooLarge)
     }
 
-    /// `errors.Is(err, ErrRemoved)`, through the sticky wrapper.
     pub fn is_removed(&self) -> bool {
         match self {
             Error::Removed(_) => true,
@@ -184,10 +140,6 @@ impl std::error::Error for Error {
     }
 }
 
-/// One open store file. It is safe for concurrent use.
-///
-/// The path lives inside the mutex (the Go original reads `db.path` while
-/// holding its own mutex), so every helper below reaches it under the lock.
 pub struct Db {
     opts: Options,
     inner: Mutex<Inner>,
@@ -195,42 +147,21 @@ pub struct Db {
 
 struct Inner {
     path: PathBuf,
-    /// The append file, held open read-write until `close`.
     f: Option<File>,
-    /// Pending appends, flushed by `commit`/`close`/a full buffer, the
-    /// equivalent of the Go original's `bufio.Writer`.
     buf: Vec<u8>,
-    /// Authoritative in-memory state.
     records: Records,
 
     snapshot_bytes: i64,
     delta_bytes: i64,
     compactions: i64,
     closed: bool,
-    /// Commits since the last fsync; reaching `SYNC_EVERY_COMMITS` fsyncs.
     commits_since_sync: u32,
-    /// Sticky append/flush failure; `compact` clears it.
     fail_err: Option<Arc<Error>>,
 
-    /// Scratch for one frame payload.
     payload_buf: Vec<u8>,
-    /// Scratch for one whole frame.
     frame_buf: Vec<u8>,
 }
 
-/// Opens or creates the store at path, loading the snapshot and replaying the
-/// delta log. A truncated or corrupt tail is discarded and the file is
-/// truncated back to the last valid frame boundary, which is not an error. A
-/// file whose header is wrong -- bad magic, unexpected version, or a header CRC
-/// mismatch -- is quarantined to path.corrupt (then path.corrupt-1,
-/// path.corrupt-2, and so on; an existing quarantine is never overwritten) and a
-/// fresh empty store is created at path in its place. A torn tail is not a
-/// header failure and is repaired in place as above; an IO failure is reported
-/// and nothing is renamed.
-///
-/// The file is opened so that another party may still remove it while this Db
-/// holds it; the durability claims then report Error::Removed (see the
-/// crate doc on Removal while open).
 pub fn open(path: impl AsRef<Path>, opts: Options) -> Result<Db, Error> {
     let opts = opts.normalized();
     let path = path.as_ref().to_path_buf();
@@ -314,22 +245,12 @@ fn quarantine_corrupt(path: &Path) -> Result<(), Error> {
     }
 }
 
-/// A read-only inspection of a store file: its size, the offset of the last
-/// valid frame boundary, and every live record as a `(key, value)` pair in
-/// sorted key order.
 pub struct Inspection {
-    /// The file's size in bytes.
     pub size: u64,
-    /// The offset of the last valid frame boundary.
     pub valid: u64,
-    /// Live records, sorted by key.
     pub records: Vec<(Vec<u8>, Vec<u8>)>,
 }
 
-/// Inspects the store file at `path` WITHOUT modifying it: the handle is opened
-/// read-only and the file is never written, truncated, or created. Unlike
-/// [`open`], a torn tail is reported through [`Inspection::valid`] instead of
-/// being repaired in place, so this is the probe path for an owner's real cache.
 pub fn inspect(path: impl AsRef<Path>) -> Result<Inspection, Error> {
     let path = path.as_ref();
     let mut f = File::open(path).map_err(|e| Error::io("open", path, e))?;
@@ -361,26 +282,18 @@ impl Db {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// Reports the value stored under `key`, or `None`. The Go original returns
-    /// a slice aliasing stored memory; this returns a shared handle to those
-    /// bytes, so it is still read-only by type and still no copy.
     pub fn get(&self, key: impl AsRef<[u8]>) -> Option<Arc<[u8]>> {
         self.lock().records.get(key.as_ref()).cloned()
     }
 
-    /// The number of live keys. It remains valid after [`Db::close`].
     pub fn len(&self) -> usize {
         self.lock().records.len()
     }
 
-    /// Whether no key is live. Rust-side convenience over [`Db::len`].
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
-    /// Stores `value` under `key`, appending one frame. The value is copied, so
-    /// the caller may reuse it; a zero-length value is legal. If the delta
-    /// budget is exhausted the call also rewrites the file as a fresh snapshot.
     pub fn put(&self, key: impl AsRef<[u8]>, value: &[u8]) -> Result<(), Error> {
         if self.opts.max_value_size > 0 && value.len() as i64 > self.opts.max_value_size {
             return Err(Error::ValueTooLarge);
@@ -401,8 +314,6 @@ impl Db {
         inner.after_append(self.opts.sync_on_commit)
     }
 
-    /// Removes `key` with a tombstone frame. Deleting an absent key is a no-op
-    /// and writes nothing.
     pub fn delete(&self, key: impl AsRef<[u8]>) -> Result<(), Error> {
         let key = key.as_ref();
         let mut inner = self.lock();
@@ -422,10 +333,6 @@ impl Db {
         inner.after_append(self.opts.sync_on_commit)
     }
 
-    /// Calls `f` for every live record in unspecified order. `f` returns false
-    /// to stop early. It runs with the store locked: **`f` must not call any
-    /// method of this `Db`, or it deadlocks** (`std::sync::Mutex` is not
-    /// re-entrant).
     pub fn for_each<F>(&self, mut f: F) -> Result<(), Error>
     where
         F: FnMut(&[u8], &[u8]) -> bool,
@@ -442,14 +349,6 @@ impl Db {
         Ok(())
     }
 
-    /// Flushes buffered appends to the file on every call, so the records are
-    /// visible to a reopened store, and fsyncs only when
-    /// `SYNC_EVERY_COMMITS` commits have accumulated since the last fsync.
-    /// Call [`Db::sync`] for an immediate fsync. Whatever `sync_on_commit`
-    /// says (that option only makes every `put` and `delete` fsync), a power
-    /// loss can lose commits since the last fsync. Reports
-    /// [`Error::Removed`] when the file was removed while this `Db` held it
-    /// open.
     pub fn commit(&self) -> Result<(), Error> {
         let mut inner = self.lock();
         if inner.closed {
@@ -469,10 +368,6 @@ impl Db {
         Ok(())
     }
 
-    /// Flushes buffered appends and fsyncs them now, resetting the commit
-    /// batch. Idempotent: syncing with nothing pending succeeds. Reports
-    /// [`Error::Removed`] when the file was removed while this `Db` held it
-    /// open.
     pub fn sync(&self) -> Result<(), Error> {
         let mut inner = self.lock();
         if inner.closed {
@@ -488,9 +383,6 @@ impl Db {
         Ok(())
     }
 
-    /// Rewrites the file as a fresh snapshot of the live records: a temp file in
-    /// the same directory, synced, then renamed over the original. It also
-    /// clears a sticky append failure. `delta_bytes` resets to zero.
     pub fn compact(&self) -> Result<(), Error> {
         let mut inner = self.lock();
         if inner.closed {
@@ -499,7 +391,6 @@ impl Db {
         inner.compact()
     }
 
-    /// The current counters.
     pub fn stats(&self) -> Stats {
         let inner = self.lock();
         Stats {
@@ -510,11 +401,6 @@ impl Db {
         }
     }
 
-    /// Flushes and fsyncs the pending appends and releases the file. A second
-    /// `close` is a no-op. The in-memory records remain readable through
-    /// `get`/`len` (the Go doc comment on `ErrClosed` claims otherwise; the
-    /// code and `TestRoundTrip` are the authority). Like `commit`, it reports
-    /// [`Error::Removed`] when the file is no longer at its path.
     pub fn close(&self) -> Result<(), Error> {
         let mut inner = self.lock();
         if inner.closed {
@@ -528,10 +414,6 @@ impl Db {
 }
 
 impl Drop for Db {
-    /// Flushes and releases like [`Db::close`], ignoring the result: the Go
-    /// original has no equivalent (a forgotten `Close` loses the buffered tail
-    /// to the GC), and Rust's RAII contract is better served by not dropping
-    /// the pending records on the floor.
     fn drop(&mut self) {
         let mut inner = self.lock();
         if inner.closed {
@@ -544,8 +426,6 @@ impl Drop for Db {
 }
 
 impl Inner {
-    /// `replay`: rebuilds the map from the file and returns the offset of the
-    /// last valid frame boundary, truncating any invalid tail.
     fn replay(&mut self) -> Result<u64, Error> {
         let Inner {
             path,
@@ -584,7 +464,6 @@ impl Inner {
         Ok(valid)
     }
 
-    /// `appendPutLocked`: builds the put payload.
     fn append_put(&mut self, key: &[u8], value: &[u8], threshold: i64) -> Result<(), Error> {
         {
             let Inner { payload_buf, .. } = &mut *self;
@@ -597,7 +476,6 @@ impl Inner {
         self.append_frame(TAG_PUT, threshold)
     }
 
-    /// `afterAppendLocked`: honours `sync_on_commit` for one mutation.
     fn after_append(&mut self, sync: bool) -> Result<(), Error> {
         if !sync {
             return Ok(());
@@ -608,7 +486,6 @@ impl Inner {
         Ok(())
     }
 
-    /// `flushLocked`: the bytes reached the buffer, not `path`.
     fn flush_locked(&mut self, sync: bool) -> Result<(), Error> {
         self.flush_buffer()?;
         if sync {
@@ -619,8 +496,6 @@ impl Inner {
         self.removed()
     }
 
-    /// Writes the pending appends through to the handle, leaving the buffer
-    /// intact when the write fails, as `bufio.Writer` does.
     fn flush_buffer(&mut self) -> Result<(), Error> {
         let Inner { path, f, buf, .. } = self;
         if buf.is_empty() {
@@ -634,9 +509,6 @@ impl Inner {
         Ok(())
     }
 
-    /// `removedLocked`: reports [`Error::Removed`] when the store file is no
-    /// longer at the store's path, because the bytes just flushed went somewhere
-    /// no reader can reach and the caller must not be told they are durable.
     fn removed(&self) -> Result<(), Error> {
         match std::fs::metadata(&self.path) {
             Ok(_) => Ok(()),
@@ -645,9 +517,6 @@ impl Inner {
         }
     }
 
-    /// Records the first append/flush failure; returns the error to report now
-    /// (the raw one first, then the sticky wrapper, exactly like the Go
-    /// original's `setFailLocked` / `failedLocked`).
     fn fail(&mut self, err: Error) -> Error {
         match &self.fail_err {
             Some(sticky) => Error::EarlierAppendFailed(Arc::clone(sticky)),
@@ -661,11 +530,10 @@ impl Inner {
     fn failed(&self) -> Error {
         match &self.fail_err {
             Some(sticky) => Error::EarlierAppendFailed(Arc::clone(sticky)),
-            None => Error::Closed, // unreachable: callers check `is_some` first
+            None => Error::Closed,
         }
     }
 
-    /// `appendDeleteLocked`: builds the tombstone payload.
     fn append_delete(&mut self, key: &[u8], threshold: i64) -> Result<(), Error> {
         {
             let Inner { payload_buf, .. } = &mut *self;
@@ -676,8 +544,6 @@ impl Inner {
         self.append_frame(TAG_DELETE, threshold)
     }
 
-    /// `appendFrameLocked`: writes one frame through the buffer, then compacts
-    /// if the delta budget is now exhausted.
     fn append_frame(&mut self, tag: u8, threshold: i64) -> Result<(), Error> {
         let frame_len = {
             let Inner {
@@ -707,7 +573,6 @@ impl Inner {
         Ok(())
     }
 
-    /// `compactLocked`: rewrites the whole file from the live map.
     fn compact(&mut self) -> Result<(), Error> {
         let path = self.path.clone();
         let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
@@ -740,7 +605,7 @@ impl Inner {
             let _ = std::fs::remove_file(&tmp_path);
             return Err(Error::io("compact sync", &path, e));
         }
-        drop(tmp); // go of the temp handle: the rename needs it closed
+        drop(tmp);
 
         if let Err(e) = self.flush_buffer() {
             let _ = std::fs::remove_file(&tmp_path);
@@ -761,8 +626,6 @@ impl Inner {
         Ok(())
     }
 
-    /// `reopenLocked`: reopens the store's path for appending after the handle
-    /// was dropped.
     fn reopen(&mut self) -> Result<(), Error> {
         let file = match sys::open_store_file(&self.path) {
             Ok(f) => f,
@@ -784,10 +647,10 @@ impl Inner {
 fn encode_header(dst: &mut [u8; HEADER_SIZE]) {
     dst[0..8].copy_from_slice(&MAGIC);
     dst[8..12].copy_from_slice(&FORMAT_VERSION.to_le_bytes());
-    dst[12..16].copy_from_slice(&0u32.to_le_bytes()); // flags
+    dst[12..16].copy_from_slice(&0u32.to_le_bytes());
     let crc = crc32(&dst[0..16]);
     dst[16..20].copy_from_slice(&crc.to_le_bytes());
-    dst[20..24].copy_from_slice(&0u32.to_le_bytes()); // reserved
+    dst[20..24].copy_from_slice(&0u32.to_le_bytes());
 }
 
 fn validate_header(hdr: &[u8]) -> Result<(), Error> {
@@ -806,7 +669,6 @@ fn validate_header(hdr: &[u8]) -> Result<(), Error> {
     Ok(())
 }
 
-/// LEB128 unsigned varint, byte-identical to `binary.AppendUvarint`.
 fn append_uvarint(dst: &mut Vec<u8>, mut x: u64) {
     while x >= 0x80 {
         dst.push((x as u8) | 0x80);
@@ -815,19 +677,16 @@ fn append_uvarint(dst: &mut Vec<u8>, mut x: u64) {
     dst.push(x as u8);
 }
 
-/// LEB128 unsigned varint decode, matching `binary.Uvarint` exactly: `None` for
-/// a truncated buffer (Go's `n == 0`) and for an overflow (Go's `n < 0`), so a
-/// corrupt frame ends replay here just as it does in Go.
 fn uvarint(buf: &[u8]) -> Option<(u64, usize)> {
     let mut x: u64 = 0;
     let mut shift: u32 = 0;
     for (i, &b) in buf.iter().enumerate() {
         if i == 10 {
-            return None; // MaxVarintLen64: overflow
+            return None;
         }
         if b < 0x80 {
             if i == 9 && b > 1 {
-                return None; // overflow
+                return None;
             }
             return Some((x | ((b as u64) << shift), i + 1));
         }
@@ -837,7 +696,6 @@ fn uvarint(buf: &[u8]) -> Option<(u64, usize)> {
     None
 }
 
-/// `appendPutFrame`: appends one complete put frame to `dst`.
 fn append_put_frame(dst: &mut Vec<u8>, key: &[u8], value: &[u8]) {
     let mut payload = Vec::with_capacity(key.len() + value.len() + 12);
     append_uvarint(&mut payload, key.len() as u64);
@@ -851,16 +709,13 @@ fn append_put_frame(dst: &mut Vec<u8>, key: &[u8], value: &[u8]) {
     dst.extend_from_slice(&payload);
 }
 
-/// Writes a fresh snapshot: the header, then one put frame per live key in
-/// sorted key order (deterministic, so equal states produce equal files).
-/// Returns the number of bytes written.
 fn write_snapshot<W: Write>(out: &mut W, records: &Records) -> io::Result<i64> {
     let mut hdr = [0u8; HEADER_SIZE];
     encode_header(&mut hdr);
     out.write_all(&hdr)?;
 
     let mut keys: Vec<&[u8]> = records.keys().map(Vec::as_slice).collect();
-    keys.sort_unstable(); // byte order, like `sort.Strings`
+    keys.sort_unstable();
     let mut frame: Vec<u8> = Vec::new();
     let mut written = HEADER_SIZE as i64;
     for key in keys {
@@ -872,8 +727,6 @@ fn write_snapshot<W: Write>(out: &mut W, records: &Records) -> io::Result<i64> {
     Ok(written)
 }
 
-/// Creates a fresh `<base>.compact-<pid>-<n>` temp file, the shape of
-/// `os.CreateTemp(dir, base+".compact-*")`.
 fn create_temp(dir: &Path, base: &str) -> io::Result<(File, PathBuf)> {
     static SEQ: AtomicU64 = AtomicU64::new(0);
     let pid = std::process::id();
@@ -890,7 +743,6 @@ fn create_temp(dir: &Path, base: &str) -> io::Result<(File, PathBuf)> {
     Err(last)
 }
 
-/// Reads and validates the 24-byte header at offset 0, as `Open` does.
 fn read_header(path: &Path, f: &mut File, hdr: &mut [u8; HEADER_SIZE]) -> Result<(), Error> {
     f.seek(SeekFrom::Start(0))
         .map_err(|e| Error::io("seek", path, e))?;
@@ -909,10 +761,6 @@ fn write_header(path: &Path, f: &mut File) -> Result<(), Error> {
     f.sync_all().map_err(|e| Error::io("sync header", path, e))
 }
 
-/// Replays frames from `r` into `records`, returning the offset of the last
-/// valid frame boundary. Nothing in the frame loop is an error: the first frame
-/// that does not read, decode or match its CRC simply ends replay, exactly as
-/// the Go original's loop does.
 fn replay_frames<R: Read>(
     r: &mut R,
     size: u64,
@@ -924,7 +772,7 @@ fn replay_frames<R: Read>(
     loop {
         let mut tag = [0u8; 1];
         if r.read_exact(&mut tag).is_err() {
-            break; // clean end, or a frame header that was never finished
+            break;
         }
         off += 1;
         if tag[0] != TAG_PUT && tag[0] != TAG_DELETE {
@@ -938,7 +786,7 @@ fn replay_frames<R: Read>(
         let payload_len = u32::from_le_bytes(scratch[0..4].try_into().expect("4 bytes")) as u64;
         let want = u32::from_le_bytes(scratch[4..8].try_into().expect("4 bytes"));
         if payload_len > size - off {
-            break; // the payload was never fully written
+            break;
         }
         payload_buf.clear();
         payload_buf.resize(payload_len as usize, 0);
@@ -957,8 +805,6 @@ fn replay_frames<R: Read>(
     valid
 }
 
-/// `applyPayload`: decodes one frame payload and applies it to the map. Reports
-/// false for a payload that does not decode exactly, which ends replay.
 fn apply_payload(tag: u8, payload: &[u8], records: &mut Records) -> bool {
     let Some((klen, n)) = uvarint(payload) else {
         return false;

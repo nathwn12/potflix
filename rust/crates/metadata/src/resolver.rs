@@ -22,75 +22,33 @@ use crate::{animeschedule::AnimescheduleSource, episodate::EpisodateSource};
 use crate::{cinemeta::CinemetaSource, imdb::ImdbClient, imdb::ImdbSource};
 use crate::{kitsu::KitsuSource, tenrai::TenraiSource};
 
-/// `negativeBackoff` keeps a failed key from being hammered. In-memory only; the
-/// on-disk cache stays additive forever.
 pub const NEGATIVE_BACKOFF: Duration = Duration::from_secs(10 * 60);
 
-/// Discord caps `large_image` at 300 chars: an artwork URL longer than that
-/// (or empty, non-http(s), or signed/expiring) degrades to the app logo
-/// downstream. The backfill budget mirrors the presence guard exactly.
 const ARTWORK_BUDGET: usize = 300;
 
-/// Mirrors metadata-core's matcher floor, which is crate-private.
 const SEASON_PACK_MIN_SIMILARITY: f64 = 0.5;
 
-/// The hard cap on EXTRA provider lookups one backfill may spend. The
-/// winner's own poster is free; the anime rank lists six providers, so five
-/// other providers can be asked before the artwork is left untouched. TV has
-/// three names and movies two, so both stay below this cap.
 const MAX_ARTWORK_FALLBACK_ATTEMPTS: usize = 5;
 
-/// The cap on rows one provider's [`Source::find_all`] returns: a picker page's
-/// worth of entries, never the provider's whole answer.
 pub(crate) const FIND_ALL_LIMIT: usize = 12;
 
-/// A title this close to the query is a STRONG answer: the chain settles on it
-/// at once instead of walking the remaining providers. A weaker eligible answer
-/// is kept and compared across providers after the walk, so an exact title from
-/// a later leg still wins.
 const CHAIN_STRONG_TITLE: f64 = 0.98;
 
-/// The top weight a collected candidate can carry. The provider's position in
-/// the ordered chain subtracts from it, so an earlier provider wins a
-/// within-band title tie.
 const CHAIN_WEIGHT_BASE: i32 = 100;
 
-/// Default grace a lower-priority racing find waits for a higher-priority
-/// find before it settles.
 const RACE_GRACE_DEFAULT: Duration = Duration::from_millis(300);
 
-/// Speculative launch delay for racing workers behind a pending
-/// higher-priority find. A higher-priority finish releases the gate at
-/// once; this bound only matters while a higher-priority find is stuck,
-/// so a fast strong answer still settles before lower workers ever call
-/// their provider (the stagger is far above an instant fake answer and
-/// far below any real provider round trip).
 const RACE_SPAWN_STAGGER: Duration = Duration::from_millis(50);
 
-/// The search path a provider belongs to: `Regular` (live-action) or `Anime`.
-/// A Regular scope asks only Regular legs, an Anime scope only Anime legs,
-/// All asks both. The cache key already carries the scope, so no cross-path
-/// bleed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SearchPath {
     Regular,
     Anime,
 }
 
-/// `Source` is one keyless metadata provider. Go's `Source` interface:
-/// `Name() string` and `Find(ctx, q) (*Media, error)`.
-///
-/// `ctx` is [`Cancel`] (`metadata-http`'s `context.Context` stand-in): a source
-/// must abort a wait when the scope ends and must return the scope's error
-/// rather than a miss.
 pub trait Source: Send + Sync {
-    /// The provider's name, as it appears in a [`Media::source`] and in the
-    /// chain ranking.
     fn name(&self) -> &str;
 
-    /// The path this leg belongs to. Every source tags its own path; the
-    /// default maps the known names so test fakes without an explicit tag
-    /// still route correctly.
     fn path(&self) -> SearchPath {
         match self.name() {
             "anilist" | "tenrai" | "kitsu" | "bangumi" | "animeschedule" => SearchPath::Anime,
@@ -98,21 +56,8 @@ pub trait Source: Send + Sync {
         }
     }
 
-    /// `Find`: `Ok(None)` is a definitive miss for this source, `Err` is a
-    /// transient failure, `Ok(Some)` is an answer the chain still has to check
-    /// against the query.
     fn find(&self, cancel: &Cancel, q: &Query) -> Result<Option<Media>, Error>;
 
-    /// The provider's OWN ranked answer for `q` as a list, so a manual search
-    /// can offer several pickable entries instead of the one `Find` narrows to.
-    /// A provider overrides this with ONE request (its search endpoint) and
-    /// maps each row to a [`Media`] with an EMPTY episode table: nothing here
-    /// fetches a table, so a search stays one request per leg.
-    ///
-    /// The default keeps every single-answer provider working unchanged: the
-    /// `Find` answer as a one-row list.
-    /// Fetch one provider id with its full episode table. `find` narrows by
-    /// title and may pick a different id; the picker uses this id-aware path.
     fn find_by_id(&self, _cancel: &Cancel, _id: &str, _q: &Query) -> Result<Option<Media>, Error> {
         Ok(None)
     }
@@ -122,32 +67,15 @@ pub trait Source: Send + Sync {
     }
 }
 
-/// `Logf`: Go's `Logf func(format string, args ...any)`, with the message
-/// already formatted.
 pub type LogFn = Arc<dyn Fn(&str) + Send + Sync>;
 
-/// `Options` for [`Resolver::new`]. The zero value is usable: no dir means the
-/// default cache dir, no timeout means [`DEFAULT_HTTP_TIMEOUT`], and no sources
-/// means [`default_sources`].
 pub struct Options {
-    /// Cache directory; empty resolves to `%LOCALAPPDATA%\Potflix\meta`.
     pub dir: String,
-    /// Per-request HTTP budget; zero means [`DEFAULT_HTTP_TIMEOUT`].
     pub timeout: Duration,
-    /// The provider set; `None` selects the built-in seven. `Some(vec![])` is a
-    /// deliberately empty chain (every lookup is a definitive miss).
     pub sources: Option<Vec<Arc<dyn Source>>>,
-    /// Art-only providers, separate from title resolution. `None` uses the
-    /// active `sources`; when those are the built-in seven, the dormant
-    /// ANN and EpisoDate providers join the art list. An injected
-    /// source set gets only itself, so injected tests stay hermetic.
     pub art_sources: Option<Vec<Arc<dyn Source>>>,
-    /// A sink for the resolver's diagnostics (`metadata: source ... error: ...`).
     pub logf: Option<LogFn>,
-    /// Cache-only: never touch the network, never spawn a fetch.
     pub offline: bool,
-    /// Grace a lower-priority racing find waits for a higher-priority find
-    /// before it settles; zero means RACE_GRACE_DEFAULT (300 ms).
     pub race_grace: Duration,
 }
 
@@ -165,9 +93,6 @@ impl Default for Options {
     }
 }
 
-/// `makeDefaultSources`: the built-in keyless providers in their ranking
-/// order, sharing one connection pool. Regular primaries (Cinemeta, TVmaze,
-/// IMDb) plus anime primaries (AniList, Tenrai, Kitsu, AnimeSchedule).
 fn make_default_sources(timeout: Duration) -> Vec<Arc<dyn Source>> {
     let client = HttpClient::new(timeout);
     vec![
@@ -196,8 +121,6 @@ fn make_default_sources(timeout: Duration) -> Vec<Arc<dyn Source>> {
     ]
 }
 
-/// The built-in source set for manual search. Bangumi contributes search rows
-/// with posters but never joins the automatic title chain.
 pub(crate) fn make_search_sources() -> Vec<Arc<dyn Source>> {
     let client = HttpClient::new(Duration::ZERO);
     let mut sources = make_default_sources(Duration::ZERO);
@@ -208,15 +131,10 @@ pub(crate) fn make_search_sources() -> Vec<Arc<dyn Source>> {
     sources
 }
 
-/// `DefaultSources`: the built-in keyless providers (TVmaze, AniList, Tenrai,
-/// Kitsu, Cinemeta, AnimeSchedule and IMDb) in their ranking order.
 pub fn default_sources() -> Vec<Arc<dyn Source>> {
     make_default_sources(Duration::ZERO)
 }
 
-/// The art-only providers: they never join title resolution, but supply a
-/// poster when the ranked chain sources have none. Both are series-only and
-/// self-gate movies before touching the wire.
 fn make_dormant_art_sources(timeout: Duration) -> Vec<Arc<dyn Source>> {
     let client = HttpClient::new(timeout);
     vec![
@@ -228,7 +146,6 @@ fn make_dormant_art_sources(timeout: Duration) -> Vec<Arc<dyn Source>> {
     ]
 }
 
-/// A one-shot completion flag, Go's `chan struct{}`: `close` wakes every waiter.
 #[derive(Debug, Default)]
 pub(crate) struct Done {
     done: Mutex<bool>,
@@ -240,15 +157,12 @@ impl Done {
         Arc::new(Done::default())
     }
 
-    /// `close(ch)`.
     pub(crate) fn close(&self) {
         let mut done = self.lock();
         *done = true;
         self.signal.notify_all();
     }
 
-    /// Go's `select { case <-ch: ...; case <-ctx.Done(): ... }`: returns when the
-    /// flag is closed or the scope ends, whichever happens first.
     pub(crate) fn wait(&self, cancel: &Cancel) {
         let mut done = self.lock();
         loop {
@@ -270,7 +184,6 @@ impl Done {
     }
 }
 
-/// Closes the flag on every exit path, Go's `defer close(done)`.
 struct DoneGuard(Arc<Done>);
 
 impl Drop for DoneGuard {
@@ -300,17 +213,12 @@ struct Inner {
     race_grace: Duration,
 }
 
-/// `Resolver` resolves `Query`s to episode titles without ever blocking on the
-/// network in [`Resolver::resolve`]. Safe for concurrent use; cloneable, and
-/// every clone shares the same memory, in-flight set and suppression map.
 #[derive(Clone)]
 pub struct Resolver {
     inner: Arc<Inner>,
 }
 
 impl Resolver {
-    /// `New`: builds a resolver. A zero timeout takes
-    /// [`DEFAULT_HTTP_TIMEOUT`]; `None` sources selects [`default_sources`].
     pub fn new(opts: Options) -> Resolver {
         let timeout = if opts.timeout.is_zero() {
             DEFAULT_HTTP_TIMEOUT
@@ -356,10 +264,6 @@ impl Resolver {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// Reaps only finished race workers in the registry. A worker still
-    /// blocked in its provider keeps its handle for a later pass and never
-    /// blocks the current lookup. A panicked worker joins as Err and is
-    /// discarded.
     pub(crate) fn reap_race_threads(&self) {
         let mut handles = {
             let mut state = self.lock();
@@ -384,15 +288,10 @@ impl Resolver {
         }
     }
 
-    /// The resolver's cache directory.
     pub fn dir(&self) -> &str {
         &self.inner.dir
     }
 
-    /// `orderedSources`: ranks providers per Kind; unknown names keep their
-    /// relative order at the end so injected test sources are still tried.
-    /// Series: TVmaze, AniList, Tenrai, Kitsu, AnimeSchedule, Cinemeta, IMDb.
-    /// Movie: Cinemeta, AniList, Tenrai, Kitsu, AnimeSchedule, IMDb.
     pub fn ordered_sources(&self, q: &Query) -> Vec<Arc<dyn Source>> {
         let pref: &[(&str, i32)] = if q.kind == Kind::MOVIE {
             &[
@@ -423,11 +322,6 @@ impl Resolver {
         out
     }
 
-    /// The memory/disk precheck shared by the cache-only and blocking reads:
-    /// a brief peek decides whether any disk read is needed at all, the reads
-    /// (`cache_has`, `cache_load_entry`) run with no lock held, and the merge
-    /// re-evaluates under a fresh lock whose guard is handed back still held,
-    /// so a caller's inflight insert stays atomic with the check.
     fn cache_precheck(&self, key: &str, q: &Query) -> (CachePrecheck, MutexGuard<'_, State>) {
         let (mem_answers, probed, neg_fresh) = {
             let state = self.lock();
@@ -487,12 +381,6 @@ impl Resolver {
         (CachePrecheck::Miss, state)
     }
 
-    /// `ResolveCached`: [`Resolver::resolve`] without the fetch. `Some` when
-    /// memory or disk can answer `q`, `None` otherwise -- never touching the
-    /// network and never spawning a background fetch. A stale key (a live entry
-    /// that cannot answer `q`) reports `None` so the caller routes it through its
-    /// bounded fetch path instead of fanning out one uncancellable fetch per
-    /// stale key.
     pub fn resolve_cached(&self, q: &Query) -> Option<Resolution> {
         let key = cache_key(q);
         let (outcome, _state) = self.cache_precheck(&key, q);
@@ -503,9 +391,6 @@ impl Resolver {
         }
     }
 
-    /// `Resolve` NEVER blocks on network: it returns from the memory/disk cache
-    /// when present, else fires ONE background fetch per cache key
-    /// (single-flight) and returns `Found=false`.
     pub fn resolve(&self, cancel: &Cancel, q: &Query) -> Result<Resolution, Error> {
         let key = cache_key(q);
         let (outcome, mut state) = self.cache_precheck(&key, q);
@@ -530,8 +415,6 @@ impl Resolver {
         Ok(Resolution::default())
     }
 
-    /// `backgroundFetch`: one fetch per key, in its own scope
-    /// (`timeout * 4`), persisting a negative only for a definitive miss.
     pub(crate) fn background_fetch(&self, cancel: Cancel, q: Query, key: &str, done: Arc<Done>) {
         let _guard = DoneGuard(Arc::clone(&done));
         let fetch_cancel = child_scope(&cancel, self.inner.timeout * 4);
@@ -564,15 +447,10 @@ impl Resolver {
         }
     }
 
-    /// `LookupNow`: the blocking form for CLI/tests -- fetch if needed, then
-    /// resolve.
     pub fn lookup_now(&self, cancel: &Cancel, q: &Query) -> Result<Resolution, Error> {
         self.lookup_now_force(cancel, q, false)
     }
 
-    /// `LookupNowForce`: `force=true` bypasses the memory/disk cache and the
-    /// negative backoff for this query, fetches fresh, and rewrites the cache
-    /// entry on success. Offline still serves a miss.
     pub fn lookup_now_force(
         &self,
         cancel: &Cancel,
@@ -583,9 +461,6 @@ impl Resolver {
             .map(|(resolution, _)| resolution)
     }
 
-    /// `LookupNowForceSrc` with provenance: the flag reports whether a FOUND
-    /// resolution was served from the memory/disk cache without a fetch.
-    /// `force=true` never reports `true`; a miss reports `false`.
     pub fn lookup_now_force_src(
         &self,
         cancel: &Cancel,
@@ -702,12 +577,6 @@ impl Resolver {
         Ok((resolve_from_media(&media, q), false))
     }
 
-    /// Removes one cache entry from memory and disk under the State lock, so
-    /// the delete is serialized against the probed-live revalidation path and
-    /// a probe-warmed entry never survives its own delete. The disk delete
-    /// runs under the lock; callers are infrequent clears, never a hot lookup
-    /// path. An absent or empty key is a no-op, and a disk error leaves memory
-    /// untouched.
     pub fn cache_delete(&self, key: &str) -> Result<(), Error> {
         let mut state = self.lock();
         let _ = crate::cache::cache_delete(&self.inner.dir, key)?;
@@ -717,25 +586,10 @@ impl Resolver {
         Ok(())
     }
 
-    /// `(*Resolver).CacheLive`: probes the resolver's own cache directory for a
-    /// header-live answer to `key`. The [`cache_live`] gate reads only the
-    /// record header (key, schema, not_found, checked_at freshness, and media
-    /// source). Corrupt non-header payloads still report live here and heal on
-    /// the next full lookup. See [`Resolver::probe_cache`].
     pub fn cache_live(&self, key: &str) -> bool {
         cache_live(&self.inner.dir, key)
     }
 
-    /// `ProbeCache`: whether `key` has a live cache answer without ever fetching,
-    /// warming the in-memory fast path so a later lookup for the same key is
-    /// served without another store read. This verdict is stricter than
-    /// [`cache_live`]: the entry is fully decoded here, so a header-valid entry
-    /// with a corrupt episode payload reports false here while `cache_live`
-    /// reports true. That split is intentional. `cache_live` is a header gate
-    /// for scan-and-skip callers. A corrupt payload is never warmed into
-    /// memory; it falls through to a full lookup, which re-fetches and
-    /// self-heals the record. Warmed entries are marked probed so an entry
-    /// removed after the probe is never served from memory.
     pub fn probe_cache(&self, key: &str) -> bool {
         if key.is_empty() {
             return false;
@@ -761,44 +615,33 @@ impl Resolver {
         }
     }
 
-    /// Registers an in-flight fetch for `key` (the test seam Go's direct
-    /// `r.inflight[key] = done` provides).
     #[cfg(test)]
     pub(crate) fn set_inflight(&self, key: &str, done: Arc<Done>) {
         self.lock().inflight.insert(key.to_string(), done);
     }
 
-    /// Whether `key` is suppressed in memory (Go's `_, ok := r.neg[key]`).
     #[cfg(test)]
     pub(crate) fn neg_suppressed(&self, key: &str) -> bool {
         self.lock().neg.contains_key(key)
     }
 
-    /// The in-memory suppression expiry for `key`.
     #[cfg(test)]
     pub(crate) fn neg_expiry(&self, key: &str) -> Option<SystemTime> {
         self.lock().neg.get(key).copied()
     }
 
-    /// Registered race-worker handles not yet reaped (the reap test seam).
     #[cfg(test)]
     pub(crate) fn race_thread_count(&self) -> usize {
         self.lock().race_handles.len()
     }
 }
 
-/// The `cache_precheck` verdict. `Found` merges go through the returned
-/// guard's `mem` insert either way, so memory and disk hits share one arm.
 enum CachePrecheck {
     Found(Box<Media>),
     Negative,
     Miss,
 }
 
-/// The cached positive that can answer `q`, with a probe-warmed entry
-/// revalidated exactly as Go's `probedLive` does: an entry invalidated after the
-/// probe must never be served from warmed memory. `has` is the presence sample
-/// the caller took outside the lock.
 fn cached_answer(state: &mut State, key: &str, q: &Query, has: bool) -> Option<Media> {
     if !state
         .mem
@@ -813,10 +656,6 @@ fn cached_answer(state: &mut State, key: &str, q: &Query, has: bool) -> Option<M
     state.mem.get(key).cloned()
 }
 
-/// `probedLive`: revalidates a probe-warmed entry -- an entry invalidated after
-/// the probe must never be served from warmed memory. Keys never warmed by
-/// `ProbeCache` report true without any I/O. `has` is the presence sample the
-/// caller took outside the lock, so this runs with no disk access.
 fn probed_live_with(state: &mut State, key: &str, has: bool) -> bool {
     if !state.probed.contains(key) {
         return true;
@@ -878,7 +717,6 @@ fn pick_weak(candidates: &[(usize, Media)], title: &str) -> Media {
     weighted.swap_remove(at).1
 }
 
-/// The outcome of one chain walk: Go's `(media, definitive, error)` triple.
 struct Chain {
     media: Option<Media>,
     definitive: bool,
@@ -916,12 +754,6 @@ impl Chain {
 }
 
 impl Resolver {
-    /// `fetchMedia`: the chain, then ONE bounded retry under the alternate title
-    /// and ONLY after a definitive primary miss. A winning media whose artwork
-    /// is unusable for Discord returns at once: the caller persists the
-    /// winner first, then spawns the ONE background artwork backfill for
-    /// its cache key, so neither path waits on the extra provider lookups.
-    /// `artwork_query` carries the query the winner was found under.
     fn fetch_media(&self, cancel: &Cancel, q: &Query) -> Chain {
         let primary = self.fetch_chain(cancel, q);
         if let Some(media) = primary.media {
@@ -960,17 +792,6 @@ impl Resolver {
         Chain::missed()
     }
 
-    /// Spawns the ONE background artwork backfill for `key`: returns media
-    /// at once, and the thread runs the same bounded attempts as
-    /// [`Resolver::backfill_artwork`] under a `timeout * 4` child scope of
-    /// the caller's cancel token. Dedup is one slot per cache key in
-    /// `State::artwork_inflight`; a second caller gets the existing done
-    /// flag to wait on, never a second thread. A spawn failure releases the
-    /// slot, closes the flag, and returns `None` so the lookup never fails.
-    /// Offline, usable artwork, and an already-cancelled caller spawn
-    /// nothing. The caller must have persisted the winner first, so the
-    /// thread merges into a fresh cache entry (see
-    /// [`Resolver::run_artwork_backfill`]).
     fn spawn_artwork_backfill(
         &self,
         cancel: &Cancel,
@@ -1011,13 +832,6 @@ impl Resolver {
         Some(done)
     }
 
-    /// The background backfill thread: runs the bounded attempts on a copy
-    /// of the winner, then merges ONLY the artwork into the fresh cache
-    /// entry for `key` -- and only when that entry is still the same media
-    /// (source, id, title, kind) with artwork still unusable. A newer or
-    /// different cached media, a vanished or negative entry, or an already
-    /// usable cover aborts the merge untouched. The dedup slot and the done
-    /// flag release on every exit.
     fn run_artwork_backfill(
         &self,
         cancel: Cancel,
@@ -1075,18 +889,6 @@ impl Resolver {
         }
     }
 
-    /// `backfillArtwork`: a winner whose own poster is unusable for Discord
-    /// gets a ranked, bounded set of DIRECT provider lookups (never
-    /// `fetch_media`: no recursion). The winner's own cover wins when usable;
-    /// otherwise providers are tried from the separate art-source list in
-    /// class order -- movie Cinemeta then AniList, TV TVmaze then EpisoDate
-    /// then Cinemeta, anime AniList then Tenrai then Kitsu then ANN
-    /// then TVmaze -- and the first usable cover on a real title/year
-    /// match is adopted. Each lookup runs in its own bounded child scope; at
-    /// most `MAX_ARTWORK_FALLBACK_ATTEMPTS` lookups happen, and cancellation
-    /// ends the walk. A miss, error, wrong title/year, or unusable cover only
-    /// moves to the next provider: the chain winner, its title and its
-    /// identity are never changed, and the winner is always returned.
     fn backfill_artwork(&self, cancel: &Cancel, q: &Query, mut media: Media) -> Media {
         if !artwork_unusable(&media.artwork) {
             return media;
@@ -1121,9 +923,6 @@ impl Resolver {
         media
     }
 
-    /// Racing chain dispatch: zero or one source keeps the exact sequential
-    /// walk; two or more sources race concurrently under the priority and
-    /// grace rules in fetch_chain_race.
     fn fetch_chain(&self, cancel: &Cancel, q: &Query) -> Chain {
         self.reap_race_threads();
         let sources = self.ordered_sources(q);
@@ -1133,11 +932,6 @@ impl Resolver {
         self.fetch_chain_race(cancel, q, sources)
     }
 
-    /// Classifies one raw provider answer with the sequential walk rules:
-    /// a synopsis-less movie or episode answer is the bare fallback, a
-    /// missing episode or season pack drops the answer, and an eligible
-    /// answer is strong when its title scores at least CHAIN_STRONG_TITLE
-    /// against the normalized query, otherwise weak.
     fn classify_found(
         &self,
         source_name: &str,
@@ -1192,20 +986,6 @@ impl Resolver {
         }
     }
 
-    /// Racing fetchChain: every source runs in its own scoped thread under
-    /// its own child Cancel scope and sends its raw answer to one channel.
-    /// Workers behind rank zero wait at a gate that opens when every
-    /// higher-priority source has finished or after RACE_SPAWN_STAGGER, so
-    /// a fast strong answer settles before lower providers are ever called.
-    /// Acceptance: a strong answer settles at once when no higher-priority
-    /// source is pending, beating held weak and bare answers; the first
-    /// held find (any class) starts the grace clock, and on grace expiry
-    /// the best held find settles (earliest strong, else the cross-source
-    /// pick over held weak answers, else bare) and every scope is
-    /// cancelled. Weak and bare answers otherwise wait for all sources to
-    /// finish, preserving the cross-source pick and the bare fallback.
-    /// With no find: any error is transient (the wave-1 rule, keeping the
-    /// lowest-rank error), a clean all-miss is definitive.
     fn fetch_chain_race(&self, cancel: &Cancel, q: &Query, sources: Vec<Arc<dyn Source>>) -> Chain {
         use std::sync::mpsc;
         let n = sources.len();
@@ -1430,12 +1210,6 @@ impl Resolver {
         Chain::missed()
     }
 
-    /// Sequential fetchChain (zero or one source): the original walk. An
-    /// error is recorded and the walk continues (the first error is kept),
-    /// a strong title settles at once, weaker answers are collected for
-    /// the cross-source pick, and a synopsis-less answer is kept as bare.
-    /// Any source error without a find is transient; a clean all-miss is
-    /// definitive.
     fn fetch_chain_sequential(
         &self,
         cancel: &Cancel,
@@ -1541,11 +1315,6 @@ impl Resolver {
     }
 }
 
-/// Pick the best collected cross-provider answer with [`pick_best_show`]: an
-/// exact normalized title excludes near matches; otherwise candidates within a
-/// 0.1 title band tie, broken by higher provider weight then a fuller episode
-/// table. `None` only when every candidate is below the matcher's floor; the
-/// caller then keeps the first eligible answer.
 pub(crate) fn pick_chain_candidate(query: &str, cands: &[(i32, Media)]) -> Option<usize> {
     let shows: Vec<ShowCand> = cands
         .iter()
@@ -1560,11 +1329,6 @@ pub(crate) fn pick_chain_candidate(query: &str, cands: &[(i32, Media)]) -> Optio
     shows.iter().position(|cand| *cand == winner)
 }
 
-/// The franchise head a provider puts before a ` -Subtitle` tail
-/// (`Re:ZERO -Starting Life in Another World-` -> `Re:ZERO`). It lets a short
-/// query match the main entry as an alias without inventing a title: the
-/// provider's own string is the only source, and the colon form
-/// (`Erased: WW2's Heroes of Color`) is deliberately not split.
 fn chain_aliases(title: &str) -> Vec<String> {
     match title.split_once(" -") {
         Some((head, tail)) if !head.trim().is_empty() && !tail.trim().is_empty() => {
@@ -1574,12 +1338,6 @@ fn chain_aliases(title: &str) -> Vec<String> {
     }
 }
 
-/// The artwork fallback order for one winner. Movie posters come from
-/// Cinemeta first, TV posters from TVmaze then EpisoDate, and anime posters
-/// from AniList, Tenrai, Kitsu and ANN before TVmaze. The winner's
-/// own source is skipped by the caller: its poster was already tried and
-/// found unusable. Names mirror [`Source::name`], so injected fakes join the
-/// same ranking.
 fn artwork_fallback_names(media: &Media, q: &Query) -> &'static [&'static str] {
     if media.kind == Kind::MOVIE || q.kind == Kind::MOVIE {
         &["cinemeta", "anilist"]
@@ -1593,9 +1351,6 @@ fn artwork_fallback_names(media: &Media, q: &Query) -> &'static [&'static str] {
     }
 }
 
-/// Two titles name the same work when they are equal after trimming, equal
-/// after the matcher's exact normalization (case and punctuation), or when
-/// the franchise-head alias from [`chain_aliases`] matches on either side.
 fn artwork_title_matches(winner: &Media, hit: &Media) -> bool {
     let wanted = winner.title.trim();
     let offered = hit.title.trim();
@@ -1636,9 +1391,6 @@ fn same_media_identity(a: &Media, b: &Media) -> bool {
     a.source == b.source && a.source_id == b.source_id && a.title == b.title && a.kind == b.kind
 }
 
-/// A provider may only lend its poster to the same work: exact (or alias)
-/// title and, when both sides carry a year, that same year. An unknown year
-/// on either side never blocks a cover.
 fn artwork_candidate_matches(winner: &Media, hit: &Media) -> bool {
     if winner.year > 0 && hit.year > 0 && winner.year != hit.year {
         return false;
@@ -1646,8 +1398,6 @@ fn artwork_candidate_matches(winner: &Media, hit: &Media) -> bool {
     artwork_title_matches(winner, hit)
 }
 
-/// `mediaAnswers`: movies answer on presence; series require a number-exact
-/// episode match.
 pub(crate) fn media_answers(media: &Media, q: &Query) -> bool {
     if media.kind == Kind::MOVIE || q.kind == Kind::MOVIE {
         return true;
@@ -1658,8 +1408,6 @@ pub(crate) fn media_answers(media: &Media, q: &Query) -> bool {
     match_episode_ref(&media.episodes, q).is_some()
 }
 
-/// A season-pack query carries no episode number. It answers on a show-level
-/// match when the provider table carries the wanted season.
 pub(crate) fn season_pack_answers(media: &Media, q: &Query) -> bool {
     let normalized_query = normalize_title(&q.title);
     season_pack_answers_normalized(media, q, &normalized_query)
@@ -1678,11 +1426,6 @@ fn season_pack_answers_normalized(media: &Media, q: &Query, normalized_query: &s
             .any(|e| i64::from(e.season) == q.season)
 }
 
-/// `artworkUnusable`: the artwork can never survive Discord -- empty, not
-/// http(s), over the 300-char `large_image` budget, or a signed/expiring URL
-/// (Kitsu serves Backblaze URLs carrying `Expires=`). A scheme with no host
-/// is equally unusable. Public so the other two gates can be checked against
-/// this exact rule in one test; no crate dependency is added.
 #[must_use]
 pub fn artwork_unusable(artwork: &str) -> bool {
     let art = artwork.trim();
@@ -1698,24 +1441,6 @@ pub fn artwork_unusable(artwork: &str) -> bool {
     art.contains("X-Amz-Signature") || art.contains("X-Amz-Credential") || art.contains("Expires=")
 }
 
-/// `matchEpisode` is number-exact: only `Number == q.Episode` (plus
-/// `Season == q.Season` when `q.Season > 0`) answers. It never returns a
-/// different episode via a positional index -- a wrong title is worse than no
-/// title (AniList 21355 serves Numbers 51-66 for an episode-1 query).
-///
-/// Season-aware absolute fallback: a provider that numbers a multi-season
-/// show's later episodes by their TOTAL number (S2E1 == 26) or flattens the
-/// seasons it does carry into `season = 0` is still matchable. When no
-/// season-exact episode exists, the wanted episode's total number is
-/// `q.Episode + the count of episodes the SAME table reports for strictly
-/// earlier seasons`, and the episode carrying that number answers. A table
-/// carrying only one season (or only the wanted season) never establishes
-/// such a total, so a wrong-season absolute list cannot fabricate a match.
-///
-/// A season-0 row never answers a wanted season above 0 when the table
-/// already carries that season: a special numbered `earlier + q.Episode`
-/// must not bind as the genuinely absent S3E1. The flattened case (no rows
-/// at all for the wanted season) still answers through its season-0 row.
 pub(crate) fn match_episode_ref<'a>(eps: &'a [Episode], q: &Query) -> Option<&'a Episode> {
     if eps.is_empty() || q.episode <= 0 {
         return None;
@@ -1760,9 +1485,6 @@ pub(crate) fn match_episode(eps: &[Episode], q: &Query) -> Option<Episode> {
     match_episode_ref(eps, q).cloned()
 }
 
-/// `resolveFromMedia`: the user-facing [`Resolution`]. Artwork is ALWAYS the
-/// series/movie poster -- episode stills never override (they look
-/// unofficial) -- while the synopsis and length prefer the matched episode.
 pub(crate) fn resolve_from_media(media: &Media, q: &Query) -> Resolution {
     let is_movie = media.kind == Kind::MOVIE || q.kind == Kind::MOVIE;
     let mut resolution = Resolution {
@@ -1810,8 +1532,6 @@ pub(crate) fn resolve_from_media(media: &Media, q: &Query) -> Resolution {
     resolution
 }
 
-/// `buttonOK`: a non-empty label (<= 32 runes) plus an http(s) URL forced to
-/// https. Invalid pairs are dropped.
 fn button_ok(label: &str, raw_url: &str) -> Option<Button> {
     let label = label.trim();
     if label.is_empty() || label.chars().count() > 32 {
@@ -1827,11 +1547,6 @@ fn button_ok(label: &str, raw_url: &str) -> Option<Button> {
     })
 }
 
-/// `resolutionButtons`: the max-2 card buttons.
-///
-/// * movie: `[View Movie, MovieURL]` + `[View Trailer, TrailerURL]`
-/// * anime (anilist): `[View Episode, streaming URL]` + `[View Anime, ShowURL]`
-/// * series (tvmaze + others): `[View Episode, episode URL]` + `[View Show, ShowURL]`
 fn resolution_buttons(
     media: &Media,
     ep: Option<&Episode>,
@@ -1878,13 +1593,6 @@ fn resolution_buttons(
     out
 }
 
-/// Go's `context.WithTimeout(parent, d)`: a scope that ends when the parent is
-/// cancelled or when its own deadline passes.
-///
-/// `metadata-http`'s [`Cancel`] has no child constructor, so the propagation is a
-/// bounded watcher thread that exits as soon as either scope ends -- the same
-/// work Go's `propagateCancel` goroutine does. The caller cancels the child when
-/// the fetch finishes, which ends the watcher immediately.
 fn child_scope(parent: &Cancel, timeout: Duration) -> Cancel {
     let child = Cancel::with_deadline(timeout);
     if parent.is_cancelled() {
@@ -1915,7 +1623,6 @@ mod chain_pick_tests {
     use crate::testsupport::{FakeSource, TempDir, resolver_with};
     use crate::timefmt::now_rfc3339;
 
-    /// One provider answer with a synopsis and a number-exact first episode.
     fn chain_media(source: &str, kind: Kind, title: &str, episodes: usize) -> Media {
         let table: Vec<Episode> = if kind == Kind::MOVIE {
             Vec::new()
@@ -2046,8 +1753,6 @@ mod chain_pick_tests {
         assert!(!res.found, "wrong-title provider must not answer: {res:?}");
         assert!(res.episode.is_empty());
     }
-    /// The two automatic misses: a later exact title must beat the earlier
-    /// fuzzy answer the chain used to settle on.
     #[test]
     fn exact_later_answer_beats_earlier_weak_answer() {
         let dir = TempDir::new();
@@ -2081,7 +1786,6 @@ mod chain_pick_tests {
         assert_eq!(res.series, "Talk to Me");
     }
 
-    /// Within the 0.1 title band, the earlier provider wins the tie.
     #[test]
     fn within_band_tie_prefers_earlier_provider() {
         let first = chain_media("tvmaze", Kind::SERIES, "Erased Extra", 1);
@@ -2095,7 +1799,6 @@ mod chain_pick_tests {
         );
     }
 
-    /// Within the band at equal weight, the fuller episode table wins.
     #[test]
     fn within_band_tie_prefers_fuller_episode_table() {
         let small = chain_media("tvmaze", Kind::SERIES, "Erased", 1);
@@ -2106,8 +1809,6 @@ mod chain_pick_tests {
         );
     }
 
-    /// A strong TVmaze answer still settles at once: Fallout is exact, so the
-    /// later leg is never asked.
     #[test]
     fn fallout_exact_tvmaze_is_not_displaced() {
         let dir = TempDir::new();
@@ -2130,8 +1831,6 @@ mod chain_pick_tests {
         );
     }
 
-    /// The main Re:ZERO must survive the PETIT spinoff: within the band, the
-    /// earlier TVmaze provider wins.
     #[test]
     fn re_zero_main_show_is_not_displaced_by_the_spinoff() {
         let dir = TempDir::new();
@@ -2155,8 +1854,6 @@ mod chain_pick_tests {
         assert_eq!(res.series, "Re:ZERO -Starting Life in Another World-");
     }
 
-    /// The helper is only a view over `pick_best_show`; an empty list has no
-    /// winner.
     #[test]
     fn no_candidates_has_no_chain_winner() {
         assert_eq!(pick_chain_candidate("Erased", &[]), None);

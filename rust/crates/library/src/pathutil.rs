@@ -1,7 +1,5 @@
-/// `filepath.Separator` on Windows.
 pub(crate) const SEP: char = '\\';
 
-/// `os.IsPathSeparator` on Windows: both slashes separate.
 pub(crate) fn is_sep(c: char) -> bool {
     c == '\\' || c == '/'
 }
@@ -10,7 +8,6 @@ fn is_ascii_alpha(b: u8) -> bool {
     b.is_ascii_alphabetic()
 }
 
-/// `filepath.VolumeName` for the drive-letter and UNC forms the walk produces.
 pub(crate) fn volume_name(path: &str) -> &str {
     let b = path.as_bytes();
     if b.len() >= 2
@@ -22,7 +19,7 @@ pub(crate) fn volume_name(path: &str) -> &str {
             i += 1;
         }
         if i < b.len() {
-            i += 1; // the separator
+            i += 1;
             let start = i;
             while i < b.len() && !is_sep(b[i] as char) {
                 i += 1;
@@ -39,8 +36,6 @@ pub(crate) fn volume_name(path: &str) -> &str {
     ""
 }
 
-/// `filepath.Clean`, enough for the absolute paths and the `.`/`..` handling
-/// the library uses. Forward slashes are normalised to `SEP` first.
 pub(crate) fn clean(path: &str) -> String {
     if path.is_empty() {
         return ".".to_string();
@@ -81,7 +76,6 @@ pub(crate) fn clean(path: &str) -> String {
     out
 }
 
-/// `filepath.Dir`.
 pub(crate) fn dir(path: &str) -> String {
     let vol = volume_name(path);
     let b = path.as_bytes();
@@ -96,7 +90,6 @@ pub(crate) fn dir(path: &str) -> String {
     format!("{vol}{d}")
 }
 
-/// `filepath.Base`.
 pub(crate) fn base(path: &str) -> String {
     if path.is_empty() {
         return ".".to_string();
@@ -118,7 +111,6 @@ pub(crate) fn base(path: &str) -> String {
     path[i..end].to_string()
 }
 
-/// `filepath.Ext`.
 pub(crate) fn ext(path: &str) -> String {
     let b = path.as_bytes();
     let mut i = b.len();
@@ -131,7 +123,6 @@ pub(crate) fn ext(path: &str) -> String {
     String::new()
 }
 
-/// `filepath.Join`.
 pub(crate) fn join(parts: &[&str]) -> String {
     for (i, e) in parts.iter().enumerate() {
         if !e.is_empty() {
@@ -142,8 +133,6 @@ pub(crate) fn join(parts: &[&str]) -> String {
     String::new()
 }
 
-/// `normalizeScanDir`: `filepath.Clean` plus lower-casing on Windows, so the
-/// same folder never gets two records under different spellings.
 pub(crate) fn normalize_scan_dir(dir: &str) -> String {
     let c = clean(dir);
     if cfg!(windows) { c.to_lowercase() } else { c }

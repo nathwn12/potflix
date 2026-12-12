@@ -20,8 +20,6 @@ fn series_query(title: &str, season: i64, episode: i32) -> Query {
     }
 }
 
-/// The search-then-details round trip maps name/year/cover/synopsis and the
-/// season-qualified episode table.
 #[test]
 fn episodate_finds_series_by_validated_title() {
     let server = FakeServer::start(|req: &Request| match req.path.as_str() {
@@ -61,7 +59,6 @@ fn episodate_finds_series_by_validated_title() {
     );
 }
 
-/// A low-confidence best is a definitive miss, never a wrong show.
 #[test]
 fn episodate_low_confidence_is_miss() {
     let server = FakeServer::start(|req: &Request| match req.path.as_str() {
@@ -80,14 +77,6 @@ fn episodate_low_confidence_is_miss() {
     assert!(got.is_none(), "got = {got:?}");
 }
 
-/// LIVE: the real Episodate endpoint answers the full Re:ZERO title with the
-/// main series record, its synopsis, its cover and a named episode table.
-/// Real network, real input; a mock proves nothing here.
-///
-/// Named reading: the short query `re zero` title-validates against the
-/// `Break Time` spinoff (a genuine Re:Zero entry the matcher ranks first),
-/// so the live round trip uses the full title, which only the main series
-/// fully covers.
 #[test]
 #[ignore = "live network; run with --ignored"]
 fn episodate_live_rezero_round_trip() {

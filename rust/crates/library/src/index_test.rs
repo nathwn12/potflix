@@ -110,8 +110,6 @@ fn unchanged_file_fast_path() {
     assert_eq!(st2.unchanged, st2.files);
 }
 
-/// Forces a directory's mtime forward (Windows: create a probe file then drop
-/// it, which bumps the parent mtime).
 fn set_dir_mtime(dir: &str, _t: std::time::SystemTime) {
     let probe = crate::pathutil::join(&[dir, ".probe-mtime"]);
     let _ = std::fs::write(&probe, "x");
@@ -205,10 +203,6 @@ fn file_record_query_round_trip() {
     }
 }
 
-/// The stored columns of a folder-context episode are a filename-only parse;
-/// the rebuild must recover show/season from the stored path exactly as the live
-/// path does (`resolve_query`), or an index written by an older parser never
-/// repairs.
 #[test]
 fn file_record_query_rebuilds_folder_context() {
     let _rx = ResolverScope::new();
@@ -226,8 +220,6 @@ fn file_record_query_rebuilds_folder_context() {
     assert!(!q.absolute, "a season-folder query is not absolute");
 }
 
-/// An unusable (empty or blank) stored path still reads the stored columns: the
-/// rebuild never invents folder context it does not have.
 #[test]
 fn file_record_query_empty_path_falls_back_to_stored_columns() {
     let _rx = ResolverScope::new();
@@ -353,11 +345,9 @@ fn index_store_load_time() {
     let _ = Options::default();
 }
 
-/// The store record's `files` is Go `int` (64-bit): a value above `i32::MAX`
-/// must encode and decode unchanged, not negative, and never clamp to zero.
 #[test]
 fn folder_record_files_above_i32_max_round_trips() {
-    let big = 1_i64 << 31; // 2147483648
+    let big = 1_i64 << 31;
     let rec = FolderRecord {
         fingerprint: "fp".to_string(),
         names_hash: "nh".to_string(),
@@ -374,7 +364,6 @@ fn folder_record_files_above_i32_max_round_trips() {
     assert_eq!(got, rec);
 }
 
-/// End-to-end store round-trip: write `files = 1<<31`, reopen, read it back.
 #[test]
 fn store_round_trip_files_above_i32_max() {
     let dir = temp_dir("bigfiles");
@@ -390,12 +379,9 @@ fn store_round_trip_files_above_i32_max() {
     assert_eq!(rec.files, big, "store round-trip clamped files");
 }
 
-/// The store record's `season`/`episode`/`year` are Go `int` (64-bit,
-/// `go\internal\library\index.go:127-129`): a value above `i32::MAX` must
-/// encode and decode unchanged, not negative and not clamped to zero.
 #[test]
 fn file_record_season_above_i32_max_round_trips() {
-    let big = 1_i64 << 31; // 2147483648
+    let big = 1_i64 << 31;
     let rec = FileRecord {
         path: "D:\\lib\\Show.S01E01.mkv".into(),
         name: "Show.S01E01.mkv".into(),
@@ -418,7 +404,6 @@ fn file_record_season_above_i32_max_round_trips() {
     assert_eq!(got, rec);
 }
 
-/// End-to-end store round-trip: write `season = 1<<31`, reopen, read it back.
 #[test]
 fn store_round_trip_season_above_i32_max() {
     let dir = temp_dir("bigseason");
@@ -443,13 +428,6 @@ fn store_round_trip_season_above_i32_max() {
     assert_eq!(rec.season, big, "store round-trip clamped season");
 }
 
-/// Extra, non-committed signal: the REAL Go-written multi-MB store at
-/// `%LOCALAPPDATA%\Potflix\library.idx`, the same file `meta_idx_probe`
-/// (`crates\store\src\tests.rs`) probes for `meta.idx`. Read-only -- the path is
-/// derived from `migration_parity_real_index`'s resolution, `store::inspect`
-/// never writes or truncates, and every record payload is decoded into the
-/// library's own record types. `cargo test -p library --release -- --ignored
-/// --nocapture library_idx_probe`.
 #[test]
 #[ignore = "reads the owner's real cache read-only; run explicitly with --ignored"]
 fn library_idx_probe() {

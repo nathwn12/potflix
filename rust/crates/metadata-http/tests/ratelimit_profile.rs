@@ -5,10 +5,6 @@ use metadata_http::{
     set_rate_profile,
 };
 
-/// Proves the three named profiles map onto the known hosts with the
-/// published intervals as the floor (asserted on the five published ones): turbo is exactly the published values,
-/// balanced is 2x, gentle is 4x. Turbo is the default: unknown or empty
-/// profiles yield turbo, and an unknown host stays ungated in every profile.
 #[test]
 fn rate_profile_mapping() {
     let cases = [

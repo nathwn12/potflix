@@ -11,8 +11,6 @@ use crate::testsupport::{FakeServer, Request, Response, TempDir, http_client, re
 const SEARCH: &str = r#"{"pagination":{"last_visible_page":1,"has_next_page":false,"current_page":1},"data":[{"mal_id":20,"url":"https://myanimelist.net/anime/20/Naruto","title":"Naruto","title_english":"Naruto","year":2002,"synopsis":"A young ninja chases his dream.","duration":"23 min per ep","images":{"jpg":{"image_url":"https://cdn.myanimelist.net/images/anime/20.jpg","large_image_url":"https://cdn.myanimelist.net/images/anime/20l.jpg"}},"genres":[{"name":"Action"}],"members":3000000,"episodes":220}]}"#;
 const EPISODES: &str = r#"{"pagination":{"last_visible_page":1,"has_next_page":false},"data":[{"mal_id":1,"title":"Enter: Naruto Uzumaki!","synopsis":"The pilot.","url":"https://myanimelist.net/anime/20/Naruto/episode/1","duration":1427},{"mal_id":2,"title":"My Name is Konohamaru!","synopsis":"The second.","url":"https://myanimelist.net/anime/20/Naruto/episode/2","duration":1414}]}"#;
 
-/// A fake Tenrai API serving the canned search/episodes pair, recording every
-/// request path so a test can prove the episode leg was never touched.
 fn fake_api(paths: Arc<Mutex<Vec<String>>>) -> FakeServer {
     FakeServer::start(move |req: &Request| {
         paths.lock().unwrap().push(req.path.clone());
@@ -37,8 +35,6 @@ fn anime_query(title: &str, year: i32, episode: i32) -> Query {
     }
 }
 
-/// The search-then-episodes round trip maps title/year/genres/poster, and the
-/// resolver carries the number-exact episode title.
 #[test]
 fn tenrai_finds_anime_by_validated_title() {
     let paths: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
@@ -80,8 +76,6 @@ fn tenrai_finds_anime_by_validated_title() {
     );
 }
 
-/// The iTunes failure, inverted: a search whose best title does not match the
-/// query is a definitive miss, and the episode leg is never fetched.
 #[test]
 fn tenrai_rejects_wrong_title_without_episode_fetch() {
     let paths: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
@@ -110,9 +104,6 @@ fn tenrai_rejects_wrong_title_without_episode_fetch() {
     );
 }
 
-/// Year NEVER rejects: a known query year that disagrees with the pick still
-/// answers with the essentials -- the episode leg IS fetched and the pick's
-/// year rides along as a display field.
 #[test]
 fn tenrai_year_mismatch_still_answers() {
     let paths: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
@@ -134,7 +125,6 @@ fn tenrai_year_mismatch_still_answers() {
     );
 }
 
-/// A movie query is self-gated before the wire: no request, definitive miss.
 #[test]
 fn tenrai_gates_movies_without_network() {
     let paths: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
@@ -157,9 +147,6 @@ fn tenrai_gates_movies_without_network() {
     );
 }
 
-/// DBS 2026 regression (measured 2026-10-15): the search ranks mal30694
-/// (2015, far more members) first for `dragon ball super`, but a 2026 query
-/// must land on mal63367.
 #[test]
 fn tenrai_year_prefers_beerus_over_2015_series() {
     let server = FakeServer::start(|req: &Request| {
@@ -188,9 +175,6 @@ fn tenrai_year_prefers_beerus_over_2015_series() {
     assert_eq!(media.year, 2026);
 }
 
-/// LIVE: the real Tenrai endpoint answers `Naruto` with year, genres, poster
-/// and the absolute episode-1 title. Real network, real input; a mock proves
-/// nothing here.
 #[test]
 #[ignore = "live network; run with --ignored"]
 fn tenrai_live_naruto_round_trip() {
@@ -222,9 +206,6 @@ fn tenrai_live_naruto_round_trip() {
     );
 }
 
-/// AoT regression (measured 2026-10-15): ranking by the english-first display
-/// name alone scores the main series ("Attack on Titan") 0 against a romaji
-/// query, so a romaji-named special wins. The `title` alias must count.
 #[test]
 fn tenrai_romaji_query_selects_main_series() {
     let server = FakeServer::start(|req: &Request| {

@@ -14,8 +14,6 @@ const STABLE_COVER: &str =
     "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx206814-AbCdEfGh.jpg";
 const SECOND_COVER: &str = "https://images.metahub.space/poster/large/tt1234567/img";
 
-/// A 396-char signed Backblaze-style URL, mirroring live Kitsu id 50497
-/// (`posterImage.original` with `Expires=900`).
 fn signed_artwork() -> String {
     let mut url = String::from(
         "https://f000.backblazeb2.com/file/kitsu-prod/50497.jpg?Expires=900&X-Amz-Signature=",
@@ -41,9 +39,6 @@ fn beerus_query() -> Query {
     }
 }
 
-/// A complete (episode + synopsis) winner, so the chain settles on it
-/// immediately. The source is named `tvmaze` so it outranks the fakes and
-/// every call counted below is the backfill itself.
 fn winner_media(source: &str, title: &str, year: i32, artwork: String, kind: Kind) -> Media {
     let episodes = if kind == Kind::MOVIE {
         Vec::new()
@@ -105,8 +100,6 @@ fn hit(source: &str, title: &str, artwork: &str, year: i32) -> FakeSource {
     )
 }
 
-/// The chain winner plus the providers it may backfill from. Counters are in
-/// the same order as `extras`, so a test can prove which provider ran.
 fn run(
     dir: &TempDir,
     winner: FakeSource,
@@ -127,9 +120,6 @@ fn run(
     (q, res, counters)
 }
 
-/// A signed TV winner with a Cinemeta hit: the TV rank runs, adopts that
-/// cover, and the AniList provider (outside the TV rank) is never asked. The
-/// persisted entry carries the adopted cover too.
 #[test]
 fn backfill_replaces_signed_artwork_with_the_ranked_cover() {
     let dir = TempDir::new();
@@ -160,9 +150,6 @@ fn backfill_replaces_signed_artwork_with_the_ranked_cover() {
     );
 }
 
-/// Every rejection on the TV leg leaves the signed winner artwork untouched:
-/// a miss, a different title, a different year, an absent cover, a dead
-/// scheme, an oversized URL and a short signed URL.
 #[test]
 fn bad_fallback_answers_leave_artwork_untouched() {
     let cases = [
@@ -212,7 +199,6 @@ fn bad_fallback_answers_leave_artwork_untouched() {
     }
 }
 
-/// A usable winner (short, unsigned http cover) makes no fallback call at all.
 #[test]
 fn backfill_usable_artwork_makes_no_fallback_call() {
     let dir = TempDir::new();
@@ -231,8 +217,6 @@ fn backfill_usable_artwork_makes_no_fallback_call() {
     );
 }
 
-/// A provider error moves to the next ranked provider. The anime rank has
-/// room for it: AniList (winner) -> Tenrai (error) -> Kitsu (cover).
 #[test]
 fn provider_error_falls_through_to_the_next_provider() {
     let dir = TempDir::new();
@@ -256,8 +240,6 @@ fn provider_error_falls_through_to_the_next_provider() {
     );
 }
 
-/// The movie rank starts at Cinemeta (the winner's own source) and falls to
-/// AniList; the winner identity stays unchanged.
 #[test]
 fn movie_rank_uses_anilist_after_cinemeta() {
     let dir = TempDir::new();
@@ -275,8 +257,6 @@ fn movie_rank_uses_anilist_after_cinemeta() {
     );
 }
 
-/// The alias rule from `chain_aliases` lets a franchise-head title lend its
-/// cover to the full ` -Subtitle` winner title.
 #[test]
 fn alias_title_match_lends_a_cover() {
     let dir = TempDir::new();
@@ -302,8 +282,6 @@ fn alias_title_match_lends_a_cover() {
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
 
-/// Three ranked extras is the hard bound: the anime provider list ends at
-/// TVmaze, and a fourth, unranked provider is never consulted.
 #[test]
 fn backfill_attempts_are_bounded() {
     let dir = TempDir::new();
@@ -320,7 +298,6 @@ fn backfill_attempts_are_bounded() {
     assert!(res.found, "lookup = {res:?}");
     assert_eq!(res.artwork, signed_artwork(), "no provider had a cover");
     for (i, calls) in calls.iter().enumerate() {
-        // TVmaze also runs once in the chain before the AniList winner.
         let want = match i {
             0 | 1 => 1,
             2 => 2,
@@ -334,7 +311,6 @@ fn backfill_attempts_are_bounded() {
     }
 }
 
-/// A cancelled scope stops the backfill before any extra provider is asked.
 #[test]
 fn cancelled_backfill_makes_no_fallback_call() {
     let dir = TempDir::new();
@@ -357,8 +333,6 @@ fn cancelled_backfill_makes_no_fallback_call() {
         "no call under cancellation"
     );
 }
-/// A resolver whose art-only list differs from its title chain. The dormant
-/// fake is NOT in `sources`, so any call to it can only come from backfill.
 fn resolver_with_art(
     dir: &TempDir,
     sources: Vec<Arc<dyn crate::resolver::Source>>,
@@ -376,8 +350,6 @@ fn resolver_with_art(
 const ANN_COVER: &str = "https://cdn.animenewsnetwork.com/thumbnails/fit200x200/encyc/A13-15.jpg";
 const EPISODATE_COVER: &str = "https://static.episodate.com/images/tv-show/full/65859.jpg";
 
-/// The same dormancy rule for TV: EpisoDate is ranked between TVmaze and
-/// Cinemeta, so it supplies a cover before Cinemeta is asked.
 #[test]
 fn dormant_episodate_supplies_tv_art_before_cinemeta() {
     let dir = TempDir::new();
@@ -400,8 +372,6 @@ fn dormant_episodate_supplies_tv_art_before_cinemeta() {
     assert_eq!(cm_calls.load(Ordering::SeqCst), 0, "Cinemeta not reached");
 }
 
-/// ANN is the last anime art rank before TVmaze: a usable
-/// ANN cover wins and TVmaze is never asked.
 #[test]
 fn ann_art_rank_precedes_tvmaze() {
     let dir = TempDir::new();
@@ -430,8 +400,6 @@ fn ann_art_rank_precedes_tvmaze() {
     assert_eq!(tv_calls.load(Ordering::SeqCst), 0, "TVmaze not reached");
 }
 
-/// Four extras is the hard bound even with every art-only source present:
-/// the unranked Cinemeta cover behind the anime rank is never consulted.
 #[test]
 fn art_attempts_stay_bounded_with_all_dormant_sources() {
     let dir = TempDir::new();
@@ -479,7 +447,6 @@ fn art_attempts_stay_bounded_with_all_dormant_sources() {
     );
 }
 
-/// Cancellation still ends the art walk before a dormant source is asked.
 #[test]
 fn cancelled_art_walk_skips_dormant_source() {
     let dir = TempDir::new();

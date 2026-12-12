@@ -353,7 +353,7 @@ fn real_main(cancel: &Cancel, args: &[String], out: &mut dyn Write, err: &mut dy
             }
         }
         let prefetch: std::collections::HashMap<String, String> = status_by_key.clone();
-        let counts = Arc::new(Mutex::new((0i32, 0i32, 0i32))); // fetched, notfound, failed
+        let counts = Arc::new(Mutex::new((0i32, 0i32, 0i32)));
         for g in &groups {
             let st = prefetch.get(&g.key).map(|s| s.as_str()).unwrap_or("");
             match st {

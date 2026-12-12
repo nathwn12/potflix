@@ -12,17 +12,14 @@ use crate::artwork::{cap_synopsis, strip_html};
 use crate::serdeutil::null_default;
 use crate::urlutil::query_escape;
 
-/// The provider's default host.
 pub const EPISODATE_DEFAULT_BASE: &str = "https://www.episodate.com";
 
-/// `episodateSource`.
 pub struct EpisodateSource {
     base: String,
     client: HttpClient,
 }
 
 impl EpisodateSource {
-    /// A source pointed at `base` (`""` means [`EPISODATE_DEFAULT_BASE`]).
     pub fn new(base: impl Into<String>, client: HttpClient) -> EpisodateSource {
         EpisodateSource {
             base: base.into(),
@@ -100,9 +97,6 @@ struct EpisodateDetailsResp {
 }
 
 impl EpisodateSource {
-    /// One validated search pick: the title-ranked best, with a known query
-    /// year preferring any challenger that both carries it and fully covers
-    /// the query title. `Ok(None)` is a definitive miss. Year never gates.
     fn pick(&self, cancel: &Cancel, q: &Query) -> Result<Option<EpisodateHit>, Error> {
         let search_url = format!(
             "{}/api/search?q={}",
@@ -151,7 +145,6 @@ impl EpisodateSource {
         Ok(Some(entries[take].clone()))
     }
 
-    /// The show record (with the episode table) for a validated pick.
     fn details(
         &self,
         cancel: &Cancel,
@@ -177,9 +170,6 @@ impl crate::resolver::Source for EpisodateSource {
         "episodate"
     }
 
-    /// `Find`: series only (movies never reach the TV-only Episodate legs
-    /// through the resolver, and a series-only source self-gates a ruled-out
-    /// kind before touching the wire).
     fn find(&self, cancel: &Cancel, q: &Query) -> Result<Option<Media>, Error> {
         if q.kind == Kind::MOVIE || q.title.is_empty() {
             return Ok(None);

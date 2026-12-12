@@ -57,8 +57,6 @@ fn title_similarity_exact_and_range() {
     }
 }
 
-/// TVmaze ranked the spinoff (weight 80) above the main show (weight 98);
-/// similarity must land them in one tie group so weight decides.
 #[test]
 fn pick_best_show_re_zero() {
     let mut cands = vec![
@@ -121,7 +119,6 @@ fn pick_best_show_unrelated() {
     );
 }
 
-/// Equal-similarity ties break by Weight, then by EpisodeCount.
 #[test]
 fn pick_best_show_tie_breaks() {
     let by_weight = vec![
@@ -158,9 +155,6 @@ fn pick_best_show_tie_breaks() {
     assert_eq!(best.name, "Show Beta");
 }
 
-/// An entry's romaji alias scores like its display name: a romaji query
-/// finds the English-titled main series instead of a romaji-named special,
-/// and the exact-alias rule excludes the near-matching special.
 #[test]
 fn pick_best_show_scores_aliases() {
     let cands = vec![
@@ -181,9 +175,6 @@ fn pick_best_show_scores_aliases() {
     assert_eq!(best.name, "Attack on Titan");
 }
 
-/// Defect 6: sequel numerals fold (`Rocky 2` ≡ `Rocky II`) and unspaced
-/// scripts get partial credit above the 0.5 floor (`你好，李焕英` ≡
-/// `你好李焕英`).
 #[test]
 fn sequel_numerals_fold_and_unspaced_cjk_scores() {
     assert_eq!(
@@ -207,9 +198,6 @@ fn sequel_numerals_fold_and_unspaced_cjk_scores() {
     assert_eq!(best.name, "你好，李焕英");
 }
 
-/// Reversed units must not score as identical, and a short query in a
-/// much longer candidate must score below the old 0.75 containment value
-/// and lose to a closer candidate.
 #[test]
 fn reversed_order_and_long_containment() {
     let identical = title_similarity("你好", "你好");

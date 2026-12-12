@@ -1,7 +1,5 @@
 use crate::types::{Kind, Query};
 
-/// `alternateQuery` derives the fallback query. `None` mirrors Go's
-/// `(Query{}, false)`.
 pub fn alternate_query(q: &Query) -> Option<Query> {
     if q.kind != Kind::SERIES {
         return None;

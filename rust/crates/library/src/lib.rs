@@ -43,13 +43,11 @@ use scanindex::{
 pub(crate) use scanindex::load_scan_index;
 
 pub(crate) const LOOKUP_TIMEOUT: Duration = Duration::from_secs(120);
-/// `defaultConcurrency` bounds concurrent fetches.
 pub(crate) const DEFAULT_CONCURRENCY: usize = 3;
 
 pub(crate) const CHECKPOINT_EVERY_FOLDERS: usize = 50;
 pub(crate) const CHECKPOINT_EVERY_INTERVAL: Duration = Duration::from_secs(2);
 
-/// The video extensions the walk collects.
 pub(crate) fn is_video_ext(ext: &str) -> bool {
     matches!(
         ext.to_lowercase().as_str(),
@@ -71,7 +69,6 @@ pub(crate) fn file_exists(path: &str) -> bool {
     std::fs::metadata(path).is_ok()
 }
 
-/// The crate's error: a message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Error {
     message: String,
@@ -97,12 +94,10 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// A resolver factory; tests replace the production one to inject fake sources.
 pub(crate) type ResolverFactory = Arc<dyn Fn(&str) -> metadata::Resolver + Send + Sync>;
 
 static RESOLVER_FACTORY: Mutex<Option<ResolverFactory>> = Mutex::new(None);
 
-/// Builds the scan resolver; tests may replace the factory.
 pub(crate) fn new_resolver(cache_dir: &str) -> metadata::Resolver {
     if let Some(f) = RESOLVER_FACTORY
         .lock()
@@ -127,7 +122,6 @@ pub(crate) fn set_resolver_factory(f: Option<ResolverFactory>) -> Option<Resolve
     )
 }
 
-/// The per-file parser seam; tests replace it to count re-parses.
 pub(crate) type ParseFn = fn(&str, &str) -> Query;
 
 static PARSE_OVERRIDE: Mutex<Option<ParseFn>> = Mutex::new(None);
@@ -153,7 +147,6 @@ pub(crate) fn set_parse_override(f: Option<ParseFn>) -> Option<ParseFn> {
     )
 }
 
-/// One walked entry's filesystem identity (the fields the library reads).
 #[derive(Clone, Debug, Default)]
 pub struct WalkEntry {
     pub name: String,
@@ -163,14 +156,12 @@ pub struct WalkEntry {
     pub info_ok: bool,
 }
 
-/// What a walk callback asks the walker to do.
 pub enum WalkResult {
     Continue,
     SkipDir,
     Fail(std::io::Error),
 }
 
-/// The walk callback: `(path, entry, err)` for each visited entry.
 pub(crate) type WalkCb<'a> =
     dyn FnMut(&str, Option<&WalkEntry>, Option<&std::io::Error>) -> WalkResult + 'a;
 
@@ -223,7 +214,6 @@ fn cancelled_io() -> std::io::Error {
     std::io::Error::new(std::io::ErrorKind::Interrupted, "cancelled")
 }
 
-/// The real walker: `filepath.WalkDir` semantics, entries sorted by name.
 pub(crate) fn real_walk_dir(root: &str, cb: &mut WalkCb<'_>) -> std::io::Result<()> {
     match std::fs::symlink_metadata(root) {
         Err(e) => match cb(root, None, Some(&e)) {
@@ -285,7 +275,6 @@ fn walk_rec(path: &str, entry: &WalkEntry, cb: &mut WalkCb<'_>) -> std::io::Resu
     Ok(())
 }
 
-/// `Stats` tallies one Scan run.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Stats {
     pub keys: i64,
@@ -315,7 +304,6 @@ pub struct Stats {
     pub needs_repair: i64,
 }
 
-/// `Progress` is one live scan update.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Progress {
     pub done: i64,
@@ -334,10 +322,8 @@ pub struct Progress {
     pub folders_skipped: i64,
 }
 
-/// The live progress callback (invoked from worker threads).
 pub type ProgressFn = Arc<dyn Fn(Progress) + Send + Sync>;
 
-/// `Options` configures `scan_with_options`.
 #[derive(Clone, Default)]
 pub struct Options {
     pub dirs: Vec<String>,
@@ -350,13 +336,11 @@ pub struct Options {
     pub app_version: String,
 }
 
-/// `CollectFiles` walks each root recursively for video files.
 pub fn collect_files(roots: &[String], limit: i32) -> (Vec<String>, i64, Option<Error>) {
     let (files, denied, _cancelled, err) = collect_files_generic(None, roots, limit);
     (files, denied, err)
 }
 
-/// `CollectFilesWithContext`.
 pub fn collect_files_with_context(
     cancel: &Cancel,
     roots: &[String],
@@ -456,7 +440,6 @@ fn collect_files_generic(
     (files, denied, cancelled, None)
 }
 
-/// `Walk` calls `f` once per video file under `dirs`, in lexical walk order.
 pub fn walk(dirs: &[String], mut f: impl FnMut(&str) -> Result<(), Error>) -> Result<(), Error> {
     let (files, _, err) = collect_files(dirs, 0);
     if let Some(err) = err {
@@ -468,7 +451,6 @@ pub fn walk(dirs: &[String], mut f: impl FnMut(&str) -> Result<(), Error>) -> Re
     Ok(())
 }
 
-/// `DedupeKey` is the resolver's cache identity for one query.
 pub fn dedupe_key(q: &Query) -> String {
     format!(
         "{}|{}|{}|{}|{}|{}",
@@ -481,7 +463,6 @@ pub fn dedupe_key(q: &Query) -> String {
     )
 }
 
-/// One walked file's parsed query.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FilePlan {
     pub path: String,
@@ -490,7 +471,6 @@ pub struct FilePlan {
     pub skipped: bool,
 }
 
-/// One unique query shared by one or more files.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Group {
     pub key: String,
@@ -498,7 +478,6 @@ pub struct Group {
     pub paths: Vec<String>,
 }
 
-/// Parses every file and dedupes non-Unknown queries into groups.
 pub fn build_plan(files: &[String]) -> (Vec<FilePlan>, Vec<Group>) {
     let mut plans = Vec::with_capacity(files.len());
     let mut groups: Vec<Group> = Vec::new();
@@ -536,17 +515,13 @@ pub fn build_plan(files: &[String]) -> (Vec<FilePlan>, Vec<Group>) {
     (plans, groups)
 }
 
-/// `LookupFunc` resolves one unique query.
 pub type LookupFn<'a> =
     dyn Fn(&Cancel, &Query) -> Result<metadata::Resolution, metadata::Error> + Send + Sync + 'a;
 
-/// The per-key completion callback `FetchAll` invokes from a worker.
 pub type OnDone<'a> = dyn Fn(&Group, FetchResult) + Send + Sync + 'a;
 
-/// The per-file listener an indexed walk installs on its enumeration.
 pub(crate) type OnFile<'a> = dyn Fn(&str, i64, i64) + 'a;
 
-/// One unique key's verdict.
 #[derive(Clone, Debug, Default)]
 pub struct FetchResult {
     pub res: metadata::Resolution,
@@ -579,7 +554,6 @@ impl RateGate {
     }
 }
 
-/// `FetchAll` calls `lookup` once per unique group with bounded concurrency.
 pub fn fetch_all(
     cancel: &Cancel,
     groups: &[Group],
@@ -646,7 +620,6 @@ pub fn fetch_all(
     out.into_inner().unwrap()
 }
 
-/// `Scan` walks dirs for video files and resolves each unique query.
 pub fn scan(
     cancel: &Cancel,
     dirs: &[String],
@@ -666,7 +639,6 @@ pub fn scan(
     )
 }
 
-/// A fresh tier-1 names hash (one `read_dir`, names sorted).
 fn fresh_names_hash(dir: &str, mod_nanos: i64) -> std::io::Result<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir)?
         .collect::<Result<Vec<_>, _>>()?
@@ -677,7 +649,6 @@ fn fresh_names_hash(dir: &str, mod_nanos: i64) -> std::io::Result<String> {
     Ok(hash_names(mod_nanos, names.len(), &names))
 }
 
-/// A fresh tier-2 fingerprint (one `read_dir` plus fresh stats).
 fn fresh_fingerprint(dir: &str, mod_nanos: i64) -> std::io::Result<String> {
     let mut entries: Vec<std::fs::DirEntry> = std::fs::read_dir(dir)?.collect::<Result<_, _>>()?;
     entries.sort_by_key(|e| e.file_name());
@@ -710,20 +681,17 @@ fn fresh_fingerprint(dir: &str, mod_nanos: i64) -> std::io::Result<String> {
     Ok(hash_fingerprint(mod_nanos, &fps))
 }
 
-/// One visited directory's walk-time hash identities.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct WalkDirInfo {
     pub names_hash: String,
     pub fingerprint: String,
 }
 
-/// One collect pass's per-directory hash state, keyed by normalized dir.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ScanWalk {
     pub dirs: HashMap<String, WalkDirInfo>,
 }
 
-/// One collect pass's outcome.
 #[derive(Default)]
 pub(crate) struct CollectOutcome {
     pub files: Vec<String>,
@@ -738,8 +706,6 @@ pub(crate) struct CollectOutcome {
     pub cancelled: bool,
 }
 
-/// `collectIndexed` walks each root for video files, consulting `ix` when
-/// enabled.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn collect_indexed(
     cancel: &Cancel,
@@ -930,7 +896,6 @@ pub(crate) fn collect_indexed(
     }
 }
 
-/// The outcome of an index-aware walk.
 #[derive(Default)]
 pub struct CollectResult {
     pub files: Vec<String>,
@@ -942,7 +907,6 @@ pub struct CollectResult {
     pub denied: i64,
 }
 
-/// `CollectIndexedWithContext` is `CollectIndexed` with a cancellable context.
 pub fn collect_indexed_with_context(
     cancel: &Cancel,
     roots: &[String],
@@ -995,8 +959,6 @@ pub fn collect_indexed_with_context(
     (out, outcome.cancelled, None)
 }
 
-/// `CollectIndexed` walks roots with the two-tier index skip when `use_index`
-/// is set.
 pub fn collect_indexed_public(
     roots: &[String],
     cache_dir: &str,
@@ -1018,7 +980,6 @@ pub fn collect_indexed_public(
     }
 }
 
-/// `RecordScan` re-records every visited dir from an indexed walk.
 pub fn record_scan(
     index_path: &str,
     visited: &[String],
@@ -1067,7 +1028,6 @@ pub(crate) fn record_index(
     );
 }
 
-/// `recordIndexKeys` re-records every visited dir, verifying fail-closed.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn record_index_keys(
     ix: &ScanIndex,
@@ -1296,7 +1256,6 @@ fn rec_count(
     Some(total)
 }
 
-/// `cachedDir` memoizes one `read_dir` per directory for one recordIndex pass.
 #[derive(Default)]
 struct CachedDir {
     lists: HashMap<String, Vec<(String, bool)>>,
@@ -1383,7 +1342,6 @@ fn sub(a: i32, b: i32) -> i32 {
     a - b
 }
 
-/// `ScanWithOptions` is `Scan` with an opt-in folder index.
 pub fn scan_with_options(cancel: &Cancel, opts: Options) -> Result<Stats, Error> {
     if opts.use_index && !opts.index_path.is_empty() {
         return scan::scan_indexed(cancel, &opts);

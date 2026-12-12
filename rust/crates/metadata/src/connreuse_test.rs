@@ -5,10 +5,6 @@ use metadata_http::http::{HttpClient, decode_capped};
 
 use crate::testsupport::{FakeServer, Request, Response};
 
-/// `TestDecodeCappedReusesConnection`: N sequential `fetchGet`+`decodeCapped`
-/// round trips from one shared client against the same host must reuse ONE TCP
-/// connection. The server pads its JSON with 64 KB of trailing whitespace, so
-/// only the bounded post-decode drain returns the connection to the pool.
 #[test]
 fn decode_capped_reuses_connection() {
     const PAD: usize = 64 << 10;

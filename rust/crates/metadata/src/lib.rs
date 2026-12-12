@@ -77,41 +77,28 @@ pub use searchcache::{
     search_cache_get, search_cache_put,
 };
 
-/// The text of Go's `ErrLookupUnavailable` sentinel.
 pub const LOOKUP_UNAVAILABLE_MESSAGE: &str = "metadata lookup unavailable";
 
-/// The crate's error type: Go's `error` return, with the one distinction this
-/// package's callers must make preserved as a variant rather than a sentinel
-/// value they could compare against the wrong thing.
 #[derive(Debug, Clone)]
 pub enum Error {
-    /// A transient provider failure (timeout, 429, DNS, outage): the lookup
-    /// could not be completed, so the outcome is unknown -- NOT a confirmed
-    /// miss. Go's `ErrLookupUnavailable`, wrapped around the cause.
     Unavailable(String),
-    /// The scope was cancelled or its deadline passed (`ctx.Err()`).
     Cancelled(CancelError),
-    /// Any other failure: transport, decode, store or filesystem.
     Other(String),
 }
 
 impl Error {
-    /// A transient failure carrying `message` (already sentinel-qualified).
     pub fn unavailable(message: impl Into<String>) -> Error {
         Error::Unavailable(message.into())
     }
 
-    /// Any non-transient failure.
     pub fn other(message: impl Into<String>) -> Error {
         Error::Other(message.into())
     }
 
-    /// `errors.Is(err, ErrLookupUnavailable)`.
     pub fn is_lookup_unavailable(&self) -> bool {
         matches!(self, Error::Unavailable(_))
     }
 
-    /// The message without the variant wrapper.
     pub fn message(&self) -> &str {
         match self {
             Error::Unavailable(m) | Error::Other(m) => m,

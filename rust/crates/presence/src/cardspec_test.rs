@@ -177,14 +177,6 @@ fn card_spec_cases() -> Vec<CardSpecCase> {
     ]
 }
 
-/// The safety gate for the Card view: for a table of inputs,
-/// `default_card_spec().render` must equal what `build_activity_resolved`
-/// produces today.
-///
-/// NOTE: this is a change-detector only (render calls `build_activity_resolved`
-/// for the default case), so preview-is-the-payload is proven separately by the
-/// card view's own wire test, which captures the real payload and asserts the
-/// preview equals it.
 #[test]
 fn card_spec_default_equivalence() {
     let def = default_card_spec();
@@ -200,10 +192,6 @@ fn card_spec_default_equivalence() {
     }
 }
 
-/// Breaks the tautology: instead of comparing render to `build_activity_resolved`
-/// (which render calls for the default case), it asserts hardcoded golden lines
-/// computed independently. If render drifts from the shipped output, this fails
-/// even though the change-detector above would still pass.
 #[test]
 fn card_spec_default_golden_independent() {
     let def = default_card_spec();
@@ -240,8 +228,6 @@ fn card_spec_default_golden_independent() {
     );
 }
 
-/// Proves no migration is needed: the zero value renders exactly the shipped
-/// default on every input.
 #[test]
 fn card_spec_zero_falls_back() {
     let zero = CardSpec::default();
@@ -269,7 +255,6 @@ fn card_spec_zero_falls_back() {
     }
 }
 
-/// Proves a stored typo can never reach the card.
 #[test]
 fn card_spec_unknown_falls_back() {
     let weird = CardSpec {
@@ -289,13 +274,6 @@ fn card_spec_unknown_falls_back() {
     }
 }
 
-/// Proves the stored preset sets stay small, fixed, and default-first
-/// (presets, not a template language). The stored Details value is Default
-/// only -- the `title`/`series` presets repeated the activity header (T5-B)
-/// and `episode` rendered byte-identical to Default for both kinds, so all
-/// three are retired (stored ids migrate; see
-/// `retired_details_ids_migrate_to_default`) and the Card view offers no
-/// Details row at all. States are unchanged.
 #[test]
 fn card_presets_small() {
     let (d, s) = card_presets();
@@ -319,11 +297,6 @@ fn card_presets_small() {
     }
 }
 
-/// The retired Details presets are gone from the stored set: it carries only
-/// Default (the per-kind default line: episode title for TV, synopsis for
-/// movies); `title`/`series` would repeat the activity header and `episode`
-/// rendered byte-identical to Default. The Card view offers no Details row.
-/// States keep all four presets.
 #[test]
 fn card_presets_drop_repeating_title_series_and_episode() {
     let (dets, states) = card_presets();
@@ -350,8 +323,6 @@ fn card_presets_drop_repeating_title_series_and_episode() {
     );
 }
 
-/// Proves every preset line stays within the 128-unit Discord cap and the paused
-/// marker survives where expected.
 #[test]
 fn card_spec_presets_capped() {
     let (dets, states) = card_presets();
@@ -402,11 +373,6 @@ fn java_units(s: &str) -> usize {
     s.encode_utf16().count()
 }
 
-/// Pins kind-driven line selection through the active preset: the movie branch
-/// (`is_movie`) appends the year on the series preset and keeps the base line on
-/// the episode preset (movies have no episodes); the series branch serves
-/// episodes; anime (`is_movie=false`, even with a year set) resolves through the
-/// series branch, never the movie one.
 #[test]
 fn card_spec_kind_adapt() {
     let run = Action {
@@ -587,16 +553,6 @@ fn card_spec_kind_adapt() {
     }
 }
 
-/// Pins the fill-ladder contract: a series state line blanks under `none`
-/// (Minimal) or when its final rung would repeat the header (the clean-title
-/// fallback equal to the header blanks to a deliberate one-line card,
-/// `"Paused"` when paused); a details line stays empty only when no rung may
-/// carry anything (series: no episode title and no filename episode name;
-/// movie: no synopsis/year/genres/length) -- never by repeating the header.
-/// `none` always hides, even with content and even when paused. The paused
-/// marker path is preserved: paused-with-content keeps the suffix, paused
-/// with nothing still reads "Paused" - except none, which hides even when
-/// paused.
 #[test]
 fn card_spec_empty_hide() {
     let run = Action {
@@ -758,13 +714,8 @@ fn card_spec_empty_hide() {
     }
 }
 
-/// Asserts one case's details line against an expectation derived from
-/// `res` alone -- the resolved title/year/episode fields -- with no call into
-/// the production composer, so the check cannot pass on the composer's own
-/// (possibly empty) output.
 fn assert_details_from_fixture(c: &CardSpecCase, preset: &str, got: &str) {
     let r = &c.res;
-    // A movie never carries a details line: no year, no genres, no title repeat.
     if r.is_movie {
         assert_eq!(got, "", "{} {preset}: movie details stay empty", c.name);
         return;
@@ -847,10 +798,6 @@ fn assert_details_from_fixture(c: &CardSpecCase, preset: &str, got: &str) {
     );
 }
 
-/// Asserts the default state line from `res` alone: a movie carries
-/// `<Genres> · <Runtime>` (plus the paused marker), a series that has an
-/// episode title carries `code · Episode`. A blank where those fields supply
-/// a value fails.
 fn assert_state_from_fixture(c: &CardSpecCase, got: &str) {
     const JOIN: &str = " \u{b7} ";
     let r = &c.res;
@@ -895,7 +842,6 @@ fn assert_state_from_fixture(c: &CardSpecCase, got: &str) {
     }
 }
 
-/// Proves the idle card keeps its shipped lines under any preset.
 #[test]
 fn card_spec_idle_stable() {
     let (dets, states) = card_presets();
@@ -923,7 +869,6 @@ fn card_spec_idle_stable() {
     }
 }
 
-/// The preset type is part of the public surface the Card view iterates.
 #[test]
 fn card_preset_type_is_public() {
     let p = CardPreset {
@@ -933,10 +878,6 @@ fn card_preset_type_is_public() {
     assert_eq!(p, CardPreset::clone(&p));
 }
 
-/// The stored JSON contract the app crate embeds as `Card presence.CardSpec`
-/// (`go\config.go:22-30`): Go's `json:"details,omitempty"` /
-/// `json:"state,omitempty"`. An empty line is omitted, an absent line loads as
-/// empty (and normalizes to the default on use).
 #[test]
 fn card_spec_serde_matches_go_omitempty() {
     assert_eq!(
@@ -966,13 +907,6 @@ fn card_spec_serde_matches_go_omitempty() {
     assert!(parsed.is_default(), "and normalizes to the default");
 }
 
-/// The default body lines are identity/playback only: a series state is code
-/// plus episode (never the synopsis, which rides the tooltip only when it is
-/// work-level), the movie details is year/genres and the movie state the
-/// runtime. Drives the real builder for a movie and
-/// a series, and the default spec must agree byte-for-byte with the builder on
-/// both. Also pins the tail: a bare movie default stays empty on both
-/// lines rather than repeating the title.
 #[test]
 fn default_state_carries_synopsis_for_series() {
     let run = Action {
@@ -1073,9 +1007,6 @@ fn default_state_carries_synopsis_for_series() {
     );
 }
 
-/// The explicitly chosen Synopsis preset still renders the synopsis inline --
-/// and the series default now agrees with it -- joined after the tag for a
-/// series, within the 72-unit [`STATE_SYNOPSIS_BUDGET`].
 #[test]
 fn synopsis_preset_renders_inline() {
     let run = Action {
@@ -1107,9 +1038,6 @@ fn synopsis_preset_renders_inline() {
     );
 }
 
-/// S3: the opt-in SYNOPSIS preset keeps the series synopsis-bearing line shape
-/// (clause cuts end on the word with an ellipsis). Movie state stays runtime
-/// only under the same preset: no synopsis reaches a movie body line.
 #[test]
 fn synopsis_preset_keeps_old_line_shapes() {
     let run = Action {
@@ -1171,18 +1099,6 @@ fn synopsis_preset_keeps_old_line_shapes() {
     );
 }
 
-/// The slot-completeness gate: over {series, anime, movie} x {full with
-/// synopsis, resolved without, partial (no genres/length), unresolved,
-/// nospace (300-char single token), cjk (CJK run), sentence (`x`x120 + ". " +
-/// `y`x20)} x {poster, no poster} x
-/// {playing, paused} x {each of the 4 details presets} x {each of the 4 state
-/// presets}, every slot of the composed card is non-empty for every preset
-/// except `none` (whose state hides), every line stays within its budget (128;
-/// 72 for a synopsis-bearing state), and a truncated line is always signalled:
-/// either a single trailing U+2026 whose body ends on a word character
-/// (pinned for the no-space and CJK cuts too) or a complete sentence keeping
-/// its own `.`/`!`/`?` terminator with no ellipsis. A line is never silently
-/// truncated.
 #[test]
 fn slot_completeness_gate() {
     const POSTER: &str = "https://example.com/poster.jpg";
@@ -1444,8 +1360,6 @@ fn slot_completeness_gate() {
                                 );
                             }
                             if kind.is_movie {
-                                // A movie state is runtime-only under every preset,
-                                // except `none`, which hides the line entirely.
                                 if spreset == CARD_STATE_NONE {
                                     assert!(
                                         card.state.is_empty(),
@@ -1563,10 +1477,6 @@ fn slot_completeness_gate() {
     }
 }
 
-/// Whether `state` carries the synopsis: the first distinctive synopsis word
-/// (longer than 3 chars, so "A"/"the" cannot false-positive) appears in it. A
-/// truncated single-token or CJK run carries only a prefix of its long word,
-/// so a missing whole word falls back to an 8-char prefix check.
 fn state_carries_synopsis(state: &str, synopsis: &str) -> bool {
     let Some(word) = synopsis.split_whitespace().find(|w| w.len() > 3) else {
         let flat: String = synopsis.split_whitespace().collect();
@@ -1583,11 +1493,6 @@ fn state_carries_synopsis(state: &str, synopsis: &str) -> bool {
     !prefix.is_empty() && state.contains(&prefix)
 }
 
-/// A gate line is never silently truncated: never three dots, never more than
-/// one ellipsis, and an ellipsis-terminated cut ends on a word character
-/// (never `,` `;` `:` `-` `–` `—` `·` or blank). A complete sentence keeping
-/// its own `.`/`!`/`?` with no ellipsis is the other valid signal; anything
-/// else must fit below its budget (at cap without a signal is a silent cut).
 fn assert_gate_cut(slot: &str, line: &str, budget: usize, ctx: &str) {
     assert!(
         !line.contains("..."),
@@ -1628,10 +1533,6 @@ fn assert_gate_cut(slot: &str, line: &str, budget: usize, ctx: &str) {
     );
 }
 
-/// A line shorter than its synopsis source must end signalled: either with a
-/// single U+2026 (trailing, or before the paused marker) whose body ends on a
-/// word character, or with a sentence terminator `.`/`!`/`?` and no ellipsis.
-/// A line that already carries its source whole needs no signal.
 fn assert_gate_signal(slot: &str, line: &str, synopsis: &str, ctx: &str) {
     let full: String = synopsis.split_whitespace().collect::<Vec<_>>().join(" ");
     if line == full || full.is_empty() {
@@ -1662,12 +1563,6 @@ fn assert_gate_signal(slot: &str, line: &str, synopsis: &str, ctx: &str) {
     );
 }
 
-/// T5-B (red first), extended to the retired Episode preset: a stored retired
-/// Details id migrates to the default line without touching anything else.
-/// `title`/`series` details become `default` (they repeated the header);
-/// `episode` becomes `default` (it rendered byte-identical to it for both
-/// kinds); kept ids, unknown ids and every state line survive byte-for-byte,
-/// so the migration can never lose an unrelated spec.
 #[test]
 fn retired_details_ids_migrate_to_default() {
     let migrated = |details: &str, state: &str| {
@@ -1700,10 +1595,6 @@ fn retired_details_ids_migrate_to_default() {
     assert_eq!(def(CARD_STATE_TAG).migrated(), def(CARD_STATE_TAG));
 }
 
-/// T5-B: the four kept line combos still compose through the real composer --
-/// the T4 TV shapes and the T5-A movie shapes. Series default, series
-/// episode+synopsis, movie default, movie synopsis state: no body line repeats
-/// the header title.
 #[test]
 fn kept_line_combos_compose_without_repeating_the_header() {
     const SERIES_RAW: &str = "Show.S01E02.Pilot.1080p.mkv - PotPlayer";

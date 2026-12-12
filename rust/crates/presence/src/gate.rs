@@ -4,59 +4,30 @@ use std::collections::VecDeque;
 use crate::clock::IntervalClock;
 use crate::{Activity, Button, abs64};
 
-/// HeartbeatMS re-pushes an otherwise-unchanged running card so any residual
-/// divergence self-corrects. It is not a rate-limit workaround (`gate.go:23`).
 pub const HEARTBEAT_MS: i64 = 30_000;
 
-/// DivergenceMS is how far the live position may differ from what the last-sent
-/// anchor predicts before the card is re-anchored at once (`gate.go:26`).
 pub const DIVERGENCE_MS: i64 = 2_000;
 
-/// DivergenceThrottleMS bounds divergence re-anchors to at most one per this
-/// interval, so a noisy position read cannot turn into a push burst
-/// (`gate.go:29`).
 pub const DIVERGENCE_THROTTLE_MS: i64 = 5_000;
 
-/// RateWindowMS is the sliding-window span for the Discord SDK payload guard:
-/// at most [`RATE_MAX_SENDS`] sends per window.
 pub const RATE_WINDOW_MS: i64 = 20_000;
 
-/// RateMaxSends is the documented Discord SDK payload limit per
-/// [`RATE_WINDOW_MS`].
 pub const RATE_MAX_SENDS: usize = 5;
 
-/// ReasonUnchanged: an event arrived but the payload is identical to the last
-/// sent card (a redundant emit) (`gate.go:36`).
 pub const REASON_UNCHANGED: &str = "unchanged";
 
-/// ReasonDebounce: a seek was held by the trailing-edge debounce and is waiting
-/// for the window to expire (`gate.go:39`).
 pub const REASON_DEBOUNCE: &str = "debounce";
 
-/// ReasonHeartbeatNotDue: the card is steady, divergence is within tolerance, and
-/// the heartbeat interval has not elapsed (`gate.go:42`).
 pub const REASON_HEARTBEAT_NOT_DUE: &str = "heartbeat-not-due";
 
-/// ReasonPaused: the paused card with this content was already sent and is
-/// parked; no further card is (re)sent while paused and the content is
-/// unchanged, so even the heartbeat stays quiet (`gate.go:46`).
 pub const REASON_PAUSED: &str = "paused";
 
-/// ReasonRateLimited: a would-send card was held by the sliding-window payload
-/// guard ([`RATE_MAX_SENDS`] per [`RATE_WINDOW_MS`]). The newest held card
-/// flushes on the first poll after the window opens.
 pub const REASON_RATE_LIMITED: &str = "rate-limited";
 
-/// One gate decision (`gate.go:50-57`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Verdict {
-    /// Whether the card goes out.
     pub send: bool,
-    /// Retained for the consumer's SET_ACTIVITY-null path but no longer set: the
-    /// pause transition now sends a paused card and keeps it (outcome: pause
-    /// persists), so no decision clears the activity.
     pub clear: bool,
-    /// Empty when `send`; else one of the `REASON_*` constants.
     pub reason: String,
 }
 
@@ -74,16 +45,10 @@ impl fmt::Display for Verdict {
     }
 }
 
-/// Whether the card is the parked pause card (`gate.go:98-104`): the builder's
-/// `paused` flag, or the legacy `small_image` "pause" marker on cards built
-/// before the pristine-card change (kept so previously built cards keep their
-/// meaning).
 fn is_paused_card(card: &Activity) -> bool {
     card.paused || card.small_image == "pause"
 }
 
-/// Whether two card button lists carry the same ordered label+URL pairs
-/// (`gate.go:108`). Order matters: the wire serializes buttons in order.
 fn buttons_equal(a: &[Button], b: &[Button]) -> bool {
     if a.len() != b.len() {
         return false;
@@ -93,14 +58,6 @@ fn buttons_equal(a: &[Button], b: &[Button]) -> bool {
         .all(|(x, y)| x.label == y.label && x.url == y.url)
 }
 
-/// Remembers what was last sent so it can decide whether the current card needs
-/// to go out (`gate.go:122-130`). The zero value is ready to use.
-///
-/// The rate guard rides alongside: `send_times` holds the monotonic-clock
-/// stamps of the sends inside the current [`RATE_WINDOW_MS`] window, and
-/// `pending` holds the newest held card while the window is full. A held card
-/// never sends an identical payload: the flush sends the CURRENT card (fresh
-/// anchor) and a revert to the last-sent card drops the hold.
 #[derive(Debug, Clone, Default)]
 pub struct Gate {
     has_sent: bool,
@@ -115,35 +72,14 @@ pub struct Gate {
 }
 
 impl Gate {
-    /// The zero value, spelled out.
     pub fn new() -> Gate {
         Gate::default()
     }
 
-    /// Makes the next [`Gate::decide`] send regardless of the card
-    /// (`gate.go:134`). Positive control and test hook: it lets a known event be
-    /// recorded through the real log.
     pub fn force_next(&mut self) {
         self.force = true;
     }
 
-    /// Consulted on every poll (`gate.go:143`). `card` is the card built from the
-    /// current tracker state; `pos`/`total` are the live PotPlayer times; `now`
-    /// is epoch ms; `event` reports whether the tracker emitted a change/seek
-    /// this poll; `debounced` reports whether the tracker is holding a seek for
-    /// the trailing edge. It returns the card with its timestamps anchored
-    /// (start plus the projected end) while running and with NO timestamps at
-    /// all while paused, and the verdict. A pause sends a paused card once and
-    /// then stays quiet.
-    ///
-    /// Rate guard: at most [`RATE_MAX_SENDS`] sends per [`RATE_WINDOW_MS`]
-    /// (sliding window over the monotonic clock). A would-send card goes out
-    /// immediately when the window permits; when the window is full the newest
-    /// card is held ([`REASON_RATE_LIMITED`]) and the CURRENT card flushes on
-    /// the first poll after the window opens -- so a burst coalesces to the
-    /// latest and a single correction never waits for the heartbeat. The flush
-    /// never sends an identical payload: a revert to the last-sent card drops
-    /// the hold. The poll interval is never shortened to flush faster.
     pub fn decide(
         &mut self,
         card: Activity,
@@ -278,7 +214,6 @@ impl Gate {
         )
     }
 
-    /// Whether the card body differs from the last-sent card (anchor excluded).
     fn content_changed(&self, out: &Activity) -> bool {
         out.name != self.last.name
             || out.details != self.last.details
@@ -290,7 +225,6 @@ impl Gate {
             || out.has_start != self.last.has_start
     }
 
-    /// Drops window stamps older than [`RATE_WINDOW_MS`].
     fn prune_rate(&mut self, clk: i64) {
         while self
             .send_times
@@ -301,9 +235,6 @@ impl Gate {
         }
     }
 
-    /// Sends immediately when the sliding window permits, else holds the newest
-    /// card and reports [`REASON_RATE_LIMITED`]. The hold coalesces: each held
-    /// card overwrites the previous one, so a burst flushes as the latest.
     fn send_or_hold(&mut self, out: Activity, clk: i64) -> (Activity, Verdict) {
         if self.send_times.len() >= RATE_MAX_SENDS {
             self.pending = Some(out.clone());
@@ -319,9 +250,6 @@ impl Gate {
         (self.commit(out, clk), Verdict::sent())
     }
 
-    /// Records a sent card as the new reference point (`gate.go:239`). `clk` is
-    /// the monotonic interval clock; `out.start` is the epoch anchor. Also
-    /// stamps the sliding-window send time.
     fn commit(&mut self, out: Activity, clk: i64) -> Activity {
         self.has_sent = true;
         self.last = out.clone();
@@ -334,7 +262,6 @@ impl Gate {
 }
 
 impl Verdict {
-    /// A plain send verdict (no clear, no reason).
     fn sent() -> Verdict {
         Verdict {
             send: true,

@@ -12,27 +12,19 @@ use crate::artwork::{cap_synopsis, first_non_empty, strip_html};
 use crate::justwatch::episode_stubs;
 use crate::serdeutil::null_default;
 
-/// The provider's default host.
 pub const BANGUMI_DEFAULT_BASE: &str = "https://api.bgm.tv";
 
-/// Bangumi subject type: anime.
 const BANGUMI_TYPE_ANIME: u32 = 2;
-/// Bangumi subject type: live TV.
 const BANGUMI_TYPE_TV: u32 = 6;
-/// Bangumi platform for theatrical films.
 const BANGUMI_PLATFORM_MOVIE: &str = "剧场版";
 
-/// How many search candidates one lookup ranks per type.
 const BANGUMI_SEARCH_LIMIT: u32 = 10;
 
-/// `bangumiSource`.
 pub struct BangumiSource {
     base: String,
     client: HttpClient,
 }
 
-/// A positive query season wins. Bangumi subjects are per-season entries, so
-/// a query with no season keeps the provider's own TV or anime numbering.
 fn episode_season(q: &Query, entry: &BangumiEntry) -> i32 {
     if q.season > 0 {
         i32::try_from(q.season).unwrap_or(0)
@@ -43,8 +35,6 @@ fn episode_season(q: &Query, entry: &BangumiEntry) -> i32 {
     }
 }
 
-/// The full record for one detail row: detail supplies the episode table,
-/// and a subject with no public table keeps numbered stubs.
 fn resolved_media(entry: &BangumiEntry, season: i32) -> Media {
     let mut media = bangumi_media(entry, bangumi_kind(entry));
     let table = bangumi_episodes(entry, season);
@@ -57,7 +47,6 @@ fn resolved_media(entry: &BangumiEntry, season: i32) -> Media {
 }
 
 impl BangumiSource {
-    /// A source pointed at `base` (`""` means [`BANGUMI_DEFAULT_BASE`]).
     pub fn new(base: impl Into<String>, client: HttpClient) -> BangumiSource {
         BangumiSource {
             base: base.into(),
@@ -143,7 +132,6 @@ struct BangumiSearchResp {
     list: Vec<BangumiEntry>,
 }
 
-/// The display title: the native `name`, falling back to the Chinese title.
 fn bangumi_title(entry: &BangumiEntry) -> String {
     if !entry.name.trim().is_empty() {
         return entry.name.trim().to_string();
@@ -151,8 +139,6 @@ fn bangumi_title(entry: &BangumiEntry) -> String {
     entry.name_cn.trim().to_string()
 }
 
-/// The provider's own platform: a theatrical film is a movie; TV, OVA, ONA,
-/// WEB, specials and unknown platforms stay series.
 pub(crate) fn bangumi_kind(entry: &BangumiEntry) -> Kind {
     if entry.platform.trim() == BANGUMI_PLATFORM_MOVIE {
         Kind::MOVIE
@@ -161,8 +147,6 @@ pub(crate) fn bangumi_kind(entry: &BangumiEntry) -> Kind {
     }
 }
 
-/// The episode count: `eps_count` wins. A detail `eps` array carries
-/// specials, so its length is only a fallback and only main episodes count.
 fn bangumi_count(entry: &BangumiEntry) -> i32 {
     let declared = entry.eps_count.unwrap_or(0);
     if declared > 0 {
@@ -178,8 +162,6 @@ fn bangumi_count(entry: &BangumiEntry) -> i32 {
     }
 }
 
-/// The public episode table from a detail row. Only main episodes carry a
-/// positive `sort`; specials and themes never enter the table.
 fn bangumi_episodes(entry: &BangumiEntry, season: i32) -> Vec<Episode> {
     let Some(BangumiEps::List(list)) = &entry.eps else {
         return Vec::new();
@@ -201,7 +183,6 @@ fn bangumi_episodes(entry: &BangumiEntry, season: i32) -> Vec<Episode> {
     out
 }
 
-/// The media record for one subject. Its episode table is the caller's to fill.
 fn bangumi_media(entry: &BangumiEntry, kind: Kind) -> Media {
     Media {
         source: "bangumi".to_string(),
@@ -228,8 +209,6 @@ fn bangumi_media(entry: &BangumiEntry, kind: Kind) -> Media {
 }
 
 impl BangumiSource {
-    /// One anime subject type's rows from the ONE v0 search request. The v0
-    /// payload carries `platform`, which the legacy search endpoint omits.
     fn search_rows(
         &self,
         cancel: &Cancel,
@@ -255,10 +234,6 @@ impl BangumiSource {
             .collect())
     }
 
-    /// One validated search pick of `subject_type`: the title-ranked best,
-    /// with a known query year preferring any challenger that both carries
-    /// it and fully covers the query title. `Ok(None)` is a definitive miss.
-    /// Year never gates.
     fn pick(
         &self,
         cancel: &Cancel,
@@ -290,8 +265,6 @@ impl BangumiSource {
         Ok(rows.get(take).cloned())
     }
 
-    /// The subject's detail row. Search rows omit air dates and counts on the
-    /// live API; the detail endpoint carries both. A 404 keeps the search row.
     fn detail(&self, cancel: &Cancel, id: i32) -> Result<Option<BangumiEntry>, Error> {
         let url = format!("{}/subject/{}?responseGroup=large", self.base_url(), id);
         let response = self.client.get(cancel, &url)?;
@@ -306,8 +279,6 @@ impl BangumiSource {
         Ok(Some(entry))
     }
 
-    /// The v0 detail row supplies `platform` for the id-aware path. The legacy
-    /// detail row supplies the episode table; v0 has no episode array.
     fn v0_detail(&self, cancel: &Cancel, id: i32) -> Result<Option<BangumiEntry>, Error> {
         let url = format!("{}/v0/subjects/{}", self.base_url(), id);
         let response = self.client.get(cancel, &url)?;
@@ -332,10 +303,6 @@ impl crate::resolver::Source for BangumiSource {
         crate::resolver::SearchPath::Anime
     }
 
-    /// `Find`: series only (movies never reach the anime/TV legs through the
-    /// resolver, and a series-only source self-gates a ruled-out kind before
-    /// touching the wire). Absolute and unknown queries search anime first,
-    /// season-qualified ones live TV first; the first validated pick answers.
     fn find(&self, cancel: &Cancel, q: &Query) -> Result<Option<Media>, Error> {
         if q.kind == Kind::MOVIE || q.title.is_empty() {
             return Ok(None);
@@ -372,8 +339,6 @@ impl crate::resolver::Source for BangumiSource {
         Ok(Some(resolved_media(&entry, episode_season(q, &entry))))
     }
 
-    /// The id-aware path used by the picker when `find` picked another entry.
-    /// It fetches this subject's own detail and episode table.
     fn find_by_id(&self, cancel: &Cancel, id: &str, q: &Query) -> Result<Option<Media>, Error> {
         let Ok(id) = id.trim().parse::<i32>() else {
             return Ok(None);
@@ -394,9 +359,6 @@ impl crate::resolver::Source for BangumiSource {
         Ok(Some(resolved_media(&entry, episode_season(q, &entry))))
     }
 
-    /// The manual search's rows: ONE anime search request, each entry whose
-    /// title clears the matcher's floor as its own pickable row, with an EMPTY
-    /// episode table. Each row's own platform decides its kind.
     fn find_all(&self, cancel: &Cancel, q: &Query) -> Result<Vec<Media>, Error> {
         if q.title.is_empty() {
             return Ok(Vec::new());

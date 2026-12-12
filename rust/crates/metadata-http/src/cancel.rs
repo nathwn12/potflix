@@ -2,13 +2,9 @@ use std::fmt;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-/// Why a wait ended early. Mirrors Go's `context.Canceled` and
-/// `context.DeadlineExceeded`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CancelError {
-    /// [`Cancel::cancel`] was called.
     Cancelled,
-    /// The scope's deadline passed.
     DeadlineExceeded,
 }
 
@@ -35,7 +31,6 @@ struct Inner {
     signal: Condvar,
 }
 
-/// A cancellable, optionally deadline-bounded scope shared by clones.
 #[derive(Clone, Debug)]
 pub struct Cancel {
     inner: Arc<Inner>,
@@ -48,7 +43,6 @@ impl Default for Cancel {
 }
 
 impl Cancel {
-    /// Go's `context.Background()`: never cancelled, no deadline.
     pub fn background() -> Self {
         Cancel {
             inner: Arc::new(Inner {
@@ -61,21 +55,17 @@ impl Cancel {
         }
     }
 
-    /// Go's `context.WithTimeout(now + timeout)`: a wait that would outlive
-    /// the deadline ends at the deadline instead.
     pub fn with_deadline(timeout: Duration) -> Self {
         let scope = Self::background();
         scope.lock().deadline = Some(Instant::now() + timeout);
         scope
     }
 
-    /// Cancels the scope; every clone and every waiter sees it.
     pub fn cancel(&self) {
         self.lock().cancelled = true;
         self.inner.signal.notify_all();
     }
 
-    /// Go's `ctx.Err()`: `None` while the scope is still live.
     pub fn err(&self) -> Option<CancelError> {
         let state = self.lock();
         if state.cancelled {
@@ -87,17 +77,10 @@ impl Cancel {
         None
     }
 
-    /// True once [`Cancel::err`] reports a reason.
     pub fn is_cancelled(&self) -> bool {
         self.err().is_some()
     }
 
-    /// Go's `select { case <-ctx.Done(): ...; case <-time.After(d): }`.
-    ///
-    /// Sleeps up to `d` and returns the scope's error if cancellation or the
-    /// deadline fires first; a deadline sooner than `d` ends the sleep at the
-    /// deadline. A zero `d` still reports an already-dead scope (Go's
-    /// `else if err := ctx.Err()` branch in `fetchWithRetry`).
     pub fn wait(&self, d: Duration) -> Result<(), CancelError> {
         let start = Instant::now();
         let mut state = self.lock();

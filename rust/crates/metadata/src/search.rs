@@ -10,21 +10,11 @@ use crate::Error;
 use crate::overrides::{EpisodePin, Override, Scope, now_ms};
 use crate::resolver::{Source, make_search_sources};
 
-/// The most candidates a search returns.
 pub const SEARCH_LIMIT: usize = 24;
 
-/// The old flat MOVIE_LEGS/SERIES_LEGS list lived here; routing is now
-/// path-tagged (Regular vs Anime) with concurrent primaries on both paths.
-/// Regular available 3 (Cinemeta + TVmaze + IMDb), anime primary 5
-/// (AniList + Tenrai + Kitsu + Bangumi + AnimeSchedule).
 pub const REGULAR_LEGS: &[&str] = &["cinemeta", "tvmaze", "imdb"];
 pub const ANIME_LEGS: &[&str] = &["anilist", "tenrai", "kitsu", "bangumi", "animeschedule"];
 
-/// The legs applicable to `want`: the movie legs for [`Kind::MOVIE`], the
-/// series/anime legs for every other kind (an unknown want gets the wider
-/// search, whose Cinemeta leg answers either kind). All eight primaries run
-/// concurrently; IMDb is a concurrent regular leg (first paint still comes
-/// from Cinemeta in ~0.1s, IMDb only delays the final count).
 fn legs_for(want: Kind) -> &'static [&'static str] {
     if want == Kind::MOVIE {
         &[
@@ -50,70 +40,30 @@ fn legs_for(want: Kind) -> &'static [&'static str] {
     }
 }
 
-/// One pickable entry a leg offered for the typed name. It is also the row the
-/// picker's result cache stores, so it travels as JSON ([`crate::searchcache`]):
-/// the field names are stable on disk.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Candidate {
-    /// The entry's own kind, as the leg reported it.
     pub kind: Kind,
-    /// The canonical title to display and to latch.
     pub title: String,
-    /// The title's year, `0` when the provider carries none.
     pub year: i32,
-    /// The leg that answered ("tvmaze", "cinemeta", ...).
     pub provider: String,
-    /// That leg's own id for the entry, `""` when it has none. The latch and
-    /// [`refresh`] key on it.
     pub provider_id: String,
-    /// The entry's series/movie cover.
     pub poster: String,
-    /// The entry's series/movie summary, `""` when the leg's own row carries
-    /// none. [`merge_same_work`] splices another provider's copy in, and
-    /// [`pin_from_candidate`]/[`refresh`] carry it onto the latched media when
-    /// the identity fetch has none.
     pub synopsis: String,
-    /// "Drama . Crime", `""` if unknown.
     pub genres: String,
-    /// Show/movie length ("45 min", "2h 19m"), `""` if unknown.
     pub length: String,
-    /// The length of the episode table the leg's own answer carried: `0` for a
-    /// movie, and `0` for a manual search's row, whose `find_all` never fetches
-    /// a table. A latch built from the candidate carries the table `find`
-    /// fetches, not this count.
     pub episode_count: usize,
 }
 
-/// One search pass's answer: the ranked rows plus the provider legs that
-/// FAILED. `failed` carries the provider name of every leg whose
-/// [`Source::find_all`] returned `Err`, in provider order, deduplicated; an
-/// empty `failed` is a clean pass, and rows may still be present (a PARTIAL
-/// answer). An empty answer is a success, never a failure. The caller retries
-/// with [`search_stream_only`], and the cache stores both halves so the retry
-/// survives a restart.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SearchOutcome {
-    /// The ranked, merged, capped rows the legs answered.
     pub rows: Vec<Candidate>,
-    /// The provider names whose leg failed, in provider order.
     pub failed: Vec<String>,
 }
 
-/// `search`: one pass over the legs applicable to `want`, over the built-in
-/// provider set.
 pub fn search(cancel: &Cancel, name: &str, year: i32, want: Kind) -> Vec<Candidate> {
     search_stream(cancel, name, year, want, &|_| {}).rows
 }
 
-/// `searchStream`: [`search`] over the built-in provider set, with every leg's
-/// rows handed to `sink` the moment THAT leg answers -- the picker can paint
-/// the first provider's entries while the slower legs are still on the wire.
-/// The sink is called from the leg threads, so it is `Send + Sync`; an empty
-/// leg calls it not at all, and the outcome's rows are the full ranked result
-/// regardless of what the sink does. Each leg attempt also emits one debug
-/// line (`search: leg <name> ok|fail <n> rows <ms>`) through the process log
-/// hook when one is installed (see [`search_stream_with_log`]); a cached
-/// second search issues zero new leg lines because no leg runs.
 pub fn search_stream(
     cancel: &Cancel,
     name: &str,
@@ -124,12 +74,6 @@ pub fn search_stream(
     search_stream_with(&make_search_sources(), cancel, name, year, want, sink)
 }
 
-/// `searchStreamOnly`: [`search_stream`] restricted to the named providers, so
-/// a partial outcome's [`SearchOutcome::failed`] legs can be retried without
-/// re-walking the ones that already answered. Only names in the want's own leg
-/// list are walked, in that list's provider order; an unknown or blank name
-/// matches nothing, and an empty list walks no leg at all (a full search is
-/// [`search_stream`]).
 pub fn search_stream_only(
     cancel: &Cancel,
     name: &str,
@@ -149,8 +93,6 @@ pub fn search_stream_only(
     )
 }
 
-/// [`search_stream`] over the built-in provider set with per-leg debug lines
-/// sent to `log` (`search: leg <name> ok|fail <n> rows <ms>`).
 pub fn search_stream_with_log(
     cancel: &Cancel,
     name: &str,
@@ -171,8 +113,6 @@ pub fn search_stream_with_log(
     )
 }
 
-/// [`search_stream_only`] over the built-in provider set with per-leg debug
-/// lines sent to `log`.
 pub fn search_stream_only_with_log(
     cancel: &Cancel,
     name: &str,
@@ -194,8 +134,6 @@ pub fn search_stream_only_with_log(
     )
 }
 
-/// The injectable core of [`search`]: the same pass over an explicit source
-/// set (the tests drive fixture legs here).
 #[cfg(test)]
 pub(crate) fn search_with(
     sources: &[Arc<dyn Source>],
@@ -207,9 +145,6 @@ pub(crate) fn search_with(
     search_stream_with(sources, cancel, name, year, want, &|_| {}).rows
 }
 
-/// The injectable core of [`search_stream`]: every applicable leg runs on its
-/// own thread ([`std::thread::scope`]) and the outcome keeps the failed legs
-/// named. See [`search_core`].
 pub(crate) fn search_stream_with(
     sources: &[Arc<dyn Source>],
     cancel: &Cancel,
@@ -221,8 +156,6 @@ pub(crate) fn search_stream_with(
     search_core(sources, cancel, name, year, want, None, sink, None)
 }
 
-/// The injectable core of [`search_stream_only`]: [`search_core`] over exactly
-/// the named providers.
 pub(crate) fn search_stream_only_with(
     sources: &[Arc<dyn Source>],
     cancel: &Cancel,
@@ -244,8 +177,6 @@ pub(crate) fn search_stream_only_with(
     )
 }
 
-/// The injectable core of [`search_stream_only_with_log`]: [`search_core`]
-/// over exactly the named providers with per-leg debug lines sent to `log`.
 #[allow(clippy::too_many_arguments)]
 #[cfg(test)]
 pub(crate) fn search_stream_only_with_logged(
@@ -270,16 +201,6 @@ pub(crate) fn search_stream_only_with_logged(
     )
 }
 
-/// The shared pass behind [`search_stream`] and [`search_stream_only`]: EVERY
-/// walked leg runs on its own thread; a leg searches with its provider's own
-/// [`Source::find_all`] (one request), maps the rows to [`Candidate`]s, drops
-/// the mismatched years, hands its rows to `sink`, and only then joins the
-/// final pass. A leg whose `find_all` returned `Err` contributes no rows and
-/// its name lands in [`SearchOutcome::failed`]; an empty answer is a success.
-/// `only` (`Some`) restricts the walk to those provider names, matched
-/// case-insensitively, in the want's own provider order. The rows are
-/// concatenated in provider order, so the rank sees the same input sequence on
-/// every run whatever order the threads complete in.
 #[allow(clippy::too_many_arguments)]
 fn search_core(
     sources: &[Arc<dyn Source>],
@@ -382,9 +303,6 @@ fn search_core(
     SearchOutcome { rows, failed }
 }
 
-/// One leg's rows, as candidates: the provider's own [`Source::find_all`]
-/// answer for the typed name. An `Err` is returned to the caller, which records
-/// the leg in [`SearchOutcome::failed`]; an empty answer is a success.
 fn leg_candidates(
     source: &dyn Source,
     cancel: &Cancel,
@@ -422,17 +340,10 @@ fn leg_candidates(
         .collect())
 }
 
-/// The HARD year gate: with a known query year, an entry whose year is unknown
-/// or different is DROPPED -- not ranked lower. A soft preference let
-/// `edgerunners 2026` offer a 1990s entry, and a year mismatch is the wrong
-/// work, not a weaker guess.
 fn year_admits(candidate_year: i32, year: i32) -> bool {
     year <= 0 || candidate_year == year
 }
 
-/// The ranking of [`search`]: the crate's own closeness order (see
-/// [`rank_rows`]), then the leg that answered as the final tie-break, so the
-/// order is total and the same fixtures reproduce the same sequence.
 fn rank_hits(hits: Vec<(usize, Candidate)>, name: &str, year: i32, want: Kind) -> Vec<Candidate> {
     let mut keyed: Vec<(Closeness, usize, Candidate)> = hits
         .into_iter()
@@ -442,41 +353,15 @@ fn rank_hits(hits: Vec<(usize, Candidate)>, name: &str, year: i32, want: Kind) -
     keyed.into_iter().map(|(_, _, cand)| cand).collect()
 }
 
-/// One row's distance from the typed query, smallest first. This is the ONE
-/// closeness order every picker paints by: the engine's per-leg rank here and
-/// a merged list in `potflix-win::search::merge_candidates` both come through
-/// it, so a search result and its cache replay agree.
-///
-/// The key, in order:
-///   1. title similarity ([`metadata_core::match_::title_similarity`], higher
-///      first, so an exact normalized title is strongest) -- a title beats a
-///      category, always;
-///   2. a known query year: exact above unknown above a known mismatch;
-///   3. the file's own shape/kind as a SOFT prior only (never a filter);
-///   4. the provider's leg order ([`PROVIDER_ORDER`]) -- the final tie-break.
-///
-/// Rows still tied keep their input order, which is the provider's own
-/// relevance order: the sort is stable and nothing below the evidence keys
-/// re-orders a leg's own answer.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Closeness {
-    /// Higher similarity sorts first: the negated millionths.
     similarity: std::cmp::Reverse<i64>,
-    /// 0 = the query year is exact, 1 = the row's year is unknown, 2 = known
-    /// and different. Every row is 0 when the query has no year.
     year_rank: u8,
-    /// 0 when the row's episode count covers the local sibling count (or
-    /// either is unknown), 1 when the row is too small for the files on disk.
     extent_miss: u8,
-    /// 0 when the row's kind matches the shape prior, 1 when it does not.
     shape_miss: u8,
     provider: usize,
 }
 
-/// The local, offline evidence a caller can add to the closeness rank: the
-/// folder's show name, the sibling files' common prefix, how many video files
-/// sit in the show tree, and the highest season marker on the path. All are
-/// SOFT terms; none drops a row.
 #[derive(Clone, Copy, Default)]
 pub struct LocalRankEvidence<'a> {
     pub show: &'a str,
@@ -485,9 +370,6 @@ pub struct LocalRankEvidence<'a> {
     pub season_extent: i32,
 }
 
-/// The provider precedence used by the rank's final tie-break: the built-in
-/// chain's leg order, regular and anime interleaved exactly as
-/// [`crate::resolver::make_search_sources`] ranks them.
 pub const PROVIDER_ORDER: &[&str] = &[
     "tvmaze",
     "anilist",
@@ -499,8 +381,6 @@ pub const PROVIDER_ORDER: &[&str] = &[
     "imdb",
 ];
 
-/// The position of `provider` in [`PROVIDER_ORDER`]; an unknown leg sorts after
-/// every known one and keeps its own name order through the other keys.
 fn provider_rank(provider: &str) -> usize {
     let provider = provider.trim().to_ascii_lowercase();
     PROVIDER_ORDER
@@ -509,8 +389,6 @@ fn provider_rank(provider: &str) -> usize {
         .unwrap_or(PROVIDER_ORDER.len())
 }
 
-/// [`Closeness`] for one row against `query`, `year` and the file's own shape
-/// (`prefer`, `None` when the caller has no shape evidence).
 fn closeness(query: &str, year: i32, prefer: Option<Kind>, cand: &Candidate) -> Closeness {
     let similarity = metadata_core::match_::title_similarity(query, &cand.title);
     let year_rank = if year <= 0 || cand.year == year {
@@ -530,10 +408,6 @@ fn closeness(query: &str, year: i32, prefer: Option<Kind>, cand: &Candidate) -> 
     }
 }
 
-/// The branch a candidate takes after the query, when the query is a prefix of
-/// the candidate's normalized title: up to the next three tokens, joined. It
-/// separates the main run (`starting life in`) from a `starting break time`
-/// spin-off, while the same branch across providers still reinforces itself.
 fn branch_after_query(query: &str, title: &str) -> Option<String> {
     let query = normalize_title(query);
     let query_tokens: Vec<&str> = query.split_whitespace().collect();
@@ -551,8 +425,6 @@ fn branch_after_query(query: &str, title: &str) -> Option<String> {
     Some(title_tokens[query_tokens.len()..end].join(" "))
 }
 
-/// How many rows share each post-query branch. The main work keeps one branch
-/// across providers; a one-word spin-off sits alone.
 fn prefix_clusters(query: &str, rows: &[Candidate]) -> HashMap<String, u32> {
     let mut clusters: HashMap<String, u32> = HashMap::new();
     for row in rows {
@@ -563,11 +435,6 @@ fn prefix_clusters(query: &str, rows: &[Candidate]) -> HashMap<String, u32> {
     clusters
 }
 
-/// [`Closeness`] with the local evidence folded in: the best title similarity
-/// over the typed query, the folder show and the sibling prefix; a bounded
-/// bonus when the candidate shares its post-query branch token with other
-/// rows; and an extent penalty when the candidate's episode count is smaller
-/// than the local file count.
 fn closeness_evidenced(
     query: &str,
     year: i32,
@@ -640,12 +507,6 @@ fn closeness_evidenced(
     }
 }
 
-/// Re-order `rows` closest-first for `query`: the shared closeness rank the
-/// engine and the UI both use. `year` is the query's own year (`0` when
-/// unknown) and is only a ranking signal here -- the hard year gate lives in
-/// the per-leg filter, so the caller decides whether a typed year is a filter
-/// or a preference. `prefer` is the file's own shape/kind as a SOFT prior: a
-/// row of the other kind is ranked lower, never dropped.
 #[must_use]
 pub fn rank_rows(
     query: &str,
@@ -656,10 +517,6 @@ pub fn rank_rows(
     rank_rows_with(query, year, prefer, None, rows)
 }
 
-/// [`rank_rows`] with the local evidence a playing file carries: the folder
-/// show and sibling prefix widen the title match, a shared post-query branch
-/// token boosts the rows it appears in, and a too-small episode count is
-/// penalized. Every term is SOFT; no row is dropped.
 #[must_use]
 pub fn rank_rows_with(
     query: &str,
@@ -686,26 +543,6 @@ pub fn rank_rows_with(
     keyed.into_iter().map(|(_, cand)| cand).collect()
 }
 
-/// Splice duplicate rows for the SAME work into the first (best-ranked) one.
-///
-/// Walks `rows` in order and keeps the first row of every work, so the rank
-/// still decides which provider the picker shows: the kept row's
-/// provider/provider_id/title/year are never touched. Each later duplicate
-/// fills only the kept row's EMPTY poster/synopsis/genres/length -- a provider
-/// value is never replaced -- and contributes its episode count to the kept
-/// row's maximum, then is dropped. The kept order is the input order.
-///
-/// `search` returns merged rows; [`search_stream`]'s batches stay raw, so the
-/// UI merges its own batches with this same public helper.
-///
-/// Two rows are one work when their kind matches, their years agree (two known
-/// years must be equal; an unknown year agrees with anything), and their
-/// normalized titles are equal -- "Amélie" and "Amelie" fold together, a trailing
-/// sequel numeral
-/// folded to its digit, so "Edgerunners II" is "Edgerunners 2". A token
-/// subset never merges: "National Treasure" and "National Treasure: Book of
-/// Secrets" are different works even in the same year. A blank
-/// title never matches anything.
 pub fn merge_same_work(rows: Vec<Candidate>) -> Vec<Candidate> {
     let mut kept: Vec<Candidate> = Vec::with_capacity(rows.len());
     for row in rows {
@@ -724,9 +561,6 @@ pub fn merge_same_work(rows: Vec<Candidate>) -> Vec<Candidate> {
     kept
 }
 
-/// Whether two rows name the same work: same kind, agreeing years, and equal
-/// normalized titles. Never a subset: a shorter title inside a longer one is
-/// a different work, even with the same known year.
 fn same_work(a: &Candidate, b: &Candidate) -> bool {
     if a.kind != b.kind || !years_agree(a.year, b.year) {
         return false;
@@ -738,16 +572,10 @@ fn same_work(a: &Candidate, b: &Candidate) -> bool {
     ta == tb
 }
 
-/// Two known years must be equal; an unknown (`0`) year agrees with anything.
 fn years_agree(a: i32, b: i32) -> bool {
     a <= 0 || b <= 0 || a == b
 }
 
-/// A title's lowercase alphanumeric tokens through the crate's own
-/// [`normalize_title`](metadata_core::match_::normalize_title) -- accents
-/// folded so "Amélie" and "Amelie" compare equal -- with the trailing sequel
-/// numeral folded to its digit ("II" -> "2"), so "Edgerunners II" and
-/// "Edgerunners 2" compare equal instead of through a looser similarity.
 fn title_tokens(title: &str) -> HashSet<String> {
     let normalized = metadata_core::match_::normalize_title(title);
     let mut tokens: Vec<String> = normalized.split_whitespace().map(str::to_string).collect();
@@ -759,8 +587,6 @@ fn title_tokens(title: &str) -> HashSet<String> {
     tokens.into_iter().collect()
 }
 
-/// The digit a trailing sequel numeral stands for; only the roman spellings
-/// this rule names (II, III, IV). Everything else is left as typed.
 fn sequel_numeral(token: &str) -> Option<u32> {
     match token {
         "ii" => Some(2),
@@ -770,18 +596,12 @@ fn sequel_numeral(token: &str) -> Option<u32> {
     }
 }
 
-/// Overwrite `field` only when it is empty (or blank) and `from` carries a
-/// value: a spliced field is never replaced by a later empty one.
 fn fill_blank(field: &mut String, from: &str) {
     if field.trim().is_empty() && !from.trim().is_empty() {
         *field = from.to_string();
     }
 }
 
-/// Fill each series/movie-level field `media` lacks from a source copy: the
-/// picked candidate's own row, or the previous latch's snapshot on a refresh.
-/// The media's non-empty fields always win; a known source year fills an
-/// unknown one.
 fn fill_missing_fields(
     media: &mut Media,
     poster: &str,
@@ -799,7 +619,6 @@ fn fill_missing_fields(
     }
 }
 
-/// `pin`: the latch for one picked candidate, over the built-in provider set.
 pub fn pin_from_candidate(
     cancel: &Cancel,
     cand: &Candidate,
@@ -809,16 +628,6 @@ pub fn pin_from_candidate(
     pin_from_candidate_with(&make_search_sources(), cancel, cand, scope, key)
 }
 
-/// The injectable core of [`pin_from_candidate`].
-///
-/// The latch carries the candidate's title/year/provider/identity, the
-/// candidate's cover as the scope's [`Override::poster`] for a season/show,
-/// and the fetched record as [`Override::media`]. A movie renders from that
-/// media snapshot (its cover rides on `media.artwork`) and carries no pins; a
-/// season/show scope pins the fetched episode table -- per episode its own
-/// season/number/absolute/title/synopsis, the synopsis left exactly as the
-/// provider has it, empty when it has none. A failure to fetch the table is an
-/// [`Error`], never a half-built latch.
 pub(crate) fn pin_from_candidate_with(
     sources: &[Arc<dyn Source>],
     cancel: &Cancel,
@@ -873,19 +682,10 @@ pub(crate) fn pin_from_candidate_with(
     Ok(over)
 }
 
-/// `refresh`: re-fetch a stored latch's own identity and return it with the
-/// payload refreshed, over the built-in provider set.
 pub fn refresh(cancel: &Cancel, over: &Override) -> Result<Override, Error> {
     refresh_with(&make_search_sources(), cancel, over)
 }
 
-/// The injectable core of [`refresh`].
-///
-/// The scope, key and `created_at_ms` survive untouched; the refreshed
-/// payload is the [`Override::media`] record plus, for a season/show, the
-/// re-pinned episode table and the record's cover as [`Override::poster`].
-/// The fetch is [`fetch_identity`]: the latch's own leg, keyed by its stored
-/// provider id, so a re-ranked search cannot drift the identity.
 pub(crate) fn refresh_with(
     sources: &[Arc<dyn Source>],
     cancel: &Cancel,
@@ -937,8 +737,6 @@ pub(crate) fn refresh_with(
     Ok(out)
 }
 
-/// The kind a scope's fetch asks the leg for: a movie scope fetches the movie
-/// record, a season/show scope the series record (its episode table).
 fn scope_kind(scope: Scope) -> Kind {
     if scope == Scope::Movie {
         Kind::MOVIE
@@ -947,30 +745,11 @@ fn scope_kind(scope: Scope) -> Kind {
     }
 }
 
-/// Whether an empty-id answer may latch `title`: the provider's title must
-/// name the same work (accents, case and punctuation folded), so a partial
-/// latch never takes another work's record and `media.title` stays the latch
-/// title.
 fn titles_match(answer: &str, latched: &str) -> bool {
     let (a, b) = (normalize_title(answer), normalize_title(latched));
     !a.is_empty() && a == b
 }
 
-/// One identity fetch. ONLY the leg named `provider` is called, with the
-/// stored title/year, and its answer must carry the stored `provider_id`: a
-/// different entry is refused rather than latched, so the identity cannot
-/// drift beneath a re-ranked search.
-///
-/// `find` narrows to ONE entry with a soft year preference, so it can land on
-/// the wrong-year same-title work. When it misses or its id differs, the
-/// leg's id-aware [`Source::find_by_id`] fetch is tried first, then its
-/// multi-row [`Source::find_all`] search, and the row carrying the EXACT
-/// stored id is taken -- the provider has it, `find` just did not pick it.
-/// Only a search that lacks that id refuses. An empty stored id (a provider
-/// with no id) accepts the leg's answer only when its title matches the
-/// latched title, so a partial latch can never drift onto another work's
-/// record. The boolean marks either fallback answer: only fallback rows can
-/// be metadata-only search results with no episode table.
 fn fetch_identity(
     sources: &[Arc<dyn Source>],
     cancel: &Cancel,
@@ -1034,13 +813,6 @@ fn fetch_identity(
     }
 }
 
-/// The per-episode pins for one fetched table, in table order. An episode
-/// numbered by the wire absolutely (season 0) keeps its number as `absolute`;
-/// a season-numbered episode's `absolute` is its number plus the episodes the
-/// SAME table reports for strictly earlier seasons -- the resolver's own
-/// absolute-total rule, so a partial table cannot fabricate a total it does
-/// not hold. The synopsis is copied as-is: an episode the provider has none
-/// for keeps an empty one, never a fabricated line.
 fn pins_from_table(episodes: &[Episode]) -> Vec<EpisodePin> {
     episodes
         .iter()
@@ -1079,15 +851,10 @@ mod tests {
     use crate::testsupport::{FakeServer, FakeSource, Request, Response, dead_url, http_client};
     use crate::tvmaze::TvmazeSource;
 
-    /// A fresh 5 s scope, the shape a CLI hands the legs.
     fn cancel() -> Cancel {
         Cancel::with_deadline(Duration::from_secs(5))
     }
 
-    /// A Windows fixture path with no machine-shaped literal: the drive
-    /// letter and the rest live in separate literals, so no single source
-    /// line carries the gate's path shape. The runtime value is the
-    /// ordinary drive-letter path the test exercises.
     fn win(drive: char, rest: &str) -> String {
         format!("{}:{}", drive, rest)
     }
@@ -1100,8 +867,6 @@ mod tests {
         Arc::new(CinemetaSource::new(url, http_client()))
     }
 
-    /// A leg that answers several rows at once, so a test can prove the
-    /// multi-result pass and the per-leg sink without a wire fixture.
     struct MultiSource {
         name: &'static str,
         rows: Vec<Media>,
@@ -1127,7 +892,6 @@ mod tests {
         }
     }
 
-    /// One series row for a [`MultiSource`].
     fn row(id: &str, title: &str, year: i32) -> Media {
         Media {
             source: "fake".to_string(),
@@ -1139,8 +903,6 @@ mod tests {
         }
     }
 
-    /// One candidate for the merge and splice tests: the identity is named and
-    /// every field the splice fills starts empty.
     fn cand(provider: &str, id: &str, title: &str, year: i32) -> Candidate {
         Candidate {
             kind: Kind::SERIES,
@@ -1156,31 +918,22 @@ mod tests {
         }
     }
 
-    /// The (provider, provider_id) pairs in order: the sequence under test.
     fn identities(hits: &[Candidate]) -> Vec<(String, String)> {
         hits.iter()
             .map(|cand| (cand.provider.clone(), cand.provider_id.clone()))
             .collect()
     }
 
-    /// A TVmaze fixture: one show ("Show", id 169, 2008) with a three-episode
-    /// table spanning two seasons, the middle episode carrying no synopsis.
     const TVMAZE_2008: &str = r#"[{"score":1.0,"show":{"id":169,"name":"Show","premiered":"2008-01-20","weight":99,"image":{"original":"https://art/show.jpg"},"summary":"<p>Show.</p>","genres":["Drama"],"averageRuntime":45,"url":"https://tvmaze/169"}}]"#;
 
-    /// The same show in 2010 (a deliberate year mismatch) as id 1.
     const TVMAZE_2010: &str = r#"[{"score":1.0,"show":{"id":1,"name":"Show","premiered":"2010-01-01","weight":99,"image":{"original":"https://art/tv.jpg"},"summary":"<p>TV.</p>","genres":["Drama"],"averageRuntime":45,"url":"https://tvmaze/1"}}]"#;
 
     const EPISODES: &str = r#"[{"id":1,"name":"Pilot","season":1,"number":1,"summary":"<p>Walt cooks.</p>","url":"https://tvmaze/ep/1","runtime":45},
         {"id":2,"name":"Cat's in the Bag...","season":1,"number":2},
         {"id":3,"name":"Seven Thirty-Seven","season":2,"number":1,"summary":"<p>Krazy-8.</p>","url":"https://tvmaze/ep/3","runtime":45}]"#;
 
-    /// Three TVmaze rows for "Show": two title matches (2008, 2013) and one
-    /// unrelated row the matcher's floor drops.
     const TVMAZE_MANY: &str = r#"[{"score":1.0,"show":{"id":169,"name":"Show","premiered":"2008-01-20","weight":99,"image":{"original":"https://art/show.jpg"}}},{"score":0.9,"show":{"id":300,"name":"Totally Unrelated","premiered":"1999-01-01","weight":10}},{"score":0.8,"show":{"id":200,"name":"Show: The Return","premiered":"2013-05-01","weight":50}}]"#;
 
-    /// Two same-titled TVmaze entries from the same year: `find` takes the
-    /// first-ranked row, so a latch on the second id can only come from
-    /// `find_all`.
     const TVMAZE_TWO_ROWS: &str = r#"[{"score":1.0,"show":{"id":1,"name":"Show","premiered":"2008-01-01","weight":99}},{"score":1.0,"show":{"id":2,"name":"Show","premiered":"2008-06-01","weight":99}}]"#;
 
     #[test]
@@ -1197,8 +950,6 @@ mod tests {
         });
         let sources = vec![tvmaze_leg(&tvmaze.url()), cinemeta_leg(&cinemeta.url())];
 
-        // A known year is a GATE: TVmaze's 2010 entry is dropped, never ranked
-        // lower, and the same fixtures reproduce the same sequence.
         for _ in 0..2 {
             let hits = search_with(&sources, &cancel(), "Show", 2008, Kind::SERIES);
             assert_eq!(
@@ -1208,8 +959,6 @@ mod tests {
             assert_eq!(hits[0].year, 2008);
         }
 
-        // With no year given nothing is gated, and provider order is the
-        // tie-break (equal titles).
         for _ in 0..2 {
             let hits = search_with(&sources, &cancel(), "Show", 0, Kind::SERIES);
             assert_eq!(
@@ -1239,8 +988,6 @@ mod tests {
             ..Media::default()
         };
 
-        // Cinemeta answers a SERIES record for a movie query; AniList answers
-        // the movie. The wanted kind beats the earlier leg.
         let cinemeta: Arc<dyn Source> =
             FakeSource::with_media("cinemeta", series("Show", "series-1")).shared();
         let anilist: Arc<dyn Source> =
@@ -1250,7 +997,6 @@ mod tests {
         assert_eq!(hits[0].kind, Kind::MOVIE);
         assert_eq!(hits[0].provider, "anilist");
 
-        // ...and for a series want, a movie-kind answer loses to a series one.
         let tvmaze_movie: Arc<dyn Source> =
             FakeSource::with_media("tvmaze", movie("Show", "movie-2")).shared();
         let anilist: Arc<dyn Source> =
@@ -1270,8 +1016,6 @@ mod tests {
             title: title.to_string(),
             ..Media::default()
         };
-        // The earlier leg carries the worse title; the matcher's exact match
-        // wins the first slot anyway.
         let worse: Arc<dyn Source> =
             FakeSource::with_media("tvmaze", series("Show Commentary Special", "t1")).shared();
         let better: Arc<dyn Source> =
@@ -1289,8 +1033,6 @@ mod tests {
     #[test]
     fn search_caps_at_the_limit() {
         let legs = ["tvmaze", "anilist", "tenrai", "kitsu", "cinemeta"];
-        // Every row is its own work (a distinct year), so the cap is measured
-        // over 30 rows instead of collapsing them through the same-work merge.
         let sources: Vec<Arc<dyn Source>> = legs
             .iter()
             .enumerate()
@@ -1310,8 +1052,6 @@ mod tests {
         let hits = search_with(&sources, &cancel(), "Show", 0, Kind::SERIES);
         assert_eq!(SEARCH_LIMIT, 24, "the picker page's size");
         assert_eq!(hits.len(), SEARCH_LIMIT);
-        // Five legs at six equally-titled rows each: the cap drops the tail of
-        // provider order, never a middle row.
         assert_eq!(hits[0].provider, "tvmaze");
         assert_eq!(
             identities(&hits).last().map(|(p, _)| p.as_str()),
@@ -1322,9 +1062,6 @@ mod tests {
 
     #[test]
     fn search_dedupes_by_provider_and_id_across_legs() {
-        // Neither server answers `/shows/<id>/episodes`: the search must not
-        // fetch an episode table, so a request for one would 404 and empty the
-        // leg -- the assertion below would then fail.
         let one = FakeServer::start(|req: &Request| match req.path.as_str() {
             "/search/shows" => Response::json(TVMAZE_2008),
             _ => Response::error(404, "not found"),
@@ -1338,8 +1075,6 @@ mod tests {
         let first = tvmaze_leg(&one.url());
         let second = tvmaze_leg(&two.url());
 
-        // The same leg mounted twice answers the same (provider, id): one
-        // candidate. The other show's id survives as its own candidate.
         let hits = search_with(
             &[Arc::clone(&first), Arc::clone(&first), second],
             &cancel(),
@@ -1548,7 +1283,6 @@ mod tests {
             "the latch was stamped"
         );
 
-        // The provider moves on: a new episode title and a new cover.
         *search_body.lock().unwrap() = String::from(
             r#"[{"score":1.0,"show":{"id":169,"name":"Show","premiered":"2008-01-20","weight":99,"image":{"original":"https://art/v2.jpg"},"summary":"<p>Show.</p>","genres":["Drama"],"averageRuntime":45,"url":"https://tvmaze/169"}}]"#,
         );
@@ -1739,8 +1473,6 @@ mod tests {
         assert_eq!(batches.len(), 2, "one batch per answering leg");
         let streamed: usize = batches.iter().map(Vec::len).sum();
         assert_eq!(streamed, 3, "every leg's rows reached the sink RAW");
-        // The batches stay raw -- the same work arrives once per leg -- and the
-        // final result merges the duplicates into the best-ranked identity.
         assert_eq!(
             identities(&hits),
             vec![
@@ -1754,8 +1486,6 @@ mod tests {
 
     #[test]
     fn search_drops_a_wrong_year_entry_instead_of_ranking_it() {
-        // `edgerunners 2026` used to surface the 1990s entry through the soft
-        // year preference. The year is a GATE now: nothing admits a mismatch.
         let sources = vec![MultiSource::shared(
             "tvmaze",
             vec![
@@ -1780,7 +1510,6 @@ mod tests {
             vec![("tvmaze".to_string(), "26".to_string())]
         );
         assert_eq!(hits[0].year, 2026);
-        // The sink never sees a mismatch either: the gate runs before it.
         let batches = batches.lock().unwrap().clone();
         assert_eq!(
             batches.iter().flatten().count(),
@@ -1788,8 +1517,6 @@ mod tests {
             "one row streamed, the 1990s and unknown-year rows dropped"
         );
 
-        // A year-0 entry is a mismatch too: no known year never satisfies a
-        // known query year.
         let sources = vec![MultiSource::shared(
             "tvmaze",
             vec![row("0", "Edgerunners", 0)],
@@ -1799,7 +1526,6 @@ mod tests {
             "no soft preference may reintroduce a mismatch"
         );
 
-        // With no year given, every row is admitted.
         let sources = vec![MultiSource::shared(
             "tvmaze",
             vec![row("90", "Edgerunners", 1995)],
@@ -1814,17 +1540,12 @@ mod tests {
     fn refresh_takes_the_stored_id_from_find_all_when_find_picks_another_entry() {
         let server = FakeServer::start(|req: &Request| match req.path.as_str() {
             "/search/shows" => Response::json(TVMAZE_TWO_ROWS),
-            // `find` settles on id 1 and fetches its table; the latch wants
-            // id 2, which only `find_all` carries.
             "/shows/1/episodes" => Response::json(
                 r#"[{"id":1,"name":"Pilot","season":1,"number":1,"summary":"<p>One.</p>"}]"#,
             ),
             _ => Response::error(404, "not found"),
         });
         let sources = [tvmaze_leg(&server.url())];
-        // The latch stores the second 2008 entry (id 2); `find` ranks the
-        // first (id 1) and never looks past it, so the stored id can only come
-        // from find_all.
         let cand = Candidate {
             kind: Kind::SERIES,
             title: "Show".to_string(),
@@ -1861,7 +1582,6 @@ mod tests {
     fn search_returns_empty_on_no_results_or_total_failure() {
         let none: [Arc<dyn Source>; 0] = [];
         assert!(search_with(&none, &cancel(), "Show", 0, Kind::SERIES).is_empty());
-        // A blank name never touches a leg.
         let live = FakeServer::start(|req: &Request| match req.path.as_str() {
             "/search/shows" => Response::json(TVMAZE_2008),
             "/shows/169/episodes" => Response::json(EPISODES),
@@ -1870,8 +1590,6 @@ mod tests {
         let sources = [tvmaze_leg(&live.url())];
         assert!(search_with(&sources, &cancel(), "   ", 0, Kind::SERIES).is_empty());
 
-        // No provider rows, a dead leg and a malformed body all end as no
-        // results -- never a panic.
         let miss = FakeServer::start(|_req: &Request| Response::json("[]"));
         let miss_leg = [tvmaze_leg(&miss.url())];
         assert!(search_with(&miss_leg, &cancel(), "Show", 0, Kind::SERIES).is_empty());
@@ -1881,7 +1599,6 @@ mod tests {
         let junk_leg = [tvmaze_leg(&junk.url())];
         assert!(search_with(&junk_leg, &cancel(), "Show", 0, Kind::SERIES).is_empty());
 
-        // A cancelled scope ends the search before any leg runs.
         let cancelled = Cancel::background();
         cancelled.cancel();
         assert!(search_with(&sources, &cancelled, "Show", 0, Kind::SERIES).is_empty());
@@ -1889,9 +1606,6 @@ mod tests {
 
     #[test]
     fn subset_titles_never_merge_accents_fold() {
-        // Defect 5: a token subset is a different work even with the same
-        // known year -- only an exact normalized title (numeral-folded equal)
-        // may merge.
         let merged = merge_same_work(vec![
             cand("tvmaze", "1", "National Treasure", 2004),
             cand("cinemeta", "2", "National Treasure Book of Secrets", 2004),
@@ -1901,7 +1615,6 @@ mod tests {
             2,
             "a real second work must survive, got {merged:?}"
         );
-        // Accents fold like match_.rs:99, so Amélie and Amelie are one work.
         let merged = merge_same_work(vec![
             cand("tvmaze", "1", "Amélie", 2001),
             cand("cinemeta", "2", "Amelie", 2001),

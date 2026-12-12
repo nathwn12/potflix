@@ -20,8 +20,6 @@ fn anime_query(title: &str, episode: i32) -> Query {
     }
 }
 
-/// The XML round trip maps Main title/vintage/cover/synopsis/runtime and
-/// synthesizes numbered absolute stubs from the episode count.
 #[test]
 fn ann_finds_anime_by_validated_title() {
     let server = FakeServer::start(|req: &Request| {
@@ -63,8 +61,6 @@ fn ann_finds_anime_by_validated_title() {
     );
 }
 
-/// A warning body is a definitive miss, and a low-confidence best never
-/// answers a wrong show.
 #[test]
 fn ann_warning_and_low_confidence_are_miss() {
     let server = FakeServer::start(|_: &Request| Response {
@@ -97,9 +93,6 @@ fn ann_warning_and_low_confidence_are_miss() {
     assert!(got.is_none(), "got = {got:?}");
 }
 
-/// LIVE: the real ANN endpoint answers `cowboy bebop` with the 1998 series,
-/// its cover, its episode count and its synopsis. Real network, real input;
-/// a mock proves nothing here.
 #[test]
 #[ignore = "live network; run with --ignored"]
 fn ann_live_bebop_round_trip() {

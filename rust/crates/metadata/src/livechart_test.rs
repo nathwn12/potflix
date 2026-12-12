@@ -19,8 +19,6 @@ fn anime_query(title: &str, episode: i32) -> Query {
     }
 }
 
-/// The search round trip maps titles/year/synopsis/poster and synthesizes
-/// numbered absolute stubs from the episode count.
 #[test]
 fn livechart_finds_anime_by_validated_title() {
     let server = FakeServer::start(|req: &Request| {
@@ -52,7 +50,6 @@ fn livechart_finds_anime_by_validated_title() {
     );
 }
 
-/// A low-confidence best is a definitive miss, never a wrong show.
 #[test]
 fn livechart_low_confidence_is_miss() {
     let server = FakeServer::start(|_: &Request| Response::json(LC_SEARCH));
@@ -68,8 +65,6 @@ fn livechart_low_confidence_is_miss() {
     assert!(got.is_none(), "got = {got:?}");
 }
 
-/// LIVE: the real LiveChart.me endpoint answers `re zero` with a synopsis.
-/// Real network, real input; a mock proves nothing here.
 #[test]
 #[ignore = "live network; run with --ignored"]
 fn livechart_live_rezero_round_trip() {

@@ -11,20 +11,13 @@ use windows_sys::Win32::Storage::FileSystem::{
     OPEN_ALWAYS,
 };
 
-/// `os.OpenFile` (and so Go's `longPath`) only applies the `\\?\` prefix to an
-/// absolute path at least this many bytes long.
 const LONG_PATH_THRESHOLD: usize = 248;
 
-/// Opens `path` read-write, creating it when it is absent, sharing it with
-/// readers, writers AND deleters.
 pub(crate) fn open_store_file(path: &Path) -> io::Result<File> {
     let name = long_path(path);
     let mut wide: Vec<u16> = name.as_os_str().encode_wide().collect();
     wide.push(0);
 
-    // SAFETY: `wide` is a NUL-terminated UTF-16 buffer that outlives the call,
-    // every argument is a plain integer constant or null (no template file, no
-    // security attributes), and the returned handle is checked before use.
     let handle = unsafe {
         CreateFileW(
             wide.as_ptr(),
@@ -39,20 +32,9 @@ pub(crate) fn open_store_file(path: &Path) -> io::Result<File> {
     if handle == INVALID_HANDLE_VALUE {
         return Err(io::Error::last_os_error());
     }
-    // SAFETY: `CreateFileW` returned an owned, open, read-write handle and
-    // nothing else in this process holds a copy of it, so `File` may own it.
     Ok(unsafe { File::from_raw_handle(handle) })
 }
 
-/// Applies the `\\?\` prefix `os.OpenFile` applies to a long absolute path,
-/// because `CreateFileW` is handed the name verbatim -- and only then: the
-/// threshold, the "already prefixed" test and the missing-volume-name test are
-/// the Go original's, and `\\?\` also disables the path normalization a plain
-/// name gets, so it must not be added early.
-///
-/// `to_string_lossy` is used for the length and prefix checks because a Windows
-/// path holds WTF-16: a path that is not valid Unicode cannot be prefixed
-/// without re-encoding it, and such a path is returned unchanged.
 fn long_path(path: &Path) -> PathBuf {
     let text = path.as_os_str().to_string_lossy();
     if text.len() < LONG_PATH_THRESHOLD || text.starts_with(r"\\?\") || volume_name(path).is_empty()
@@ -66,8 +48,6 @@ fn long_path(path: &Path) -> PathBuf {
     PathBuf::from(prefixed)
 }
 
-/// `filepath.VolumeName`: the drive letter or UNC share a path starts with,
-/// empty for a relative path.
 fn volume_name(path: &Path) -> OsString {
     match path.components().next() {
         Some(Component::Prefix(prefix)) => prefix.as_os_str().to_os_string(),

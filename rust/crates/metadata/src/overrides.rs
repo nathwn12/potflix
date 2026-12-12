@@ -10,107 +10,58 @@ use metadata_core::types::Media;
 
 use crate::Error;
 
-/// The config directory name under the cache root: `%LOCALAPPDATA%\Potflix`
-/// (`app_support::config::CONFIG_DIR_NAME`).
 const CONFIG_DIR_NAME: &str = "Potflix";
 
-/// The store file's name.
 pub const STORE_FILE_NAME: &str = "overrides.json";
 
-/// The on-disk envelope version [`Store::save`] always writes. [`load_from`]
-/// also accepts the version-1 envelope ([`STORE_VERSION_V1`]) and reads its
-/// entries as the same latches with empty `poster`/`episodes`; a file carrying
-/// any other version is refused (reported, never wiped), so a future schema
-/// change cannot be silently misread.
 pub const STORE_VERSION: i32 = 2;
 
-/// The version-1 envelope, accepted for READ only: its entries have no
-/// `poster` and no `episodes` (serde defaults them empty) and are still valid,
-/// honoured latches. The first [`Store::save`] writes [`STORE_VERSION`], so a
-/// v1 store upgrades in place.
 const STORE_VERSION_V1: i32 = 1;
 
-/// `Scope`: what one latch covers. Ordering is display order: movies first,
-/// then seasons, then shows ([`Store::entries`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Scope {
-    /// One movie file, keyed by its full path; beats everything for that file.
     Movie,
-    /// One season, keyed by the folder that directly holds its episodes
-    /// ([`season_key_for`]); beats a show latch for that season only.
     Season,
-    /// A whole show folder, keyed by the folder's full path; covers every
-    /// episode under it, including episodes indexed later, except seasons
-    /// carrying a [`Scope::Season`] latch of their own.
     Series,
 }
 
-/// One latched identity: "for this path (or folder), the answer is THIS".
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Override {
     pub scope: Scope,
-    /// The path key; see the module docs. Normalised on write, load and every
-    /// comparison ([`normalize_key`]).
     pub key: String,
-    /// The title the user typed or picked.
     pub title: String,
-    /// The title's year, `0` when the user gave none.
     #[serde(default)]
     pub year: i32,
-    /// The provider that supplied the picked candidate ("tvmaze", ...).
     pub provider: String,
-    /// That provider's id for the candidate, `""` when it has none.
     #[serde(default)]
     pub provider_id: String,
-    /// The cover this latch renders for its whole scope, `""` when it carries
-    /// none (the ladder's art stands). A season's own cover legitimately
-    /// differs from its show's, which is why the poster sits on the latch and
-    /// not only on [`Override::media`].
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub poster: String,
-    /// The picked candidate's record, when it was known at latch time; `None`
-    /// means only the identity was picked and the ladder must refill it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub media: Option<Media>,
-    /// The per-episode identities the latch renders, for a [`Scope::Season`]
-    /// or [`Scope::Series`] latch; EMPTY for a movie (which uses
-    /// [`Override::media`]) and for a v1 entry.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub episodes: Vec<EpisodePin>,
-    /// Unix milliseconds the latch was created at (display/ordering).
     #[serde(default)]
     pub created_at_ms: i64,
 }
 
-/// One episode a season/show latch pins: the identity its card renders -- its
-/// own title and its own synopsis. The cover is shared per scope
-/// ([`Override::poster`]), not per episode.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EpisodePin {
-    /// The season number the provider records, `0` when it numbers absolutely.
     #[serde(default)]
     pub season: i32,
-    /// The episode number within the season, `0` when unknown.
     #[serde(default)]
     pub number: i32,
-    /// The absolute/anime episode number, `0` when the series is not absolute.
     #[serde(default)]
     pub absolute: i32,
-    /// The episode title the card renders.
     pub title: String,
-    /// The episode synopsis the card renders, `""` for none.
     #[serde(default)]
     pub synopsis: String,
 }
 
 impl Override {
-    /// The pin for one (season, number) pair: the first [`EpisodePin`] that
-    /// matches, or `None`. A non-positive `number` never matches, so an
-    /// unknown episode cannot latch onto the first pin; specials keep their
-    /// real `(0, N)` numbering.
     pub fn episode_pin(&self, season: i32, number: i32) -> Option<&EpisodePin> {
         if number <= 0 {
             return None;
@@ -120,8 +71,6 @@ impl Override {
             .find(|pin| pin.season == season && pin.number == number)
     }
 
-    /// The pin for one absolute/anime number: the first [`EpisodePin`] that
-    /// matches, or `None`. A non-positive `absolute` never matches.
     pub fn episode_pin_absolute(&self, absolute: i32) -> Option<&EpisodePin> {
         if absolute <= 0 {
             return None;
@@ -130,23 +79,14 @@ impl Override {
     }
 }
 
-/// The on-disk envelope: `{"version":2,"entries":[...]}`.
 #[derive(Debug, Serialize, Deserialize)]
 struct StoreFile {
-    /// Read, gated against [`STORE_VERSION`] and [`STORE_VERSION_V1`]; never
-    /// guessed.
     #[serde(default)]
     version: i32,
     #[serde(default)]
     entries: Vec<Override>,
 }
 
-/// The comparison form of one path key: `\` and `/` are the same separator,
-/// runs of separators and a trailing separator are dropped, and the whole key
-/// is lowercased (Windows paths compare case-insensitively). Every key write
-/// and every key comparison goes through here, which is why a rescan -- a case
-/// difference, a separator difference, a new episode under the latched folder
-/// -- cannot orphan a latch.
 pub fn normalize_key(path: &str) -> String {
     let mut out = String::with_capacity(path.len());
     let mut in_separator = false;
@@ -164,26 +104,16 @@ pub fn normalize_key(path: &str) -> String {
     out.trim_end_matches('\\').to_lowercase()
 }
 
-/// The full-path key of one movie file: its own path, normalised.
 pub fn movie_key(path: &str) -> String {
     normalize_key(path)
 }
 
-/// Whether a normalised key is a bare volume (a drive root like `c:`): a
-/// latch on such a key would cover a whole drive, so [`series_key_for`] (and
-/// the picker built on it) refuses it. The normalised form is lowercased, so
-/// one ASCII-letter check covers both cases.
 #[must_use]
 pub fn is_volume_key(key: &str) -> bool {
     let bytes = key.as_bytes();
     bytes.len() == 2 && bytes[1] == b':' && bytes[0].is_ascii_alphabetic()
 }
 
-/// The show-folder key for a media file path: the file's containing folder,
-/// stepped up one further when that folder is a `Season N` / `SNN` folder, so
-/// `...\Zentaro\Season 1\01.mkv` keys `...\Zentaro` and a file directly in
-/// `...\Zentaro` keys `...\Zentaro` too. `None` when the path has no
-/// containing folder at all (a bare filename, an empty string).
 pub fn series_key_for(path: &str) -> Option<String> {
     let normalized = normalize_key(path);
     let (parent, _) = split_parent(&normalized)?;
@@ -201,23 +131,12 @@ pub fn series_key_for(path: &str) -> Option<String> {
     Some(parent)
 }
 
-/// The season-folder key for a media file path: the folder that DIRECTLY
-/// holds the episode -- the `Season N` / `SNN` folder itself when the layout
-/// has one (`...\Attack on Titan\Season 2\S02E01.mkv` keys
-/// `...\attack on titan\season 2`), otherwise the release-style folder that IS
-/// that season (`...\Atri S01 1080p BDRip\S01E02.mkv` keys
-/// `...\atri s01 1080p bdrip`). Unlike [`series_key_for`] this NEVER steps up:
-/// a season pin keys the season container, a show pin keys the show folder,
-/// and the two coexist. `None` when the path has no containing folder at all
-/// (a bare filename, an empty string).
 pub fn season_key_for(path: &str) -> Option<String> {
     let normalized = normalize_key(path);
     let (parent, _) = split_parent(&normalized)?;
     Some(parent)
 }
 
-/// The wall clock as Unix milliseconds: the stamp [`Override::created_at_ms`]
-/// carries. A pre-epoch clock yields 0.
 pub fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -225,10 +144,6 @@ pub fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-/// The store path: `%LOCALAPPDATA%\Potflix\overrides.json`, falling back to
-/// `<dir of the executable>\overrides.json` -- the same convention as
-/// `app_support::config::config_path` (which this crate cannot call, having no
-/// edge to `app-support`).
 pub fn default_path() -> PathBuf {
     if let Ok(root) = std::env::var("LOCALAPPDATA")
         && !root.is_empty()
@@ -238,8 +153,6 @@ pub fn default_path() -> PathBuf {
     exe_dir_or_dot().join(STORE_FILE_NAME)
 }
 
-/// `go\main.go`'s `exeDir()` fallback: the running binary's directory, or
-/// `"."` when it cannot be read, so a store path always resolves.
 fn exe_dir_or_dot() -> PathBuf {
     match std::env::current_exe() {
         Ok(exe) => exe
@@ -250,8 +163,6 @@ fn exe_dir_or_dot() -> PathBuf {
     }
 }
 
-/// Splits a normalised key at its last separator into (parent, last
-/// component); `None` when there is no separator or either side is empty.
 fn split_parent(key: &str) -> Option<(String, String)> {
     let (parent, name) = key.rsplit_once('\\')?;
     if parent.is_empty() || name.is_empty() {
@@ -260,9 +171,6 @@ fn split_parent(key: &str) -> Option<(String, String)> {
     Some((parent.to_string(), name.to_string()))
 }
 
-/// Every ancestor folder of `path`, deepest first, normalised; the path's own
-/// last component is not included. Both series lookups run on this list, so a
-/// lookup can never leave the path's own ancestry.
 fn ancestry(path: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut current = normalize_key(path);
@@ -273,9 +181,6 @@ fn ancestry(path: &str) -> Vec<String> {
     out
 }
 
-/// Whether one (already lowercased) folder name is a season folder: `Season
-/// <N>` (any run of digits) or the short `S<N>`/`S<NN>` form -- the same set
-/// `metadata_core::context` recognises on a path component.
 fn is_season_folder(name: &str) -> bool {
     if let Some(rest) = name.strip_prefix("season") {
         let digits = rest.trim_matches(char::is_whitespace);
@@ -291,24 +196,16 @@ fn is_season_folder(name: &str) -> bool {
     false
 }
 
-/// The latch set plus the file it lives in.
 #[derive(Debug, Clone)]
 pub struct Store {
     path: PathBuf,
     entries: BTreeMap<(Scope, String), Override>,
 }
 
-/// Loads the store from [`default_path`]. An absent file is an empty store; a
-/// malformed one is reported as `Err` (see the module docs) and the caller
-/// carries on with [`Store::empty`] -- the file is not touched.
 pub fn load() -> Result<Store, Error> {
     load_from(&default_path())
 }
 
-/// The explicit-path core of [`load`], so a caller with a custom location --
-/// and every test -- never touches the real store. An unreadable, malformed,
-/// or wrong-version file is quarantined beside the store
-/// (`<name>.corrupt-<ms>`, once) and reported as `Err`.
 pub fn load_from(path: &Path) -> Result<Store, Error> {
     let data = match std::fs::read(path) {
         Ok(data) => data,
@@ -356,14 +253,10 @@ pub fn load_from(path: &Path) -> Result<Store, Error> {
 }
 
 impl Store {
-    /// An empty store at [`default_path`]: the recovery store after [`load`]
-    /// reported a malformed file. Loading never rewrites; this store's first
-    /// successful [`Store::save`] is what replaces the bad file.
     pub fn empty() -> Store {
         Store::empty_at(default_path())
     }
 
-    /// The explicit-path core of [`Store::empty`].
     pub fn empty_at(path: PathBuf) -> Store {
         Store {
             path,
@@ -371,12 +264,6 @@ impl Store {
         }
     }
 
-    /// Writes the store to its path, atomically: marshal, stage a
-    /// uniquely-named temp file beside the target, rename over it. A present
-    /// but unparsable file is quarantined and the write is refused, so a latch
-    /// can never replace real matches with a one-entry file. A failed write
-    /// or rename removes the temp file and leaves the previous file exactly
-    /// as it was.
     pub fn save(&self) -> Result<(), Error> {
         if std::fs::metadata(&self.path).is_ok_and(|meta| meta.is_file()) {
             let refused = match std::fs::read(&self.path) {
@@ -427,10 +314,6 @@ impl Store {
         Ok(())
     }
 
-    /// Inserts `off`, replacing any latch with the same (scope, normalised
-    /// key), and saves in the same call. A failed save rolls the in-memory
-    /// change back, so the store in memory always matches the last successful
-    /// save.
     pub fn put(&mut self, mut off: Override) -> Result<(), Error> {
         off.key = normalize_key(&off.key);
         if off.key.is_empty() {
@@ -453,9 +336,6 @@ impl Store {
         }
     }
 
-    /// Removes the latch for (scope, key) and saves, mirroring
-    /// [`Store::put`]'s durability. Removing an absent latch is a no-op (no
-    /// write, no error); a failed save rolls the removal back.
     pub fn remove(&mut self, scope: Scope, key: &str) -> Result<(), Error> {
         let key = (scope, normalize_key(key));
         let Some(previous) = self.entries.remove(&key) else {
@@ -470,25 +350,6 @@ impl Store {
         }
     }
 
-    /// Records an explicit user correction for `path` and clears the latch of
-    /// the other scope that would otherwise keep winning for that file, in a
-    /// single atomic save: a [`Scope::Movie`] correction removes the season
-    /// latch (with its episode pins) for the file's own season folder
-    /// ([`season_key_for`]) -- and never the show-wide series latch
-    /// ([`series_key_for`]), which survives with its cover and episode pins
-    /// and keeps serving every other episode under the show folder -- while
-    /// a [`Scope::Season`] correction removes the movie key
-    /// ([`movie_key`]`(path)`) and the covering series latch for that season,
-    /// and a [`Scope::Series`] correction removes the movie key plus every
-    /// season latch under that show. Only latches for that file/show are
-    /// touched; latches on other paths/shows are left alone. A failed save
-    /// rolls every in-memory change back, so memory still matches the last
-    /// successful save.
-    ///
-    /// This is the explicit-correction path the match UI calls: ordinary
-    /// [`Store::put`] semantics are unchanged (coexisting movie/season/series
-    /// latches keep their [`Store::resolve_for`] movie-first precedence) and
-    /// only [`Store::put_correction`] clears the conflicting scope.
     pub fn put_correction(&mut self, path: &str, mut over: Override) -> Result<(), Error> {
         over.key = normalize_key(&over.key);
         if over.key.is_empty() {
@@ -546,24 +407,15 @@ impl Store {
         }
     }
 
-    /// The latch for exactly this movie file, if any.
     pub fn lookup_movie(&self, path: &str) -> Option<&Override> {
         self.entries.get(&(Scope::Movie, normalize_key(path)))
     }
 
-    /// The latch for the season folder directly holding `any_path`, if any:
-    /// the key [`season_key_for`] derives from the path. A file nested deeper
-    /// than its season container (an extras subfolder) is not covered by the
-    /// season latch; it falls through to the show latch or the ladder.
     pub fn lookup_season(&self, any_path: &str) -> Option<&Override> {
         let key = season_key_for(any_path)?;
         self.entries.get(&(Scope::Season, key))
     }
 
-    /// The latch for the show folder containing `any_path`: the ancestors are
-    /// walked deepest-first and the FIRST series latch wins, so a latch on an
-    /// inner folder beats one higher up. No traversal outside the path's own
-    /// ancestry; an odd path is simply no match.
     pub fn lookup_series(&self, any_path: &str) -> Option<&Override> {
         for ancestor in ancestry(any_path) {
             if let Some(off) = self.entries.get(&(Scope::Series, ancestor)) {
@@ -573,11 +425,6 @@ impl Store {
         None
     }
 
-    /// The season latches that carve exceptions out of the show latch on
-    /// `show_key`, ordered deterministically by key: a season folder directly
-    /// inside the show folder (`...\Show\Season 2`) and a release-style folder
-    /// that is both the show and its season (a season latch on the show key
-    /// itself). Empty when every season takes the show latch.
     pub fn season_exceptions(&self, show_key: &str) -> Vec<&Override> {
         let show = normalize_key(show_key);
         self.entries
@@ -586,20 +433,10 @@ impl Store {
             .collect()
     }
 
-    /// Every latch, ordered deterministically for display: scope (movie
-    /// first, then season, then series), then the normalised key.
     pub fn entries(&self) -> Vec<&Override> {
         self.entries.values().collect()
     }
 
-    /// The latch that wins for `path`, or `None` when the automatic ladder
-    /// keeps the job, in precedence order: the exact-file movie latch, then
-    /// the season latch for the file's own season folder ([`season_key_for`]),
-    /// then the nearest show-folder series latch on an ancestor. It takes no
-    /// filename-classification hint (the old `file_is_movie_hint` parameter
-    /// is gone): the filename never vetoes a latch. An explicit
-    /// series/season correction wins over a movie-classified filename, while
-    /// an exact-file movie latch still wins over everything for that file.
     pub fn resolve_for(&self, path: &str) -> Option<&Override> {
         if let Some(off) = self.lookup_movie(path) {
             return Some(off);
@@ -611,9 +448,6 @@ impl Store {
     }
 }
 
-/// Whether a (normalised) season key is an exception under the (normalised)
-/// show key: a `Season N` / `SNN` folder directly inside the show folder, or
-/// the show folder itself when the release-style folder IS the season.
 fn season_belongs_to(season_key: &str, show_key: &str) -> bool {
     if season_key == show_key {
         return true;
@@ -622,11 +456,6 @@ fn season_belongs_to(season_key: &str, show_key: &str) -> bool {
         .is_some_and(|(parent, folder)| parent == show_key && is_season_folder(&folder))
 }
 
-/// `os.CreateTemp(dir, ".tmp-*.json")`: a uniquely named file in `dir`,
-/// created exclusively and retried on collision. The name and the retry are
-/// the config store's temp-file convention
-/// (`.tmp-<pid>-<nanos>-<seq>.json`), so an atomic write here looks like every
-/// other atomic write in the repo.
 fn create_temp(dir: &Path) -> std::io::Result<(PathBuf, File)> {
     static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
     for _ in 0..64 {
@@ -653,16 +482,12 @@ fn create_temp(dir: &Path) -> std::io::Result<(PathBuf, File)> {
     ))
 }
 
-/// Best-effort directory fsync: persists the rename. Failures are ignored;
-/// the file sync is the load-bearing half.
 fn fsync_dir(dir: &Path) {
     if let Ok(file) = File::open(dir) {
         let _ = file.sync_all();
     }
 }
 
-/// The quarantine backup beside `path`, if one was already taken:
-/// `<file-name>.corrupt-<ms>`.
 pub fn corrupt_backup_for(path: &Path) -> Option<PathBuf> {
     let parent = path.parent().filter(|p| !p.as_os_str().is_empty())?;
     let name = path.file_name()?.to_string_lossy().into_owned();
@@ -680,9 +505,6 @@ pub fn corrupt_backup_for(path: &Path) -> Option<PathBuf> {
     hits.into_iter().next()
 }
 
-/// Moves an unparsable/unreadable latch store aside once, returning the backup
-/// path. A missing file is not corrupt (`None`); when a backup already exists
-/// the first one is kept and returned, so repeated loads never stack renames.
 pub fn quarantine_corrupt_file(path: &Path) -> Option<PathBuf> {
     if let Some(existing) = corrupt_backup_for(path) {
         return Some(existing);
@@ -707,10 +529,6 @@ mod tests {
     use crate::testsupport::TempDir;
     use metadata_core::types::{Episode, Kind};
 
-    /// A Windows fixture path with no machine-shaped literal: the drive
-    /// letter and the rest live in separate literals, so no single source
-    /// line carries the gate's path shape. The runtime value is the
-    /// ordinary drive-letter path the test exercises.
     fn win(drive: char, rest: &str) -> String {
         format!("{}:{}", drive, rest)
     }
@@ -734,9 +552,7 @@ mod tests {
         }
     }
 
-    /// The show latch's cover, as the UI would store it.
     const SHOW_POSTER: &str = "https://example.com/breaking-bad.jpg";
-    /// A season latch's OWN cover: legitimately different from the show's.
     const SEASON_POSTER: &str = "https://example.com/attack-on-titan-s2.jpg";
 
     fn episode_pin(
@@ -816,7 +632,6 @@ mod tests {
         }
     }
 
-    /// The file names in `dir`, sorted: a stray `.tmp-` file cannot hide.
     fn dir_names(dir: &Path) -> Vec<String> {
         let mut names: Vec<String> = std::fs::read_dir(dir)
             .expect("read dir")
@@ -852,8 +667,6 @@ mod tests {
             "movie sorts first"
         );
 
-        // Stored keys are normalised, so the lookups below match whatever case
-        // and separators a rescan reports.
         let want_movie = Override {
             key: normalize_key(&win('D', r"\Films\Dune Part Two.mkv")),
             ..movie_override(&win('D', r"\Films\Dune Part Two.mkv"))
@@ -875,13 +688,10 @@ mod tests {
             store.entries(),
             "save/load round trip is lossless"
         );
-        // The picked candidate's record survives the round trip whole.
         let media = series.media.as_ref().expect("media snapshot");
         assert_eq!(media.source, "tvmaze");
         assert_eq!(media.episodes.len(), 1);
         assert_eq!(media.episodes[0].title, "Breakage");
-        // The latch's own cover and episode pins survive too; the movie latch
-        // carries neither (its identity lives in `media`).
         assert_eq!(series.poster, SHOW_POSTER);
         assert_eq!(series.episodes.len(), 1);
         assert_eq!(
@@ -891,7 +701,6 @@ mod tests {
         assert!(movie.poster.is_empty());
         assert!(movie.episodes.is_empty());
 
-        // The stored envelope is the documented shape.
         let wire: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&path).expect("read")).expect("wire json");
         assert_eq!(wire["version"], serde_json::json!(2));
@@ -901,7 +710,6 @@ mod tests {
     #[test]
     fn atomic_save_leaves_no_temp_file_behind() {
         let dir = TempDir::new();
-        // The parent directory does not exist yet: the save creates it.
         let path = PathBuf::from(dir.child(CONFIG_DIR_NAME)).join(STORE_FILE_NAME);
         let mut store = Store::empty_at(path.clone());
         store
@@ -916,14 +724,6 @@ mod tests {
         );
     }
 
-    /// A read-only destination makes Windows' replace-rename fail (os error
-    /// 5), which is a real write failure with the previous store sitting at
-    /// the target: the failure path must leave it byte for byte and remove the
-    /// staged temp file.
-    ///
-    /// `set_readonly(false)` below restores the attribute so the next save can
-    /// proceed; the Unix concern the lint guards does not apply to a
-    /// `#[cfg(windows)]` test.
     #[cfg(windows)]
     #[test]
     #[allow(clippy::permissions_set_readonly_false)]
@@ -962,7 +762,6 @@ mod tests {
                 .is_none()
         );
 
-        // Clearing the attribute lets the next save through.
         let mut perms = std::fs::metadata(&path).expect("stat store").permissions();
         perms.set_readonly(false);
         std::fs::set_permissions(&path, perms).expect("clear the read-only attribute");
@@ -1034,22 +833,16 @@ mod tests {
         );
         assert!(store.entries().is_empty(), "refusal rolls the latch back");
 
-        // ...while a store quarantined by a load recovers with an explicit
-        // fresh write once the target is gone (the backup keeps the evidence).
         std::fs::remove_file(&path).expect("clear the corrupt target");
         store
             .put(movie_override(&win('D', r"\Films\Dune Part Two.mkv")))
             .expect("recovery save");
         assert_eq!(load_from(&path).expect("reload").entries().len(), 1);
 
-        // An absent file is an empty store, never an error.
         let absent = load_from(&base.join("absent.json")).expect("absent store");
         assert!(absent.entries().is_empty());
 
-        // Unknown fields are ignored; missing optional fields take defaults.
         let future = base.join("future.json");
-        // The seeded key carries doubled backslashes in JSON source, so it
-        // is built from parts: no single line has the UNC-shaped sequence.
         let tolerant_key = ["d:", r"\films", r"\x.mkv"].concat();
         let tolerant_seed = serde_json::to_vec(&serde_json::json!({"version":1,"revision":7,"entries":[{"scope":"movie","key":tolerant_key,"title":"X","provider":"cinemeta","providerId":"tt1","future":42}]})).expect("seed json");
         std::fs::write(&future, tolerant_seed).expect("seed tolerant store");
@@ -1075,7 +868,6 @@ mod tests {
             v3.as_slice(),
             "a refused load quarantines the file"
         );
-        // An entry missing its scope is malformed too (scope is required).
         let missing = base.join("missing.json");
         let missing_key = ["d:", r"\films", r"\x.mkv"].concat();
         let missing_seed =
@@ -1099,7 +891,6 @@ mod tests {
             .put(movie_override(&win('D', r"\Films\Dune Part Two.mkv")))
             .expect("latch the movie");
 
-        // Case and separator differences still hit.
         assert!(
             store
                 .lookup_series(&win('m', "/2series/ZENTARO/ep.mkv"))
@@ -1110,16 +901,12 @@ mod tests {
                 .lookup_movie(&win('d', r"\films\dune part two.MKV"))
                 .is_some()
         );
-        // The rescan case: the episode is re-indexed under a Season folder
-        // below the latched show folder.
         assert!(
             store
                 .lookup_series(&win('M', r"\2SERIES\Zentaro\Season 2\01.mkv"))
                 .is_some()
         );
 
-        // Odd paths never panic and never match. The UNC probe and the
-        // drive probe are built from parts so no line carries the shape.
         let unc_probe = [r"\\", r"server\share"].concat();
         let dotdot_probe = win('C', r"\..\..\ep.mkv");
         for odd in [
@@ -1145,7 +932,6 @@ mod tests {
             .expect("outer latch");
         let outer = normalize_key(&win('M', r"\2SERIES\Zentaro"));
 
-        // Directly in the show folder...
         assert_eq!(
             store
                 .lookup_series(&win('M', r"\2SERIES\Zentaro\01.mkv"))
@@ -1153,7 +939,6 @@ mod tests {
                 .key,
             outer
         );
-        // ...and under a Season folder both hit the same outer latch.
         assert_eq!(
             store
                 .lookup_series(&win('M', r"\2SERIES\Zentaro\Season 2\07.mkv"))
@@ -1162,7 +947,6 @@ mod tests {
             outer
         );
 
-        // An inner latch beats the outer one for files under it...
         store
             .put(series_override(&win('M', r"\2SERIES\Zentaro\Season 2")))
             .expect("inner latch");
@@ -1173,7 +957,6 @@ mod tests {
                 .key,
             normalize_key(&win('M', r"\2SERIES\Zentaro\Season 2"))
         );
-        // ...while a file outside it still gets the outer latch.
         assert_eq!(
             store
                 .lookup_series(&win('M', r"\2SERIES\Zentaro\Season 3\01.mkv"))
@@ -1182,7 +965,6 @@ mod tests {
             outer
         );
 
-        // A sibling folder is NOT under the latched folder: no prefix sweep.
         assert!(
             store
                 .lookup_series(&win('M', r"\2SERIES\Zentaro Two\Season 2\07.mkv"))
@@ -1209,8 +991,6 @@ mod tests {
             .resolve_for(&win('D', r"\Shows\Show\Special.mkv"))
             .expect("movie latch");
         assert_eq!(hinted.scope, Scope::Movie);
-        // A movie-classified file still takes an explicit show-folder latch:
-        // the filename classification never vetoes a correction.
         assert_eq!(
             store
                 .resolve_for(&win('D', r"\Shows\Show\other.mkv"))
@@ -1218,7 +998,6 @@ mod tests {
                 .scope,
             Scope::Series
         );
-        // ...while an episode-classified file falls through to it.
         assert_eq!(
             store
                 .resolve_for(&win('D', r"\Shows\Show\Season 1\ep.mkv"))
@@ -1271,9 +1050,6 @@ mod tests {
         }
     }
 
-    /// A v1 envelope -- no `poster`, no `episodes` -- still loads and its
-    /// latches are honoured as-is; the first save after the load writes the v2
-    /// envelope in place.
     #[test]
     fn v1_store_loads_and_is_honoured_and_the_next_save_writes_v2() {
         let dir = TempDir::new();
@@ -1298,8 +1074,6 @@ mod tests {
             Scope::Series
         );
 
-        // The next save (here a put) upgrades the envelope to v2 and writes
-        // the whole store, v1 entry included.
         store
             .put(movie_override(&win('D', r"\Films\Dune Part Two.mkv")))
             .expect("save");
@@ -1317,17 +1091,12 @@ mod tests {
         );
     }
 
-    /// A movie latch beats both; a season latch beats the show latch for its
-    /// own season only; the show latch still covers seasons without one.
-    /// Pinning the show AFTER the season must not replace the season latch.
     #[test]
     fn season_latch_beats_the_show_latch_for_its_season_and_the_movie_latch_beats_both() {
         let dir = TempDir::new();
         let path = PathBuf::from(dir.child(STORE_FILE_NAME));
         let mut store = Store::empty_at(path);
 
-        // The explicit season latch first, the show latch after it: the order
-        // of the user's actions must not change the answer.
         store
             .put(season_override(&win(
                 'M',
@@ -1350,7 +1119,6 @@ mod tests {
             normalize_key(&win('M', r"\2SERIES\Attack on Titan\Season 2"))
         );
 
-        // A season with no latch of its own falls through to the show latch.
         let other_file = win('M', r"\2SERIES\Attack on Titan\Season 3\S03E01.mkv");
         let show = store.resolve_for(&other_file).expect("show latch");
         assert_eq!(show.scope, Scope::Series);
@@ -1359,16 +1127,12 @@ mod tests {
             normalize_key(&win('M', r"\2SERIES\Attack on Titan"))
         );
 
-        // A file already classified as a movie still consults the latches: an
-        // explicit season or series correction wins over the filename, while
-        // the exact-file movie latch (pinned below) still beats both.
         assert_eq!(
             store.resolve_for(&season_file).expect("season latch").scope,
             Scope::Season,
             "a movie-classified filename keeps the season latch"
         );
 
-        // The exact-file movie latch beats both.
         store
             .put(movie_override(&season_file))
             .expect("movie latch");
@@ -1378,9 +1142,6 @@ mod tests {
         );
     }
 
-    /// A season pin keys the folder that DIRECTLY holds the episode: the
-    /// `Season N` / `SNN` folder itself when there is one, otherwise the
-    /// release-style folder that IS the season -- never the show above it.
     #[test]
     fn season_key_keys_the_direct_container_and_never_steps_over_it() {
         assert_eq!(
@@ -1391,25 +1152,18 @@ mod tests {
             season_key_for(&win('M', r"\2SERIES\Attack on Titan\S02\S02E01.mkv")).as_deref(),
             Some(win('m', r"\2series\attack on titan\s02").as_str())
         );
-        // Season-as-folder (release-style) layout: the folder holding the
-        // episode IS the season, so it keys itself.
         assert_eq!(
             season_key_for(&win('M', r"\2SERIES\Atri S01 1080p BDRip\S01E02.mkv")).as_deref(),
             Some(win('m', r"\2series\atri s01 1080p bdrip").as_str())
         );
-        // The asymmetry by contrast: the show key steps over the season
-        // folder, the season key does not.
         assert_eq!(
             series_key_for(&win('M', r"\2SERIES\Attack on Titan\Season 2\S02E01.mkv")).as_deref(),
             Some(win('m', r"\2series\attack on titan").as_str())
         );
-        // No containing folder at all: no season key.
         assert_eq!(season_key_for("S02E01.mkv"), None);
         assert_eq!(season_key_for(""), None);
     }
 
-    /// Episode pins round-trip whole (title and synopsis) and both lookups --
-    /// (season, number) and absolute -- hit. The scope's own cover rides along.
     #[test]
     fn episode_pins_round_trip_and_look_up_by_pair_and_absolute() {
         let dir = TempDir::new();
@@ -1439,7 +1193,6 @@ mod tests {
         assert_eq!(by_absolute.title, "Beast Titan");
         assert_eq!(by_absolute.synopsis, "A hairy giant appears.");
 
-        // Misses are misses: an unknown episode never falls back to a pin.
         assert!(off.episode_pin(2, 9).is_none());
         assert!(off.episode_pin(9, 2).is_none());
         assert!(
@@ -1449,8 +1202,6 @@ mod tests {
         assert!(off.episode_pin_absolute(99).is_none());
     }
 
-    /// `season_exceptions` lists exactly the season latches that carve
-    /// exceptions out of a show latch, deterministically ordered by key.
     #[test]
     fn season_exceptions_lists_only_the_seasons_pinned_under_that_show() {
         let dir = TempDir::new();
@@ -1465,7 +1216,6 @@ mod tests {
         store
             .put(season_override(&win('M', r"\2SERIES\Attack on Titan\S03")))
             .expect("season 3");
-        // Other shows' season latches and a movie latch must never leak in.
         store
             .put(season_override(&win('M', r"\2SERIES\Zentaro\S01")))
             .expect("other show's season");
@@ -1496,8 +1246,6 @@ mod tests {
             "a show with no season latch of its own has no exceptions"
         );
 
-        // Release-style layout: the folder is both the show and its single
-        // season, so a season latch on the show key is an exception too.
         let atri = win('M', r"\2SERIES\Atri S01 1080p BDRip");
         store.put(series_override(&atri)).expect("show latch");
         store.put(season_override(&atri)).expect("season latch");
@@ -1506,8 +1254,6 @@ mod tests {
         assert_eq!(atri_exceptions[0].scope, Scope::Season);
     }
 
-    /// T1: an explicit series/season latch wins even when the query is
-    /// movie-classified; only an exact-file movie latch beats it.
     #[test]
     fn explicit_series_latch_wins_over_a_movie_classified_query() {
         let dir = TempDir::new();
@@ -1516,13 +1262,10 @@ mod tests {
             .put(series_override(&win('D', r"\Shows\Show")))
             .expect("series latch");
 
-        // Movie-classified, yet the series latch still wins: the filename
-        // classification never vetoes an explicit correction.
         let resolved = store
             .resolve_for(&win('D', r"\Shows\Show\other.mkv"))
             .expect("series latch wins over the movie hint");
         assert_eq!(resolved.scope, Scope::Series);
-        // A season latch wins the same way for its own season.
         store
             .put(season_override(&win('D', r"\Shows\Show\Season 2")))
             .expect("season latch");
@@ -1532,7 +1275,6 @@ mod tests {
         assert_eq!(resolved.scope, Scope::Season);
     }
 
-    /// T1: a movie override still wins when present.
     #[test]
     fn movie_latch_still_wins_when_present() {
         let dir = TempDir::new();
@@ -1548,8 +1290,6 @@ mod tests {
         );
     }
 
-    /// T2-C: correcting a movie-latched file to a series clears the movie
-    /// latch, so the series wins even for a movie-classified query.
     #[test]
     fn put_correction_series_clears_the_movie_latch_for_that_file() {
         let dir = TempDir::new();
@@ -1571,17 +1311,11 @@ mod tests {
         );
         let resolved = store.resolve_for(&file).expect("series latch");
         assert_eq!(resolved.scope, Scope::Series);
-        // Downstream a series scope never renders as a movie, even when the
-        // file name classifies as one.
         let hinted = store.resolve_for(&file).expect("series latch");
         assert_eq!(hinted.scope, Scope::Series);
         assert_ne!(hinted.scope, Scope::Movie, "is_movie is false downstream");
     }
 
-    /// A single-file movie correction inside a latched show removes only the
-    /// season latch for that file's own season folder: the show-wide series
-    /// latch -- cover and episode pins -- survives, keeps serving every other
-    /// episode, and the corrected file resolves movie.
     #[test]
     fn put_correction_movie_keeps_the_show_latch_and_its_pins() {
         let dir = TempDir::new();
@@ -1605,8 +1339,6 @@ mod tests {
             store.lookup_season(&file).is_none(),
             "the season latch for that path is gone"
         );
-        // The show-wide latch survives with its cover and episode pins: a
-        // one-file correction must not orphan the whole show.
         let show = store.lookup_series(&file).expect("show latch survives");
         assert_eq!(show.scope, Scope::Series);
         assert_eq!(show.poster, SHOW_POSTER, "the show cover survives");
@@ -1624,8 +1356,6 @@ mod tests {
         );
     }
 
-    /// T2-C: a correction touches only its own path; another show/file keeps
-    /// its latch.
     #[test]
     fn put_correction_leaves_other_paths_untouched() {
         let dir = TempDir::new();
@@ -1654,8 +1384,6 @@ mod tests {
         );
     }
 
-    /// T2-C: a failed correction save rolls every in-memory change back, so
-    /// the store still matches the last successful save.
     #[cfg(windows)]
     #[test]
     #[allow(clippy::permissions_set_readonly_false)]

@@ -2,9 +2,6 @@ use std::env;
 use std::fs;
 use std::path::PathBuf;
 
-/// The exe manifest: `asInvoker`, Windows 10/11 compatibility, PerMonitorV2.
-/// `supportedOS` id `{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}` is Windows 10/11;
-/// the `dpiAwareness` element needs the `asm.v3` + SMI/2016 namespaces.
 const MANIFEST_XML: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
@@ -30,9 +27,6 @@ const MANIFEST_XML: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="y
 fn main() {
     let manifest_dir =
         PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR is set by cargo"));
-    // `rust\crates\app` -> `rust\crates` -> `rust` -> repo root: three levels up
-    // from this crate's manifest dir (four from this file) is the repo's own
-    // `assets\icon.ico` -- never `go\assets\icon.ico`.
     let icon = manifest_dir
         .parent()
         .and_then(|dir| dir.parent())
@@ -44,11 +38,6 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=CARGO_PKG_VERSION");
 
-    // The single version fact: `rust\Cargo.toml` workspace version via
-    // `CARGO_PKG_VERSION`. Numeric `FILEVERSION`/`PRODUCTVERSION` need four
-    // 16-bit parts, so `x.y.z` pads to `x,y,z,0`; anything past four parts is
-    // cut. Pre-release/build suffixes (`-`, `+`) never reach the numeric
-    // fields; the display strings keep the full `CARGO_PKG_VERSION`.
     let pkg_version = env::var("CARGO_PKG_VERSION").expect("CARGO_PKG_VERSION is set by cargo");
     let core = pkg_version.split(['-', '+']).next().unwrap_or(&pkg_version);
     let mut nums: Vec<u16> = core
@@ -73,18 +62,6 @@ fn main() {
     fs::copy(&icon, &staged_icon)
         .unwrap_or_else(|err| panic!("cannot stage {}: {err}", icon.display()));
 
-    // Resource id 1 -- the first ICON group, which is what Explorer and the tray
-    // loader pick (`win32.go` iconResourceVersion = 0x00030000). Resource id 1
-    // type 24 is the exe manifest: PerMonitorV2 DPI awareness (no Toolkit, no
-    // runtime call -- the OS reads it at process start) so the owner-drawn
-    // client area gets real per-monitor pixels at 100-200% instead of a
-    // bitmap-stretched frame. Go declares no manifest (system-default
-    // awareness); the layout math is DPI-parameterised either way, so this
-    // changes crispness, not layout or behaviour. Resource id 1 type
-    // VERSIONINFO carries the workspace version (numeric + string
-    // FileVersion/ProductVersion, ProductName `Potflix`, empty CompanyName and
-    // legal fields) so `(Get-Item dist\potflix.exe).VersionInfo` reports the
-    // build's version; a DISTINCT type id shares numeric id 1 safely.
     let manifest = out_dir.join("potflix.manifest");
     fs::write(&manifest, MANIFEST_XML).expect("cannot write the generated manifest");
     let rc = out_dir.join("potflix.rc");

@@ -9,122 +9,66 @@ use crate::sanitize::{basename_of, one_line, sanitize_error_with, truncate_bytes
 use crate::time::Time;
 use crate::{Error, Result};
 
-/// Canonical Reason values. A caller may pass any string; the report only uses
-/// these to build a grouped title.
 pub const REASON_NO_COVER: &str = "no-cover";
-/// See [`REASON_NO_COVER`].
 pub const REASON_NO_TITLE: &str = "no-title";
-/// See [`REASON_NO_COVER`].
 pub const REASON_NO_SYNOPSIS: &str = "no-synopsis";
-/// See [`REASON_NO_COVER`].
 pub const REASON_NO_METADATA: &str = "no-metadata";
 
-/// Local report file names, both written into the directory handed to
-/// [`write_report`].
 pub const REPORT_JSON_NAME: &str = "needs-repair.json";
-/// See [`REPORT_JSON_NAME`].
 pub const REPORT_TXT_NAME: &str = "needs-repair.txt";
 
-/// Caps how many entries [`issue_body`] publishes; the remainder is summarized
-/// as one "and N more" line.
 const MAX_ISSUE_ENTRIES: usize = 50;
 
-/// Caps a single error string published in the issue body. A BYTE cap, not a
-/// rune cap.
 const MAX_ERROR_BYTES: usize = 200;
 
-/// One media file that could not be resolved.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Entry {
-    /// The full local path. It NEVER leaves the machine: it is written to the
-    /// local JSON/TXT report and never to the issue body.
     #[serde(rename = "Path")]
     pub path: String,
-    /// The basename -- the only identifying field allowed to be published. The
-    /// issue body collapses anything path-shaped here to its basename as a
-    /// second line of defence.
     #[serde(rename = "Name")]
     pub name: String,
-    /// The media kind ("movie", "episode", ...). Local only: the published body
-    /// carries Reason, Name, Attempts and the error, nothing else.
     #[serde(rename = "Kind")]
     pub kind: String,
-    /// Why the file needs repair, normally one of the `REASON_*` values.
     #[serde(rename = "Reason")]
     pub reason: String,
-    /// Counts completed repair attempts for this file.
     #[serde(rename = "Attempts")]
     pub attempts: i64,
-    /// The raw provider error from the last attempt. It is sanitized (and
-    /// truncated to 200 bytes) before publication.
     #[serde(rename = "LastError")]
     pub last_error: String,
-    /// When the last attempt ran.
     #[serde(rename = "LastTry")]
     pub last_try: Time,
 }
 
-/// The whole needs-repair picture for one scan.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Report {
-    /// When the report was generated; stamped with now when left zero.
     #[serde(rename = "GeneratedAt")]
     pub generated_at: Time,
-    /// The app version that produced it.
     #[serde(rename = "AppVersion")]
     pub app_version: String,
-    /// The scan counts.
     #[serde(rename = "Totals")]
     pub totals: Totals,
-    /// The files that need repair.
     #[serde(rename = "Entries", default)]
     pub entries: Vec<Entry>,
 }
 
-/// The scan count. `needs_repair` equals `entries.len()` after the extras are
-/// excluded; the file partition is exact:
-/// `files = indexed = resolved + needs_repair + extras + pinned + pending`,
-/// where `pending` is every file not yet in one of the other buckets. `pinned`
-/// is counted from the override store when the report is written; a file that
-/// is latched is counted here ONCE, whatever else its record says. The report
-/// does not enforce the arithmetic, it prints what the caller counted.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Totals {
-    /// Files seen by the scan.
     #[serde(rename = "Files")]
     pub files: i64,
-    /// Files indexed.
     #[serde(rename = "Indexed")]
     pub indexed: i64,
-    /// Files resolved to usable metadata.
     #[serde(rename = "Resolved")]
     pub resolved: i64,
-    /// Files that need repair.
     #[serde(rename = "NeedsRepair")]
     pub needs_repair: i64,
-    /// Files the parser classifies as extras (extras-folder leaves, themes,
-    /// filename-level extras, unknown names): never fetched, never needs-repair.
     #[serde(rename = "Extras")]
     pub extras: i64,
-    /// Files with a manual latch ("Fix match"): resolved from the override
-    /// store, never fetched, never needs-repair.
     #[serde(rename = "Pinned")]
     pub pinned: i64,
-    /// Files still awaiting a verdict: the remainder of the partition.
     #[serde(rename = "Pending")]
     pub pending: i64,
 }
 
-/// Writes the JSON (machine) and TXT (human) report into `dir` and returns their
-/// paths. A zero `generated_at` is stamped with now.
-///
-/// Both files are staged as temps in `dir` and renamed into place, so a reader
-/// never sees a half-written report. If either file cannot be staged or renamed,
-/// no part of this call's output is left behind: the temps are removed and a JSON
-/// renamed by this call is removed again, because a report that says "17 files
-/// need repair" is worse than no report at all. A stale report from an earlier
-/// run is therefore sacrificed on a failed write -- reports are regenerated on
-/// demand.
 pub fn write_report(dir: impl AsRef<Path>, r: &Report) -> Result<(PathBuf, PathBuf)> {
     let dir = dir.as_ref();
     if dir.as_os_str().is_empty() {
@@ -164,7 +108,6 @@ pub fn write_report(dir: impl AsRef<Path>, r: &Report) -> Result<(PathBuf, PathB
     Ok((json_path, txt_path))
 }
 
-/// Reads back a report written by [`write_report`].
 pub fn read_report(json_path: impl AsRef<Path>) -> Result<Report> {
     let json_path = json_path.as_ref();
     let b = fs::read(json_path).map_err(|e| Error::caused_by("repair: ReadReport", e))?;
@@ -176,8 +119,6 @@ pub fn read_report(json_path: impl AsRef<Path>) -> Result<Report> {
     })
 }
 
-/// Writes `data` to a temp file beside `final_path` and returns the temp path.
-/// The caller owns the temp file and must rename or remove it.
 fn stage_file(final_path: &Path, data: &[u8]) -> Result<PathBuf> {
     let dir = final_path.parent().unwrap_or_else(|| Path::new("."));
     let base = final_path
@@ -223,7 +164,6 @@ fn stage_file(final_path: &Path, data: &[u8]) -> Result<PathBuf> {
     ))
 }
 
-/// A process-unique temp-file suffix (Go used `os.CreateTemp`'s random number).
 fn unique_suffix() -> String {
     use std::sync::atomic::{AtomicU64, Ordering};
     static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -235,7 +175,6 @@ fn unique_suffix() -> String {
     format!("{}-{n}-{t}", std::process::id())
 }
 
-/// The human summary: a header, then one line per entry.
 fn render_text(r: &Report) -> String {
     let mut b = String::new();
     b.push_str("Potflix needs-repair report\n");
@@ -275,9 +214,6 @@ fn render_text(r: &Report) -> String {
     b
 }
 
-/// Summarizes the report for a GitHub issue title, e.g.
-/// `needs-repair: 17 files with no metadata (12 no cover, 5 no title)`.
-/// It is never empty.
 pub fn issue_title(r: &Report) -> String {
     let n = r.entries.len();
     if n == 0 {
@@ -293,16 +229,10 @@ pub fn issue_title(r: &Report) -> String {
     title
 }
 
-/// Renders the report as markdown. It contains only the app version, the
-/// generation timestamp, the totals and, per entry, the reason, the basename, the
-/// attempt count and a shortened error string -- every free-text field sanitized.
-/// Callers may pass unsanitized entries; that is the point.
 pub fn issue_body(r: &Report) -> String {
     issue_body_with(r, &crate::sanitize::identity_terms())
 }
 
-/// [`issue_body`] with the identity terms supplied instead of derived (the test
-/// seam; see [`sanitize_error_with`]).
 pub(crate) fn issue_body_with(r: &Report, terms: &[String]) -> String {
     let mut b = String::new();
     b.push_str("### Potflix needs-repair report\n\n");
@@ -355,8 +285,6 @@ pub(crate) fn issue_body_with(r: &Report, terms: &[String]) -> String {
     b
 }
 
-/// Groups entries by reason, busiest first then alphabetical, so the title is
-/// stable for the same set of entries.
 fn reason_breakdown(r: &Report) -> Vec<String> {
     let mut counts: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
     for e in &r.entries {
@@ -369,7 +297,6 @@ fn reason_breakdown(r: &Report) -> Vec<String> {
         .collect()
 }
 
-/// The raw reason, defaulted when the caller left it empty.
 fn reason_code(reason: &str) -> String {
     let r = one_line(reason);
     if r.is_empty() {
@@ -379,12 +306,10 @@ fn reason_code(reason: &str) -> String {
     }
 }
 
-/// Makes a string safe inside a markdown table cell.
 fn cell(s: &str) -> String {
     s.replace('|', "\\|")
 }
 
-/// Renders `s` as inline markdown code.
 fn code(s: &str) -> String {
     format!("`{}`", s.replace('`', "'"))
 }
@@ -451,9 +376,6 @@ mod tests {
         }
     }
 
-    /// The rendered report must name the app version that produced it: the
-    /// owner's report carried an empty `app version:` header, so the txt line
-    /// and the JSON field are both pinned non-empty.
     #[test]
     fn TestWriteReportRenderCarriesNonEmptyAppVersion() {
         let dir = TempDir::new("app-version");
@@ -478,10 +400,6 @@ mod tests {
         assert_eq!(got.app_version, want.app_version);
     }
 
-    /// The totals line names every bucket of the exact partition the inventory
-    /// writes: `files = indexed = resolved + needs_repair + extras + pinned +
-    /// pending`. Extras and pinned are their own buckets and are never folded
-    /// into `resolved`; the JSON carries the pinned count too.
     #[test]
     fn TestWriteReportTotalsLineCountsExtrasSeparately() {
         let dir = TempDir::new("totals");
@@ -508,9 +426,6 @@ mod tests {
         );
     }
 
-    /// The local txt/json are the owner's own list: every entry is written. The
-    /// 50-entry cap belongs to the published issue body
-    /// (`TestIssueBodyCapsEntriesAtFifty`) and must never reach these files.
     #[test]
     fn TestWriteReportLocalFormsCarryEveryEntry() {
         let dir = TempDir::new("uncapped");
@@ -540,10 +455,6 @@ mod tests {
         assert!(body.contains("file-80.mkv"), "txt lost the last entry");
     }
 
-    /// A failed write must leave nothing behind: no half-written report, no temp
-    /// file. The failure is forced by occupying the TXT target with a directory,
-    /// which makes the second rename fail after the JSON rename has already
-    /// happened.
     #[test]
     fn TestWriteReportFailedWriteLeavesNoPartialFile() {
         let dir = TempDir::new("failed-write");
@@ -568,8 +479,6 @@ mod tests {
         assert_eq!(names, vec![REPORT_TXT_NAME.to_string()], "dir contents");
     }
 
-    /// A directory that cannot be created (it is a file) fails before anything is
-    /// staged, and the file it collided with is untouched.
     #[test]
     fn TestWriteReportUnwritableDir() {
         let parent = TempDir::new("unwritable-dir");
@@ -600,10 +509,6 @@ mod tests {
         );
     }
 
-    /// The published body is the only thing that leaves the machine. This is the
-    /// sanitization proof: paths shaped like a real user profile (a drive path
-    /// with spaces, a path under a user profile) must not survive in any form, in
-    /// any field, and the basename must.
     #[test]
     fn TestIssueBodyNeverCarriesALocalPath() {
         let mut r = sample_report();
@@ -617,8 +522,6 @@ mod tests {
             'C', r"\Users\tester\Desktop\x.mkv"
         );
 
-        // Pinned identity (Go's pinIdentity) AND the live one: the body must be
-        // safe whichever terms the machine supplies.
         for body in [issue_body_with(&r, &pinned()), issue_body(&r)] {
             assert!(
                 !has_drive_letter_path(&body),
@@ -655,14 +558,12 @@ mod tests {
         }
     }
 
-    /// The Go regex `(?i)[a-z]:\\`, without a regex crate.
     fn has_drive_letter_path(s: &str) -> bool {
         let b = s.as_bytes();
         b.windows(3)
             .any(|w| w[0].is_ascii_alphabetic() && w[1] == b':' && w[2] == b'\\')
     }
 
-    /// The Go regex `(?i)Users[\\/]`, without a regex crate.
     fn has_profile_directory(s: &str) -> bool {
         s.as_bytes()
             .windows(6)

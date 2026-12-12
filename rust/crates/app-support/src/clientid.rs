@@ -3,40 +3,27 @@ use std::path::{Path, PathBuf};
 
 use crate::debuglog::Logger;
 
-/// The Java literal (`Main.java:516`): the shipped Discord application.
 pub const DEFAULT_CLIENT_ID: i64 = 1_146_489_019_925_004_359;
 
-/// The environment override (`go\clientid.go:74`).
 pub const CLIENT_ID_ENV: &str = "POTFLIX_CLIENT_ID";
 
-/// The first candidate file, beside the exe and then in the CWD.
 pub const CLIENT_ID_FILE_NAME: &str = "client-id.txt";
 
-/// The second candidate file: raw text, never key/value parsed.
 pub const CONFIG_PROPS_FILE_NAME: &str = "config.properties";
 
-/// Shortest accepted digit run (`\d{17,20}`).
 pub const MIN_CLIENT_ID_DIGITS: usize = 17;
 
-/// Longest accepted digit run: a longer run is cut at 20 digits, greedily.
 pub const MAX_CLIENT_ID_DIGITS: usize = 20;
 
-/// The four source names `resolve_client_id` may report. Only these names are
-/// ever logged; the id VALUE is never logged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClientIdSource {
-    /// The `POTFLIX_CLIENT_ID` environment variable.
     Env,
-    /// The `client-id.txt` file.
     ClientIdFile,
-    /// The `config.properties` file.
     ConfigProps,
-    /// The hardcoded default.
     Default,
 }
 
 impl ClientIdSource {
-    /// Every known source name, for the "source is one of four" proof.
     pub const ALL: [ClientIdSource; 4] = [
         ClientIdSource::Env,
         ClientIdSource::ClientIdFile,
@@ -44,7 +31,6 @@ impl ClientIdSource {
         ClientIdSource::Default,
     ];
 
-    /// The fixed name reported (and logged) for this source.
     pub fn as_str(self) -> &'static str {
         match self {
             ClientIdSource::Env => "env",
@@ -61,20 +47,12 @@ impl fmt::Display for ClientIdSource {
     }
 }
 
-/// The directory holding the running binary, so the client-id files can be
-/// resolved beside the installed executable instead of only against the process
-/// CWD. `None` is the Go seam's error case: the entry is dropped and the CWD
-/// lookup still runs.
 pub fn exe_dir() -> Option<PathBuf> {
     std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(Path::to_path_buf))
 }
 
-/// The search order for the client-id files: the executable's directory first,
-/// then the process CWD. An absent exe directory just drops that entry.
-/// The executable directory may be the CWD; re-reading is harmless (Go keeps
-/// both entries).
 pub fn client_id_file_dirs(exe_dir: Option<&Path>, cwd: &Path) -> Vec<PathBuf> {
     match exe_dir {
         Some(dir) if !dir.as_os_str().is_empty() => vec![dir.to_path_buf(), cwd.to_path_buf()],
@@ -82,13 +60,6 @@ pub fn client_id_file_dirs(exe_dir: Option<&Path>, cwd: &Path) -> Vec<PathBuf> {
     }
 }
 
-/// The contract regex `(\d{17,20})` applied with Java's `matcher.find()` /
-/// Go's `FindString`: the LEFTMOST run of 17-20 ASCII digits, taken greedily at
-/// that position (a longer run is cut at 20 digits).
-///
-/// `None` covers both "no digit run of 17+" and "the matched run does not fit an
-/// `i64`": Go's `strconv.ParseInt` failure leaves the inner branch and moves on
-/// to the next candidate file, exactly as `None` does here.
 pub fn first_client_id_match(text: &str) -> Option<i64> {
     let bytes = text.as_bytes();
     let mut i = 0;
@@ -112,10 +83,6 @@ pub fn first_client_id_match(text: &str) -> Option<i64> {
     None
 }
 
-/// `resolve_client_id` against an explicit exe directory, CWD and environment
-/// value: the test seam for the contract's order. `env` is `None` when the
-/// variable is unset (Go's `os.Getenv` returns `""` for both unset and empty;
-/// both fall through here).
 pub fn resolve_client_id_in(
     exe_dir: Option<&Path>,
     cwd: &Path,
@@ -146,21 +113,12 @@ pub fn resolve_client_id_in(
     (DEFAULT_CLIENT_ID, ClientIdSource::Default)
 }
 
-/// Resolves the client id for this process: env, then the files beside the
-/// running executable, then the files in the process CWD, then the default.
-///
-/// Callers must log only the source, never the id -- see
-/// [`log_client_id_source`].
 pub fn resolve_client_id() -> (i64, ClientIdSource) {
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let env = std::env::var_os(CLIENT_ID_ENV).and_then(|value| value.into_string().ok());
     resolve_client_id_in(exe_dir().as_deref(), &cwd, env.as_deref())
 }
 
-/// Writes the Go port's exact line (`go\main.go:126`) for the resolved source.
-///
-/// The id VALUE is deliberately not a parameter: the only client-id fact that
-/// may ever reach a log is the source name.
 pub fn log_client_id_source(logger: &Logger, source: ClientIdSource) {
     logger.log(&format!("client-id source: {source} (value not logged)"));
 }
@@ -170,14 +128,10 @@ mod tests {
     use super::*;
     use crate::testutil::Scratch;
 
-    /// A valid 17-digit id built from a repeated digit, so no fixture is a real
-    /// Discord application.
     fn id(digit: char) -> i64 {
         id_of(digit, 17)
     }
 
-    /// A run of `len` identical digits, for the regex fixtures (may exceed an
-    /// `i64`, which is exactly what the overflow cases need).
     fn digits(digit: char, len: usize) -> String {
         std::iter::repeat_n(digit, len).collect()
     }
@@ -186,7 +140,6 @@ mod tests {
         digits(digit, len).parse().expect("<=19 digits fit an i64")
     }
 
-    /// Every source name is a fixed string carrying no trace of the id VALUE.
     fn assert_source_hides_value(id: i64, source: ClientIdSource, ctx: &str) {
         assert!(
             ClientIdSource::ALL.contains(&source),
@@ -281,9 +234,6 @@ mod tests {
         assert_source_hides_value(got, source, "no exe dir, CWD config.properties");
     }
 
-    /// The full precedence ladder in one case, including the pair the Go tests
-    /// leave implicit: the order is PER DIRECTORY, so the exe directory's
-    /// `config.properties` outranks the CWD's `client-id.txt`.
     #[test]
     fn per_directory_order_is_exe_then_cwd_for_each_file() {
         let install = Scratch::new("ladder-exe");

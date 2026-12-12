@@ -113,10 +113,6 @@ fn alternate_query_cases() {
     }
 }
 
-/// The marker-derived movie query from
-/// "[Anime Time] Dragon Ball Super Movie 01 - Broly.mkv" is a movie with no
-/// season/episode, and a movie never alternates -- so the series fallback is
-/// untouched and the miss is a clean negative.
 #[test]
 fn movie_marker_query_never_alternates() {
     let q = parse_raw("[Anime Time] Dragon Ball Super Movie 01 - Broly.mkv");

@@ -13,17 +13,14 @@ use crate::artwork::{cap_synopsis, strip_html};
 use crate::serdeutil::null_default;
 use crate::urlutil::path_escape;
 
-/// The provider's default host (Stremio Cinemeta v3).
 pub const CINEMETA_DEFAULT_BASE: &str = "https://v3-cinemeta.strem.io";
 
-/// `cinemetaSource`.
 pub struct CinemetaSource {
     base: String,
     client: HttpClient,
 }
 
 impl CinemetaSource {
-    /// A source pointed at `base` (`""` means [`CINEMETA_DEFAULT_BASE`]).
     pub fn new(base: impl Into<String>, client: HttpClient) -> CinemetaSource {
         CinemetaSource {
             base: base.into(),
@@ -100,18 +97,9 @@ struct CinemetaMetaResp {
     meta: Option<CinemetaDetails>,
 }
 
-/// The provider's poster service offers three sizes for one IMDb id. Measured
-/// live on two ids (2026-12-06): small 300x450, medium 500x750, large
-/// 780x1170, all real images. Cinemeta's `/meta` still advertises the small
-/// URL, so the larger variant is derived from that same documented path.
 const METAHUB_SMALL_POSTER: &str = "https://images.metahub.space/poster/small/";
 const METAHUB_LARGE_POSTER: &str = "https://images.metahub.space/poster/large/";
 
-/// Prefer the largest usable poster variant in a format GDI+ can decode.
-/// Only a metahub `small/.../img` or `large/.../img` URL is rewritten to
-/// `large/.../img.jpg`: the bare `/img` answers WebP on this host, while
-/// `/img.jpg` is a JPEG that decodes. An arbitrary poster URL from a test
-/// server or a future provider response is left alone.
 fn cinemeta_poster(poster: &str) -> String {
     let url = poster.trim();
     let id = url
@@ -127,8 +115,6 @@ fn cinemeta_poster(poster: &str) -> String {
     format!("{METAHUB_LARGE_POSTER}{id}/img.jpg")
 }
 
-/// `releaseYear`: the leading year of a catalog `releaseInfo` (`"2010"` or
-/// `"2008-2013"`) or a meta `year` (`"2010"`); 0 when unknown.
 fn release_year(s: &str) -> i32 {
     let digits: String = s
         .trim()
@@ -142,8 +128,6 @@ fn release_year(s: &str) -> i32 {
     }
 }
 
-/// `runtimeMinutes` parses Cinemeta's `"148 min"` (with an `"Xh Ym"` fallback);
-/// 0 when unparseable.
 fn runtime_minutes(s: &str) -> i32 {
     let s = s.trim();
     if s.is_empty() {
@@ -174,7 +158,6 @@ fn runtime_minutes(s: &str) -> i32 {
     if seen { total } else { 0 }
 }
 
-/// The IMDb page for `id`, for the card's View button.
 fn imdb_url(id: &str) -> String {
     if id.trim().is_empty() {
         return String::new();
@@ -195,8 +178,6 @@ fn build_episode(video: &CinemetaVideo, season: i32, number: i32) -> Episode {
 }
 
 impl CinemetaSource {
-    /// The catalog search rows for `catalog` (`"movie"` or `"series"`), in the
-    /// provider's own rank order. Rows without an id or a name are dropped.
     fn catalog(
         &self,
         cancel: &Cancel,
@@ -224,10 +205,6 @@ impl CinemetaSource {
         Ok(entries)
     }
 
-    /// `pickIndex`: the title-ranked best row, with a known query year
-    /// preferring any challenger that both carries it and fully covers the
-    /// query title. `None` when the best similarity is below the matcher's
-    /// floor. Year never gates beyond that soft preference.
     fn pick_index(q: &Query, entries: &[CinemetaMeta]) -> Option<usize> {
         let cands: Vec<ShowCand> = entries
             .iter()
@@ -249,7 +226,6 @@ impl CinemetaSource {
         ))
     }
 
-    /// The `/meta` details for a validated catalog pick.
     fn details(
         &self,
         cancel: &Cancel,
@@ -308,13 +284,6 @@ impl CinemetaSource {
         }))
     }
 
-    /// Candidate order: the title-ranked row first (when one clears the
-    /// floor), then the catalog's own top row. The top row is where a romaji
-    /// or junk-laden query lands on the work's other-named entry (token
-    /// scoring cannot see `Shingeki no Kyojin` in `Attack on Titan`); it must
-    /// prove itself by its own episode table, so a genuinely different show
-    /// still loses. A query with no episode number never takes the top-row
-    /// path.
     fn find_series(&self, cancel: &Cancel, q: &Query) -> Result<Option<Media>, Error> {
         let entries = self.catalog(cancel, q, "series")?;
         let mut order: Vec<usize> = Vec::new();
@@ -341,13 +310,6 @@ impl CinemetaSource {
     }
 }
 
-/// A low-confidence seed for the movie leg: when the title floor rejects every
-/// catalog row but the query carries a known year and the catalog's OWN top
-/// row carries that same year, the top row is the work the search engine found
-/// under a title token scoring cannot see (a junk-laden scene name whose year
-/// `parse_raw` salvaged). Two independent keys -- the engine's rank and the
-/// year -- so an unrelated first row still loses, and a query without a year
-/// never seeds.
 fn year_seed_index(q: &Query, entries: &[CinemetaMeta]) -> Option<usize> {
     if q.year <= 0 {
         return None;
@@ -356,8 +318,6 @@ fn year_seed_index(q: &Query, entries: &[CinemetaMeta]) -> Option<usize> {
     (release_year(&first.release_info) == q.year).then_some(0)
 }
 
-/// The series `Media` for one catalog row plus its details. `None` when the
-/// details carry no usable name (the caller then tries the next candidate).
 fn series_media(q: &Query, picked: &CinemetaMeta, details: CinemetaDetails) -> Option<Media> {
     let title = details.name.trim();
     if title.is_empty() {
@@ -409,9 +369,6 @@ impl crate::resolver::Source for CinemetaSource {
         crate::resolver::SearchPath::Regular
     }
 
-    /// `Find`: movies via `/catalog/movie`, series via `/catalog/series`. An
-    /// `UNKNOWN` query tries series first, then movie (a series answer can
-    /// only match when the query carries an episode number).
     fn find(&self, cancel: &Cancel, q: &Query) -> Result<Option<Media>, Error> {
         if q.title.is_empty() {
             return Ok(None);
@@ -428,12 +385,6 @@ impl crate::resolver::Source for CinemetaSource {
         self.find_movie(cancel, q)
     }
 
-    /// The manual search's rows: ONE `/catalog/{movie|series}/top/search=`
-    /// request, each catalog row as its own pickable entry (no `/meta` fetch,
-    /// so the poster and synopsis ride empty here and `Find` carries them).
-    /// The catalog the row came from decides the kind. An `UNKNOWN` want
-    /// searches the series catalog: the search legs only ever pass
-    /// [`Kind::SERIES`] or [`Kind::MOVIE`].
     fn find_all(&self, cancel: &Cancel, q: &Query) -> Result<Vec<Media>, Error> {
         if q.title.is_empty() {
             return Ok(Vec::new());
@@ -463,9 +414,6 @@ impl crate::resolver::Source for CinemetaSource {
     }
 }
 
-/// The candidate-ready [`Media`] for one catalog row: identity, year and the
-/// IMDb page, with no poster, synopsis or episode table (those live behind the
-/// `/meta` request `Find` makes).
 fn catalog_media(meta: &CinemetaMeta, kind: Kind) -> Media {
     let id = meta.id.trim();
     let movie = kind == Kind::MOVIE;

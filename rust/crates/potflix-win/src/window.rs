@@ -18,122 +18,58 @@ use app_support::config::{CardKind, CardLine, CardSpecs};
 use metadata::overrides::{season_key_for, series_key_for};
 use metadata::{Candidate, Kind, Override, Scope};
 
-/// Narrow chrome primitives (five explicit paint functions). Declared here so
-/// the seam stays `window.rs` plus the one new module file.
 #[path = "narrow.rs"]
 mod narrow;
 
-/// Main view "Add folder".
 pub const BTN_ADD: i32 = 1;
-/// Main view "Remove".
 pub const BTN_REMOVE: i32 = 2;
-/// Main view "Scan" / "Cancel".
 pub const BTN_SCAN: i32 = 3;
-/// Main view "Refresh".
 pub const BTN_REFRESH: i32 = 4;
-/// Main view "Close to tray".
 pub const BTN_CLOSE: i32 = 5;
-/// Main header "Settings" text link.
 pub const BTN_SETTINGS: i32 = 6;
-/// Settings view "Back".
 pub const BTN_BACK: i32 = 7;
-/// Main header "Card" text link.
 pub const BTN_CARD: i32 = 8;
-/// Card view "Back".
 pub const BTN_CARD_BACK: i32 = 9;
-/// Card view State presets, `+0..3` in `CardPresets` order.
 pub const BTN_CARD_STATE_AT: i32 = 40;
-/// Settings LIBRARY "Clear metadata".
 pub const BTN_CLEAR_CACHE: i32 = 15;
-/// Settings LIBRARY "Export...".
 pub const BTN_EXPORT: i32 = 16;
-/// Settings LIBRARY "Import...".
 pub const BTN_IMPORT: i32 = 17;
-/// Settings STARTUP toggle.
 pub const BTN_STARTUP: i32 = 18;
-/// Settings STARTUP "Open log folder".
 pub const BTN_OPEN_LOG: i32 = 19;
-/// Settings SCAN segment "Gentle".
 pub const BTN_SCAN_GENTLE: i32 = 20;
-/// Settings SCAN segment "Balanced".
 pub const BTN_SCAN_BALANCED: i32 = 21;
-/// Settings SCAN segment "Turbo".
 pub const BTN_SCAN_TURBO: i32 = 22;
-/// Main view "Report".
 pub const BTN_REPORT: i32 = 23;
-/// Settings LIBRARY "Clear index".
 pub const BTN_CLEAR_INDEX: i32 = 24;
-/// Settings BEHAVIOUR "Discord connection" toggle (approved redesign).
 pub const BTN_DISCORD: i32 = 100;
-/// Settings BEHAVIOUR "Theme" segments: AMOLED (default) and Dark. The two
-/// segments share one 48px row; the selected one uses the text-colour
-/// underline convention (`BTN_TOGGLE_ON`), never red.
 pub const BTN_THEME_AMOLED: i32 = 103;
 pub const BTN_THEME_DARK: i32 = 104;
-/// Card view "Fix match..." -- the manual latch picker. Enabled only while
-/// [`app_support::config::live_now_playing`] answers `Some`; dimmed and
-/// input-refused otherwise (see [`fix_match_blocked_reason`]).
 pub const BTN_FIX_MATCH: i32 = 10;
-/// The Card view's synopsis affordance: a focusable text control whose hover
-/// or keyboard focus reveals the full stored synopsis in the owner-drawn
-/// tooltip. Not a stored preset.
 pub const BTN_SYNOPSIS: i32 = 25;
-/// The narrow Card view's surface switcher: one segment per Discord preview.
 pub const BTN_SURFACE_MEMBER: i32 = 60;
 pub const BTN_SURFACE_PROFILE: i32 = 61;
 pub const BTN_SURFACE_ACTIVITY: i32 = 62;
-/// The designer's field toggles. Each flips one [`presence::DesignerSpec`]
-/// field and immediately publishes it to the live mirror the sender reads.
-/// Covers are always on, so there is no artwork toggle.
 pub const BTN_FIELD_DETAILS: i32 = 71;
 pub const BTN_FIELD_STATE: i32 = 72;
 pub const BTN_FIELD_SYNOPSIS: i32 = 73;
 pub const BTN_FIELD_TIMERS: i32 = 74;
-/// The Card workspace's title/year query field. It is the same single-field
-/// contract as the picker dialog: a title, or a title with a trailing year.
-/// Search is universal: every query runs both chains (regular and anime) with
-/// no user-selected scope, and the list merges into one ranked result.
 pub const BTN_PICKER_FIELD: i32 = 80;
-/// The one primary picker action: Search. It never changes label or job: a
-/// second verb (applying a match to the playing title) is its own inline
-/// control, [`BTN_PICKER_APPLY`].
 pub const BTN_PICKER_SEARCH: i32 = 83;
-/// Apply the selected result to the playing title (the latch). Inline with the
-/// results, and present only while a player exists and a row is selected.
 pub const BTN_PICKER_APPLY: i32 = 86;
-/// The result rows in the picker overlay, `+0..SEARCH_LIMIT-1` in candidate
-/// order. The rows are hit-tested but are not part of the static focus ring;
-/// the field owns text entry and Enter runs the primary action.
 pub const BTN_PICKER_RESULT_AT: i32 = 90;
-/// The overlay's dismiss control (Escape also closes it).
 pub const BTN_PICKER_CLOSE: i32 = 89;
-/// The one payload disclosure. Every field toggle, the kind override and the
-/// line-2 state row live behind it; at rest the window shows the object, one
-/// query field, one Search and this one control.
 pub const BTN_ADVANCED: i32 = 84;
 
 pub const WM_APP_SCAN_PROGRESS: u32 = crate::win32::WM_APP + 3;
 pub const WM_APP_SCAN_DONE: u32 = crate::win32::WM_APP + 4;
 pub const WM_APP_REPORT_DONE: u32 = crate::win32::WM_APP + 5;
-/// The "Fix match" picker's worker -> dialog wakeup (`WM_APP + 6`): the worker
-/// published its outcome into the dialog's slot and this message tells the
-/// dialog's own message loop to read it.
 pub const WM_APP_FIX_MATCH_DONE: u32 = crate::win32::WM_APP + 6;
-/// The Card workspace picker's worker wakeup: a search or latch finished and
-/// published into [`UiState`]'s picker slot.
 pub const WM_APP_PICKER_DONE: u32 = crate::win32::WM_APP + 7;
-/// A background artwork fetch finished; repaint so the cached cover appears
-/// without waiting for the next live poll.
 pub const WM_APP_ARTWORK_READY: u32 = crate::win32::WM_APP + 8;
-/// A background preload finished: the UI thread applies the rows the playing
-/// title's search already produced. `+9` because `+8` is the artwork wakeup.
 pub const WM_APP_PRELOAD_DONE: u32 = crate::win32::WM_APP + 9;
-/// The Win32 timer message (`go\window.go:83`).
 pub const WM_TIMER: u32 = 0x0113;
 
-/// `SetTimer` id for the live-scan repaint tick.
 pub const SCAN_TIMER_ID: usize = 7;
-/// Live repaints are capped at ~10/s (`go\window.go:92`).
 pub const SCAN_PAINT_INTERVAL: Duration = Duration::from_millis(100);
 
 pub const WM_CHAR: u32 = 0x0102;
@@ -158,72 +94,40 @@ pub const VK_DOWN: u32 = 0x28;
 pub const SW_SHOW_NORMAL: i32 = 1;
 pub const DT_WORD_BREAK: u32 = 0x0010;
 
-/// `rgb(r, g, b)` (`go\window.go:3487`).
 #[must_use]
 pub const fn rgb(r: u32, g: u32, b: u32) -> u32 {
     r | (g << 8) | (b << 16)
 }
 
-/// The canvas `#0F1012`. Also the window's own background brush, so
-/// the DWM caption and the client area meet with no seam.
 pub const COL_BG: u32 = brand::BG_V2;
-/// The top bar / panels `#1A1B1E` (the identity sheet background).
 pub const COL_SURFACE: u32 = brand::CHROME;
-/// A raised panel / hero card `#2B2D33`.
 pub const COL_CARD: u32 = brand::CARD_V2;
-/// A control resting on a panel: the card surface itself.
 pub const COL_ROW: u32 = brand::CARD_V2;
-/// The same control, hovered or selected: `#33363D`.
 pub const COL_ROW_HOVER: u32 = brand::ROW_HOVER_V2;
-/// Hairline `#3A3D44`: decorative panel dividers. Its 1.75:1 on the canvas is
-/// below the 3:1 non-text gate, so it never draws a control's boundary.
 pub const COL_BORDER: u32 = brand::HAIRLINE_V2;
-/// Control boundary `#757983`: `brand::EDGE_CONTROL`, the identity `EDGE`
-/// lifted until it clears the 3:1 non-text gate on every surface a control sits
-/// on, including the narrow card `#2B2D33`. Unlike the decorative hairline,
-/// this is the outline that identifies a control's shape. Borders are not
-/// remapped by [`themed`], so Dark and AMOLED share this role's value.
 pub const COL_CONTROL_BORDER: u32 = brand::EDGE_CONTROL;
-/// Strong divider `#565A63` (selected underline weight lives here).
 pub const COL_BORDER_STRONG: u32 = brand::STRONG_V2;
 
-/// Body text `#F2F3F5`.
 pub const COL_TEXT: u32 = brand::CARD_HDR;
-/// Text ON an accent fill: brand `WHITE`.
 pub const COL_ON_ACCENT: u32 = brand::WHITE;
-/// Secondary text `#A7ABB4`: labels, hints, status.
 pub const COL_MUTED: u32 = brand::MUTED_V2;
-/// Disabled text `#8A8F99`.
 pub const COL_MUTED_DIM: u32 = brand::DIM_V2;
 
 pub const COL_ACCENT: u32 = brand::ACCENT_V2;
 pub const COL_ACCENT_HOV: u32 = brand::ACCENT_HOV_V2;
 pub const COL_ACCENT_DOWN: u32 = brand::DARK;
-/// The selection bar's backing and the selected-row tint: the accent over the
-/// card surface. Never carries text.
 pub const COL_ACCENT_WASH: u32 = rgb(0x3A, 0x1C, 0x21);
 
-/// Destructive text (Remove, and the clear actions' labels): the brand red
-/// lifted until it clears the body gate on every surface it lands on
-/// (`4.97:1` on the card surface, `6.31:1` on the canvas).
 pub const COL_DANGER: u32 = brand::DANGER_TEXT;
 
-/// AMOLED canvas `#000000` (Dark `#0F1012`).
 pub const COL_BG_AMOLED: u32 = rgb(0x00, 0x00, 0x00);
-/// AMOLED chrome `#0A0A0B` (Dark `#1A1B1E`).
 pub const COL_SURFACE_AMOLED: u32 = rgb(0x0A, 0x0A, 0x0B);
-/// AMOLED card/row `#141416` (Dark `#2B2D33`).
 pub const COL_CARD_AMOLED: u32 = rgb(0x14, 0x14, 0x16);
-/// AMOLED row hover `#1C1C1F` (Dark `#33363D`).
 pub const COL_ROW_HOVER_AMOLED: u32 = rgb(0x1C, 0x1C, 0x1F);
 
-/// The live theme id (`amoled`|`dark`), default AMOLED. Published by
-/// [`UiState`] on enter/change; read by the paint primitives so one map
-/// covers every fill/stroke/text site without rewriting each `COL_*` use.
 static LIVE_THEME: std::sync::LazyLock<Mutex<String>> =
     std::sync::LazyLock::new(|| Mutex::new(app_support::config::THEME_AMOLED.to_string()));
 
-/// Publish the live theme id (normalised; unknown becomes AMOLED).
 pub fn set_live_theme(theme: &str) {
     let normalized = app_support::config::normalize_theme(theme).to_string();
     *LIVE_THEME
@@ -231,7 +135,6 @@ pub fn set_live_theme(theme: &str) {
         .unwrap_or_else(std::sync::PoisonError::into_inner) = normalized;
 }
 
-/// The live theme id.
 pub fn live_theme() -> String {
     LIVE_THEME
         .lock()
@@ -239,7 +142,6 @@ pub fn live_theme() -> String {
         .clone()
 }
 
-/// Whether the AMOLED theme is live.
 #[must_use]
 pub fn is_amoled() -> bool {
     app_support::config::normalize_theme(
@@ -250,8 +152,6 @@ pub fn is_amoled() -> bool {
     ) == app_support::config::THEME_AMOLED
 }
 
-/// The palette map: Dark values pass through, AMOLED values remap the four
-/// surfaces. Borders, text, muted and accent are identical in both themes.
 #[must_use]
 pub fn themed(color: u32) -> u32 {
     if !is_amoled() {
@@ -266,25 +166,16 @@ pub fn themed(color: u32) -> u32 {
     }
 }
 
-/// Control, default.
 pub const STATE_BG: u32 = COL_ROW;
-/// Control, hover.
 pub const STATE_BG_HOVER: u32 = COL_ROW_HOVER;
-/// Control, pressed: the receding plane, one step down from the card surface.
 pub const STATE_BG_PRESSED: u32 = brand::CHROME;
-/// Control, disabled.
 pub const STATE_BG_DISABLED: u32 = brand::CHROME;
-/// Control outline, default / hover / focused.
 pub const STATE_BORDER: u32 = COL_CONTROL_BORDER;
 pub const STATE_BORDER_HOVER: u32 = COL_BORDER_STRONG;
-/// Text, default / hover / pressed / disabled.
 pub const STATE_TEXT: u32 = COL_TEXT;
 pub const STATE_TEXT_DISABLED: u32 = COL_MUTED_DIM;
-/// The keyboard focus ring: muted `#A7ABB4`, never accent red. The selection
-/// bar keeps the accent; focus must never read as selection.
 pub const STATE_FOCUS: u32 = COL_MUTED;
 
-/// Spacing grid, logical px at 96 DPI. Every layout number is one of these.
 pub const SP_1: i32 = 4;
 pub const SP_2: i32 = 8;
 pub const SP_3: i32 = 12;
@@ -293,60 +184,40 @@ pub const SP_5: i32 = 20;
 pub const SP_6: i32 = 24;
 pub const SP_8: i32 = 32;
 
-/// The control height every radius below is derived from.
 pub const BTN_H: i32 = 36;
 
-/// Corner radii: the approved narrow values (control 10, panel 14).
 pub const R_CTRL: i32 = 10;
 pub const R_ROW: i32 = 10;
 pub const R_PANEL: i32 = 14;
 pub const R_BAR: i32 = brand::squircle(18);
-/// The mark tile in the top bar: a 20px mark.
 pub const R_TILE: i32 = brand::squircle(32);
 
-/// Approved narrow band geometry, logical px at 96 DPI.
 pub const TOPBAR_H_L: i32 = 48;
 pub const HERO_MAX_H_L: i32 = 124;
 pub const RESULT_ROW_H_L: i32 = 56;
 pub const BAND_GAP_L: i32 = 12;
 pub const STATUS_BAR_H_L: i32 = 24;
-/// The clear between the status bar's right-aligned version and the window's
-/// right edge: the version must never touch the edge at any DPI.
 pub const STATUS_VERSION_INSET_L: i32 = 16;
 pub const HERO_POSTER_W_L: i32 = 64;
 pub const HERO_POSTER_H_L: i32 = 96;
 pub const SEARCH_BTN_W_L: i32 = 96;
 pub const GEAR_SIDE_L: i32 = 32;
 
-/// Stroke widths, logical px at 96 DPI.
 pub const STROKE_HAIR: i32 = 1;
 pub const STROKE_FOCUS: i32 = 2;
-/// The focus ring's inset from its control's edge: the ring never touches the
-/// control outline, so a focused control reads as focused and not as re-outlined.
 pub const FOCUS_INSET: i32 = 3;
-/// The selection bar down the left edge of a selected row.
 pub const SELECT_BAR_W: i32 = 3;
-/// The list scrollbar: track/thumb width, its inset from the panel's right edge,
-/// and the minimum thumb length (a long list must still show a grabbable thumb).
 pub const SCROLLBAR_W: i32 = 5;
 pub const SCROLLBAR_INSET: i32 = 6;
 pub const SCROLLBAR_MIN_THUMB: i32 = 24;
 
-/// The wordmark (`POTFLIX`), in Archivo Black, tracked.
 pub const FS_WORDMARK: i32 = brand::FS_WORDMARK;
-/// A view's own heading.
 pub const FS_TITLE: i32 = brand::FS_TITLE;
-/// Rows, labels, values.
 pub const FS_BODY: i32 = brand::FS_BODY;
-/// A control's label.
 pub const FS_CONTROL: i32 = brand::FS_CONTROL;
-/// Field hints and the status line.
 pub const FS_HINT: i32 = brand::FS_HINT;
-/// A section's micro-label: tiny, uppercase, letter-spaced.
 pub const FS_LABEL: i32 = brand::FS_LABEL;
-/// The count badge's numeral.
 pub const FS_BADGE: i32 = brand::FS_BADGE;
-/// Approved narrow type sizes.
 pub const FS_TOPBAR_APP: i32 = 13;
 pub const FS_CHIP: i32 = 12;
 pub const FS_HERO_TITLE: i32 = 20;
@@ -363,21 +234,11 @@ pub const BTN_ACCENT: i32 = 1;
 pub const BTN_OUTLINE: i32 = 2;
 pub const BTN_TEXT: i32 = 3;
 pub const BTN_DANGER: i32 = 4;
-/// A segment of a segmented control or a row of mutually-exclusive choices (the
-/// tab strip, the scan-speed segments, the card presets): an unlit segment.
 pub const BTN_TAB: i32 = 5;
-/// The same segment, lit. The lit state is a fill step plus a red indicator under
-/// the label -- never a second accent FILL, because each view has exactly one
-/// primary control (`Scan`) and selection is not a primary action.
 pub const BTN_TAB_SEL: i32 = 6;
-/// A field toggle, off: the segment anatomy with a hairline and muted text.
 pub const BTN_TOGGLE: i32 = 7;
-/// A field toggle, on: a quiet lit segment with a WHITE indicator. The
-/// designer can have several fields on at once, so this state deliberately
-/// avoids the red selection indicator (minimal dark workspace, white controls).
 pub const BTN_TOGGLE_ON: i32 = 8;
 
-/// The visible view (`go\window.go:141-150`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum View {
     #[default]
@@ -386,7 +247,6 @@ pub enum View {
     Card,
 }
 
-/// One actionable rect in the paint-time rect table (`go\window.go:241-247`).
 #[derive(Clone, Debug)]
 pub struct UiButton {
     pub id: i32,
@@ -395,7 +255,6 @@ pub struct UiButton {
     pub rc: Rect,
 }
 
-/// The full hit-test table for one paint/mouse pass (`go\window.go:249-261`).
 #[derive(Clone, Debug, Default)]
 pub struct UiLayout {
     pub card: Rect,
@@ -406,135 +265,80 @@ pub struct UiLayout {
     pub overflow: i32,
     pub settings: Rect,
     pub card_link: Rect,
-    /// The chrome header band (mark, wordmark, subtitle).
     pub header: Rect,
-    /// The tab strip's outer rect; the two segments are [`UiLayout::card_link`]
-    /// (Card) and [`UiLayout::settings`] (Settings).
     pub tab_strip: Rect,
-    /// The section micro-label's line (the folder count's badge sits at its
-    /// right end).
     pub section: Rect,
-    /// The first visible folder index (`0` when the list fits).
     pub list_top: i32,
-    /// How many folders the viewport can show.
     pub list_capacity: i32,
-    /// The scrollbar track in the card's right gutter; empty when the list fits.
     pub scrollbar: Rect,
-    /// The scrollbar thumb inside [`UiLayout::scrollbar`]; empty when it fits.
     pub thumb: Rect,
 }
 
 impl UiLayout {
-    /// Whether the list has anything hidden and therefore shows a scrollbar.
     #[must_use]
     pub fn scrolled(&self) -> bool {
         self.scrollbar.right > self.scrollbar.left && self.scrollbar.bottom > self.scrollbar.top
     }
 }
 
-/// The settings-view hit-test table (`go\window.go:263-269`).
 #[derive(Clone, Debug, Default)]
 pub struct SettingsLayout {
     pub status: Rect,
     pub btns: Vec<UiButton>,
-    /// The section micro-labels, in paint order. Owned by the layout so the
-    /// label a paint call draws and the rect the audit measures cannot drift.
     pub labels: Vec<NamedTextRect>,
-    /// The scan-speed hint's wrapped text block.
     pub hint: Rect,
-    /// The Theme row's title ("Theme") and its 12px muted description. The
-    /// row itself is the two 36px segments in `btns` (`BTN_THEME_*`); these
-    /// rects are the left text column sharing the same 48px band.
     pub theme_title: Rect,
     pub theme_desc: Rect,
 }
 
 impl SettingsLayout {
-    /// `settingsBtn` (`go\window.go:272`).
     #[must_use]
     pub fn settings_btn(&self, id: i32) -> Option<Rect> {
         self.btns.iter().find(|b| b.id == id).map(|b| b.rc)
     }
 }
 
-/// The Card-view hit-test table (`go\window.go:1436-1441`).
 #[derive(Clone, Debug, Default)]
 pub struct CardLayout {
     pub preview: Rect,
-    /// The chrome header band; zero-height in the compact composition.
     pub header: Rect,
-    /// The tab strip's outer rect; the two segments are [`CardLayout::card_link`]
-    /// (Card) and [`CardLayout::settings`] (Settings).
     pub tab_strip: Rect,
     pub card_link: Rect,
     pub settings: Rect,
-    /// The wide workspace's editor rail and preview stage. In the narrow
-    /// composition both are the full content column and the rail holds the
-    /// search/summary band above the preview.
     pub rail: Rect,
     pub stage: Rect,
-    /// The three Discord surfaces: member list, profile/expanded card, and
-    /// Activity tab. In the wide composition all three have distinct rects; in
-    /// the narrow composition each is the one preview rect (only the selected
-    /// surface paints).
     pub surfaces: [Rect; 3],
-    /// The media rows of the profile surface: title, metadata, synopsis.
     pub rows: Vec<Rect>,
-    /// The brand art tile inside the profile surface.
     pub art: Rect,
-    /// The media title (`Title (Year)` for a movie, the series for an episode).
     pub title: Rect,
-    /// The playback line (genres/runtime or `SxxEyy / Episode`).
     pub meta: Rect,
-    /// The full-row synopsis affordance (hover + keyboard focus).
     pub synopsis: Rect,
-    /// The tooltip panel, clamped inside the client; empty while hidden.
     pub tooltip: Rect,
-    /// The designer's wire summary block (field values as they reach Discord).
     pub wire: Rect,
-    /// The title/year + Movie/TV + Search band. It is in the first viewport at
-    /// every size: above the previews in the wide split, above the one preview
-    /// in the narrow stack, and a single compact row in the short client.
     pub picker_bar: Rect,
-    /// The picker's result overlay. It drops from the bar over the previews
-    /// while open; empty when no search result is shown.
     pub picker_results: Rect,
-    /// The picker's one-line status readout (empty when the band is too narrow
-    /// for it).
     pub picker_status: Rect,
-    /// The one object card: cover, title, year/kind and the connection/presence
-    /// status. It is the first thing under the tab strip in every composition.
     pub object: Rect,
-    /// The object cover thumbnail inside [`CardLayout::object`].
     pub obj_cover: Rect,
     pub obj_title: Rect,
     pub obj_meta: Rect,
     pub obj_status: Rect,
-    /// The Advanced disclosure's panel; empty while closed.
     pub advanced_panel: Rect,
-    /// Compact composition (no chrome header, no field rows).
     pub compact: bool,
-    /// Wide composition (the split workspace: rail beside the three surfaces).
     pub wide: bool,
     pub status: Rect,
     pub btns: Vec<UiButton>,
-    /// The section micro-labels, in paint order.
     pub labels: Vec<NamedTextRect>,
-    /// The explanatory line under the rows.
     pub hint: Rect,
 }
 
 impl CardLayout {
-    /// `cardBtn` (`go\window.go:1444`).
     #[must_use]
     pub fn card_btn(&self, id: i32) -> Option<Rect> {
         self.btns.iter().find(|b| id == b.id).map(|b| b.rc)
     }
 }
 
-/// The full-row synopsis affordance as a hit-test button: the `synopsis` rect
-/// is hoverable, clickable and a keyboard focus stop, so the tooltip the
-/// paint shows on hover/focus/pin is reachable by mouse and keyboard alike.
 pub fn push_synopsis_button(l: &mut CardLayout) {
     if l.synopsis.right <= l.synopsis.left || l.synopsis.bottom <= l.synopsis.top {
         return;
@@ -550,7 +354,6 @@ pub fn push_synopsis_button(l: &mut CardLayout) {
     });
 }
 
-/// One painted text rect with its stable audit id (`go\window.go:666`).
 #[derive(Clone, Debug)]
 pub struct NamedTextRect {
     pub id: String,
@@ -561,59 +364,39 @@ pub const MAIN_CLIENT_W: i32 = 460;
 pub const MAIN_CLIENT_H: i32 = 680;
 pub const MAIN_MARGIN: i32 = 20;
 
-/// The content column never grows past this logical width; wide windows centre
-/// it so the media card keeps a readable measure instead of stretching a 128px
-/// body line across 1440px.
 pub const CONTENT_MAX_W: i32 = 980;
 
-/// The Card view's supported minimum client size: the compact media row, the
-/// State preset row and the footer must all fit at 96 DPI.
 pub const CARD_MIN_W: i32 = 360;
 pub const CARD_MIN_H: i32 = 270;
 
-/// The Main and Settings views need their full vertical stack (folder list,
-/// action grid, status, the settings groups); they refuse to shrink below the
-/// shipped 460x680 composition's height.
 pub const APP_MIN_W: i32 = 420;
 pub const APP_MIN_H: i32 = 680;
 
-/// The chrome header band: mark, wordmark, subtitle.
 pub const HEADER_H_L: i32 = 64;
-/// The tab strip's top edge and height.
 pub const TAB_TOP_L: i32 = 76;
 pub const TAB_H_L: i32 = 34;
-/// A section micro-label's line height.
 pub const SECTION_H_L: i32 = 18;
-/// The folder panel's inner padding.
 pub const PAD_L: i32 = 10;
-/// A folder row's height and the gap between rows.
 pub const ROW_H_L: i32 = 36;
 pub const ROW_GAP_L: i32 = 8;
-/// The `+N more` line's reserved height.
 pub const OVERFLOW_H_L: i32 = 22;
-/// The action grid: one column gap, one row gap, three rows.
 pub const BTN_GAP_L: i32 = 12;
 pub const FOOTER_ROWS_L: i32 = 3;
-/// The status line's height and the bottom margin below it.
 pub const STATUS_H_L: i32 = 20;
 pub const BOTTOM_L: i32 = 14;
-/// The header mark tile's side.
 pub const MARK_TILE_L: i32 = 32;
 
-/// `scalePx` (`go\window.go:3467`): scale a 96-DPI logical px to `dpi`.
 #[must_use]
 pub fn scale_px(dpi: i32, v: i32) -> i32 {
     let dpi = if dpi <= 0 { 96 } else { dpi };
     (v * dpi + 48) / 96
 }
 
-/// `ptInRect` (`go\window.go:470`): left/top inclusive, right/bottom exclusive.
 #[must_use]
 pub fn pt_in_rect(rc: Rect, x: i32, y: i32) -> bool {
     (rc.left..rc.right).contains(&x) && (rc.top..rc.bottom).contains(&y)
 }
 
-/// `buttonAtPoint` (`go\window.go:475`).
 #[must_use]
 pub fn button_at_point(btns: &[UiButton], x: i32, y: i32) -> i32 {
     for b in btns {
@@ -624,7 +407,6 @@ pub fn button_at_point(btns: &[UiButton], x: i32, y: i32) -> i32 {
     0
 }
 
-/// `rowAtPoint` (`go\window.go:485`).
 #[must_use]
 pub fn row_at_point(rows: &[Rect], x: i32, y: i32) -> i32 {
     for (i, r) in rows.iter().enumerate() {
@@ -635,9 +417,6 @@ pub fn row_at_point(rows: &[Rect], x: i32, y: i32) -> i32 {
     -1
 }
 
-/// Clip `rc` to the band above `status_top` (the status bar owns every pixel
-/// at/after it). `None` when nothing is visible: fully inside the status bar
-/// or clipped empty. A row straddling the bar paints and hits only above it.
 #[must_use]
 pub fn clip_rect_above_status(rc: Rect, status_top: i32) -> Option<Rect> {
     if rc.bottom <= rc.top || rc.top >= status_top {
@@ -650,8 +429,6 @@ pub fn clip_rect_above_status(rc: Rect, status_top: i32) -> Option<Rect> {
     Some(Rect { bottom, ..rc })
 }
 
-/// `button_at_point` that never hits inside the status bar: a point at/below
-/// `status_top` is chrome, never a row. Straddling rows still hit above it.
 #[must_use]
 pub fn button_at_point_above_status(btns: &[UiButton], status_top: i32, x: i32, y: i32) -> i32 {
     if y >= status_top {
@@ -665,7 +442,6 @@ pub fn button_at_point_above_status(btns: &[UiButton], status_top: i32, x: i32, 
     0
 }
 
-/// `row_at_point` that never hits inside the status bar.
 #[must_use]
 pub fn row_at_point_above_status(rows: &[Rect], status_top: i32, x: i32, y: i32) -> i32 {
     if y >= status_top {
@@ -679,24 +455,16 @@ pub fn row_at_point_above_status(rows: &[Rect], status_top: i32, x: i32, y: i32)
     -1
 }
 
-/// `rectsIntersect` (`go\window.go:3572`): nonzero-area overlap only.
 #[must_use]
 pub fn rects_intersect(a: Rect, b: Rect) -> bool {
     a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
 }
 
-/// Build the main-view hit-test table for `dirs`, client size and DPI, with the
-/// list viewport at its top (`list_top = 0`).
 #[must_use]
 pub fn compute_layout(dirs: &[String], cw: i32, ch: i32, dpi: i32) -> UiLayout {
     compute_layout_from(dirs, cw, ch, dpi, 0)
 }
 
-/// The scrollbar thumb inside `track`, or an empty rect when nothing is hidden.
-///
-/// Pure so it can be pinned: the thumb's length is the visible fraction of the
-/// list, never shorter than `min_thumb` (a 200-folder list must still offer a
-/// grabbable thumb), and its offset is the scroll fraction of the thumb's travel.
 #[must_use]
 pub fn scrollbar_thumb(track: Rect, total: i32, capacity: i32, top: i32, min_thumb: i32) -> Rect {
     let h = track.bottom - track.top;
@@ -725,10 +493,6 @@ pub fn scrollbar_thumb(track: Rect, total: i32, capacity: i32, top: i32, min_thu
     }
 }
 
-/// The content column every view centres: the window minus its margins, capped
-/// at [`CONTENT_MAX_W`] and centred when the window is wider. At the default
-/// 460px client this is exactly the old 20px margin and 420px column, so the
-/// shipped geometry is unchanged.
 #[must_use]
 pub fn content_span(cw: i32, dpi: i32) -> (i32, i32) {
     let margin = scale_px(dpi, MAIN_MARGIN);
@@ -737,11 +501,6 @@ pub fn content_span(cw: i32, dpi: i32) -> (i32, i32) {
     ((cw - width) / 2, width)
 }
 
-/// The tab strip's two segments as `(card, settings)`, in every view.
-///
-/// One function owns the strip's geometry so the three views cannot drift: the
-/// strip is the same control, in the same place, on every view, and switching
-/// views never moves the control the user just clicked.
 #[must_use]
 pub fn tab_strip_rects(cw: i32, dpi: i32) -> (Rect, Rect) {
     let sc = |v: i32| scale_px(dpi, v);
@@ -765,7 +524,6 @@ pub fn tab_strip_rects(cw: i32, dpi: i32) -> (Rect, Rect) {
     )
 }
 
-/// The two tab-strip segments as controls, for any view's button table.
 #[must_use]
 pub fn tab_strip_buttons(cw: i32, dpi: i32) -> Vec<UiButton> {
     let (card, settings) = tab_strip_rects(cw, dpi);
@@ -785,17 +543,11 @@ pub fn tab_strip_buttons(cw: i32, dpi: i32) -> Vec<UiButton> {
     ]
 }
 
-/// The same table with the list scrolled to `top` (the index of the first visible
-/// folder). `top` is clamped to the real scroll range, and the card keeps the
-/// height of a full viewport once the list overflows, so scrolling never resizes
-/// the card under the pointer.
 #[must_use]
 pub fn compute_layout_from(dirs: &[String], cw: i32, ch: i32, dpi: i32, top: i32) -> UiLayout {
     compute_layout_total(dirs.len() as i32, cw, ch, dpi, top)
 }
 
-/// The same table from a folder COUNT instead of the folders: the scroll
-/// clamp for [`UiState::scroll_list`], which owns no folder slice. Pure.
 #[must_use]
 pub fn compute_layout_total(total: i32, cw: i32, ch: i32, dpi: i32, top: i32) -> UiLayout {
     let sc = |v: i32| scale_px(dpi, v);
@@ -956,13 +708,6 @@ pub fn compute_layout_total(total: i32, cw: i32, ch: i32, dpi: i32, top: i32) ->
     l
 }
 
-/// `computeSettingsLayout` — approved narrow redesign.
-///
-/// Pinned 48px top bar + 15pt title, five 48px body rows under 11px caps
-/// labels: BEHAVIOUR (Discord connection, Close to tray, Run at startup,
-/// plus the Theme segments) and LIBRARY (Clear metadata). The defaults are
-/// the product: no row rebuilds a default. 24px status bar. Body rows may
-/// extend past `ch`: the view scrolls, the title and status stay pinned.
 #[must_use]
 pub fn compute_settings_layout(
     cw: i32,
@@ -983,9 +728,6 @@ pub fn compute_settings_layout(
     )
 }
 
-/// What the Settings Card Presets section knows. The context is the SAME one
-/// the wide Card panel reads: lane detection, field availability, saved
-/// CardSpec State and live DesignerSpec toggles. Nothing here writes config.
 #[derive(Clone, Debug)]
 pub struct SettingsPresets {
     pub ctx: PresetsContext,
@@ -1003,11 +745,9 @@ impl Default for SettingsPresets {
     }
 }
 
-/// The generic defaults line shown when no lane was detected yet.
 pub const SETTINGS_PRESETS_DEFAULT_TEXT: &str =
     "Defaults: no details / runtime or SxxEyy · episode · timers on";
 
-/// The lane (or hint) line under the Settings CARD PRESETS caption.
 #[must_use]
 pub fn settings_presets_lane_text(ctx: &PresetsContext) -> String {
     match (ctx.lane, ctx.hint) {
@@ -1017,7 +757,6 @@ pub fn settings_presets_lane_text(ctx: &PresetsContext) -> String {
     }
 }
 
-/// The per-lane defaults line under the Settings CARD PRESETS caption.
 #[must_use]
 pub fn settings_presets_defaults_text(ctx: &PresetsContext) -> &'static str {
     ctx.lane
@@ -1025,8 +764,6 @@ pub fn settings_presets_defaults_text(ctx: &PresetsContext) -> &'static str {
         .unwrap_or(SETTINGS_PRESETS_DEFAULT_TEXT)
 }
 
-/// [`compute_settings_layout`] with the live Card Presets context. Pure: all
-/// state is passed in, so paint, hit test and focus read one table.
 #[must_use]
 pub fn compute_settings_layout_with_presets(
     cw: i32,
@@ -1182,10 +919,6 @@ pub fn compute_settings_layout_with_presets(
         &mut y,
     );
 
-    // CARD PRESETS lives in Settings at EVERY window size: the rows share the
-    // same scroll as the rest of the body, so the owner never has to find the
-    // wide Card disclosure first. Values and styles come from the live Card
-    // context; saved choices and corrections stay authoritative.
     y += gap;
     push_label(&mut l, "settings.presets", &mut y);
     let cap = |l: &mut SettingsLayout, id: &str, y: &mut i32| {
@@ -1316,18 +1049,12 @@ pub fn compute_settings_layout_with_presets(
     l
 }
 
-/// The Settings scroll origin: the first scrollable pixel below the pinned
-/// title. The top bar, gear and `settings.title` never move; everything from
-/// here to the status bar shares [`UiState::settings_scroll`].
 #[must_use]
 pub fn settings_scroll_origin(dpi: i32) -> i32 {
     let sc = |v: i32| scale_px(dpi, v);
     sc(TOPBAR_H_L) + sc(20) + sc(8)
 }
 
-/// The bottom of the Settings content in an unscrolled table: the lowest
-/// scrolled rect (rows, segments, hint). Pure so paint, hit test
-/// and focus clamp against the same range.
 #[must_use]
 pub fn settings_content_bottom(l: &SettingsLayout, dpi: i32) -> i32 {
     let mut bottom = settings_scroll_origin(dpi);
@@ -1348,9 +1075,6 @@ pub fn settings_content_bottom(l: &SettingsLayout, dpi: i32) -> i32 {
     bottom
 }
 
-/// The last Settings scroll offset that keeps content reachable. Pure, so the
-/// wheel, PageUp/PageDown, Home/End and the focus reveal clamp against the
-/// same range the paint reads.
 #[must_use]
 pub fn settings_max_scroll(l: &SettingsLayout, ch: i32, dpi: i32) -> i32 {
     let sc = |v: i32| scale_px(dpi, v);
@@ -1358,10 +1082,6 @@ pub fn settings_max_scroll(l: &SettingsLayout, ch: i32, dpi: i32) -> i32 {
     (settings_content_bottom(l, dpi) - status_top).max(0)
 }
 
-/// The scrolled Settings table: the pinned chrome (top bar, title, status)
-/// stays, everything else moves up by `scroll` (clamped). Paint, hit test and
-/// focus order all read this one table, so a painted row and a clickable row
-/// cannot drift.
 #[must_use]
 pub fn apply_settings_scroll(
     mut l: SettingsLayout,
@@ -1399,9 +1119,6 @@ pub fn apply_settings_scroll(
     l
 }
 
-/// The scrolled Settings composition: [`compute_settings_layout`] plus the
-/// one shared scroll offset. Every consumer (paint, hit test, focus) reads
-/// this, never the raw table.
 #[must_use]
 pub fn settings_layout_scrolled(
     cw: i32,
@@ -1424,7 +1141,6 @@ pub fn settings_layout_scrolled(
     )
 }
 
-/// [`settings_layout_scrolled`] with the live Card Presets context.
 #[must_use]
 #[allow(clippy::too_many_arguments)]
 pub fn settings_layout_scrolled_with_presets(
@@ -1441,8 +1157,6 @@ pub fn settings_layout_scrolled_with_presets(
     apply_settings_scroll(l, scroll, ch, dpi)
 }
 
-/// `mainTextRects` (`go\window.go:674`): the stable audit id for every string
-/// the main view paints, in the same rect the paint path draws it in.
 #[must_use]
 pub fn main_text_rects(
     cw: i32,
@@ -1535,7 +1249,6 @@ pub fn main_text_rects(
     out
 }
 
-/// `settingsTextRects` (`go\window.go:711`).
 #[must_use]
 pub fn settings_text_rects(cw: i32, ch: i32, dpi: i32, l: &SettingsLayout) -> Vec<NamedTextRect> {
     let mut out = l.labels.clone();
@@ -1565,16 +1278,11 @@ pub fn settings_text_rects(cw: i32, ch: i32, dpi: i32, l: &SettingsLayout) -> Ve
     out
 }
 
-/// `mainFocusOrder` (`go\window.go:1244`), in visual order: the tab strip first
-/// (it is the topmost control row), then the action grid row by row.
 #[must_use]
 pub fn main_focus_order() -> Vec<i32> {
     vec![BTN_CARD, BTN_SETTINGS, BTN_REPORT, BTN_CLOSE]
 }
 
-/// `settingsFocusOrder` — top-bar Card, the surviving rows, then the Card
-/// Presets controls in the same order the section paints them. Only fields the
-/// current item carries are Tab stops, so focus never lands on a hidden row.
 #[must_use]
 pub fn settings_focus_order_with(available: PresetFields) -> Vec<i32> {
     let mut order = vec![
@@ -1610,22 +1318,16 @@ pub fn settings_focus_order_with(available: PresetFields) -> Vec<i32> {
     order
 }
 
-/// The full static order (every field available). Runtime code reads
-/// [`settings_focus_order_with`] so availability is respected.
 #[must_use]
 pub fn settings_focus_order() -> Vec<i32> {
     settings_focus_order_with(PresetFields::default())
 }
 
-/// `cardStateButton` (`go\window.go:1459`).
 #[must_use]
 pub fn card_state_button(i: i32) -> i32 {
     BTN_CARD_STATE_AT + i
 }
 
-/// `cardFocusOrder` — approved narrow visual order: gear, field, Search, hero
-/// Fix, pinned Apply. The wide workspace keeps its own Advanced disclosure
-/// (mouse-reachable); the narrow layout carries no Change-filters control.
 #[must_use]
 pub fn card_focus_order() -> Vec<i32> {
     vec![
@@ -1638,29 +1340,17 @@ pub fn card_focus_order() -> Vec<i32> {
     ]
 }
 
-/// The Card focus order for the current disclosure state with no result row
-/// selected: the one shape every at-rest card has.
 #[must_use]
 pub fn card_focus_order_with(advanced: bool) -> Vec<i32> {
     card_focus_order_for(advanced, false, false)
 }
 
-/// The Card focus order for the state actually on screen: the narrow redesign
-/// has no disclosure — every scope, Fix, Apply and Change filters is always
-/// laid out — so the order is the static narrow order. `advanced`,
-/// `has_selection` and `can_apply` are accepted for call-compat and ignored:
-/// Apply is pinned (disabled until picked) and Fix lives in the hero.
 #[must_use]
 pub fn card_focus_order_for(advanced: bool, has_selection: bool, can_apply: bool) -> Vec<i32> {
     let _ = (advanced, has_selection, can_apply);
     card_focus_order()
 }
 
-/// `focusOrderForView` (`go\window.go:1268`).
-///
-/// The view's static order. The Card view's result actions come and go with the
-/// results list, so the window takes those from [`card_focus_order_for`] with
-/// the live layout state; this returns the at-rest shape.
 #[must_use]
 pub fn focus_order_for_view(v: View) -> Vec<i32> {
     match v {
@@ -1670,7 +1360,6 @@ pub fn focus_order_for_view(v: View) -> Vec<i32> {
     }
 }
 
-/// `moveFocus` (`go\window.go:1282`): step `cur` by `dir` with wraparound.
 #[must_use]
 pub fn move_focus(cur: i32, dir: i32, order: &[i32]) -> i32 {
     if order.is_empty() {
@@ -1690,19 +1379,11 @@ pub fn move_focus(cur: i32, dir: i32, order: &[i32]) -> i32 {
     order[0]
 }
 
-/// `mainFocusRect` (`go\window.go:1303`). The tab strip's two segments are
-/// controls in the same table as the action grid, so one lookup covers every
-/// focus stop -- there is no second, rect-less focus vocabulary any more.
 #[must_use]
 pub fn main_focus_rect(l: &UiLayout, id: i32) -> Option<Rect> {
     l.btns.iter().find(|b| b.id == id).map(|b| b.rc)
 }
 
-/// `cardPresetForButton` (`go\window.go:1463`). Only the State row offers
-/// presets: the Details row is removed (line 1 is fixed by the shipped
-/// mapping and keeps its stored `Default` value for compatibility), so the
-/// retired Details ids (30..33) map to nothing, as do the retired
-/// kind-toggle ids (50/51).
 #[must_use]
 pub fn card_preset_for_button(id: i32) -> Option<(i32, String)> {
     let (_, states) = presence::cardspec::card_presets();
@@ -1713,11 +1394,6 @@ pub fn card_preset_for_button(id: i32) -> Option<(i32, String)> {
     None
 }
 
-/// `cardPresetStyle` (`go\window.go:1476`): the active preset is a LIT segment,
-/// not an accent fill. Each view has exactly one primary control, and a preset
-/// selection is not an action. Only the State row (line 1) offers presets --
-/// the Details row is removed, so there is no line-0 control and no line-0
-/// branch: any other line reads unlit.
 #[must_use]
 pub fn card_preset_style(line: i32, id: &str, spec: &CardSpec) -> i32 {
     let spec = spec.normalized();
@@ -1727,9 +1403,6 @@ pub fn card_preset_style(line: i32, id: &str, spec: &CardSpec) -> i32 {
     BTN_TAB
 }
 
-/// The lane the wide Card's Presets panel is about. UI inference only: the
-/// persisted config keeps its two kinds (Series covers TV and anime), so this
-/// never becomes a `CardKind` and adds no stored field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PresetLane {
     Movie,
@@ -1738,7 +1411,6 @@ pub enum PresetLane {
 }
 
 impl PresetLane {
-    /// The short name carried in the disclosure's label.
     #[must_use]
     pub fn label(self) -> &'static str {
         match self {
@@ -1748,9 +1420,6 @@ impl PresetLane {
         }
     }
 
-    /// The shipped defaults for this lane. A movie carries no year, no genres
-    /// and no Discord hover note; the full synopsis stays in Potflix's own
-    /// local hover panel. An absent value is never replaced with a placeholder.
     #[must_use]
     pub fn defaults_text(self) -> &'static str {
         match self {
@@ -1761,10 +1430,6 @@ impl PresetLane {
     }
 }
 
-/// Which of the four designer fields the CURRENT item actually carries. An
-/// empty payload string is unavailable: the panel never offers a control that
-/// would render a placeholder. `Default` is the pure-layout shape (everything
-/// offered); a real item derives these from the composed card.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PresetFields {
     pub details: bool,
@@ -1785,7 +1450,6 @@ impl Default for PresetFields {
 }
 
 impl PresetFields {
-    /// Nothing available: no field control is offered at all.
     #[must_use]
     pub fn none() -> Self {
         Self {
@@ -1797,9 +1461,6 @@ impl PresetFields {
     }
 }
 
-/// What the Presets panel knows about the current item. `lane` is authoritative
-/// (a cached row or the latch); `hint` is the already-computed folder inference
-/// and can never claim a lane.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PresetsContext {
     pub lane: Option<PresetLane>,
@@ -1807,8 +1468,6 @@ pub struct PresetsContext {
     pub available: PresetFields,
 }
 
-/// Lane from one cached/preloaded row: the record's own kind first, then the
-/// class of the provider that answered it. No folder or filename guessing.
 #[must_use]
 pub fn lane_from_candidate(c: &Candidate) -> PresetLane {
     if c.kind == Kind::MOVIE {
@@ -1820,8 +1479,6 @@ pub fn lane_from_candidate(c: &Candidate) -> PresetLane {
     }
 }
 
-/// Lane from a stored latch: an anime provider is an anime lane whatever its
-/// scope; a regular provider's own scope names Movie against Season/Series TV.
 #[must_use]
 pub fn lane_from_latch(provider: &str, scope: Scope) -> Option<PresetLane> {
     let p = provider.trim().to_lowercase();
@@ -1834,7 +1491,6 @@ pub fn lane_from_latch(provider: &str, scope: Scope) -> Option<PresetLane> {
     }
 }
 
-/// The already-discarded `auto_filter` result, kept only as a hint.
 #[must_use]
 pub fn lane_hint(filter: crate::search::KindFilter) -> Option<PresetLane> {
     match filter {
@@ -1847,8 +1503,6 @@ pub fn lane_hint(filter: crate::search::KindFilter) -> Option<PresetLane> {
     }
 }
 
-/// The disclosure's name: always names the Presets surface, with the
-/// authoritative lane or a question-mark hint only when one exists.
 #[must_use]
 pub fn presets_disclosure_label(ctx: &PresetsContext) -> String {
     match (ctx.lane, ctx.hint) {
@@ -1858,25 +1512,6 @@ pub fn presets_disclosure_label(ctx: &PresetsContext) -> String {
     }
 }
 
-/// `computeCardLayout`: the one-object composition.
-///
-/// The window shows exactly one object -- the title PotPlayer is playing -- and
-/// everything on screen is either that object, its presence preview, or a
-/// correction to it:
-///
-/// 1. the object card: cover, title, year/kind, and the plain connection state;
-/// 2. one query field (title, optional trailing year) and one **Search** -- the
-///    only search-like control at rest in the whole window;
-/// 3. one **Presets** disclosure (the wide Advanced panel) holding only the
-///    payload knobs the current item actually has values for;
-/// 4. the presence surfaces: three at 1180x700, the object's own profile
-///    preview at 463x703;
-/// 5. the results list, which owns the only repair affordance and shows it only
-///    while a row is selected.
-///
-/// `advanced` opens the disclosure and `has_selection` adds the inline repair
-/// row. Both are model state, so crossing 1180x700 <-> 463x703 keeps the query,
-/// the result set, the selection and the disclosure exactly as they were.
 #[must_use]
 pub fn compute_card_layout(
     cw: i32,
@@ -1889,11 +1524,6 @@ pub fn compute_card_layout(
     compute_card_layout_with(cw, ch, dpi, specs, kind, surface, false, false)
 }
 
-/// The picker's model state the Card composition needs beyond the resolved
-/// kind: the payload disclosure, whether a result row is selected (the only
-/// state in which repair/apply exist), whether applying to the playing title is
-/// possible at all, whether a live title is playing (the hero Fix exists only
-/// then, never disabled-and-lying), and the explicit search scope.
 #[derive(Clone, Copy, Debug)]
 pub struct CardLayoutState {
     pub advanced: bool,
@@ -1915,9 +1545,6 @@ impl Default for CardLayoutState {
     }
 }
 
-/// [`compute_card_layout`] plus the disclosure and selection flags. The apply
-/// control is never laid out here: this form is the "rest / no player" shape
-/// the pinned tests measure.
 #[must_use]
 #[allow(clippy::too_many_arguments)]
 pub fn compute_card_layout_with(
@@ -1947,11 +1574,6 @@ pub fn compute_card_layout_with(
     )
 }
 
-/// The approved narrow Card composition (460x680): 48px top bar, hero
-/// <=124px, 36px search, results panel to the 24px status bar. No tab strip,
-/// no scope row, no Presets disclosure, no payload knobs — those live in the
-/// wide Card's Advanced panel. Wide (`>=1180x700`) keeps the split workspace
-/// below untouched.
 #[must_use]
 pub fn compute_card_narrow(
     cw: i32,
@@ -2187,7 +1809,6 @@ pub fn compute_card_narrow(
     l
 }
 
-/// The full Card composition.
 #[must_use]
 pub fn compute_card_layout_state(
     cw: i32,
@@ -2210,9 +1831,6 @@ pub fn compute_card_layout_state(
     )
 }
 
-/// [`compute_card_layout_state`] with the current item's lane and field
-/// availability. Pure: the lane comes from rows already in `UiState`, never
-/// from a new search or a new detection pass.
 #[must_use]
 #[allow(clippy::too_many_arguments)]
 pub fn compute_card_layout_with_presets(
@@ -2562,8 +2180,6 @@ pub fn compute_card_layout_with_presets(
     if advanced {
         let panel = l.advanced_panel;
         let mut top = panel.top;
-        // Name the lane and show its shipped defaults before the controls. An
-        // item with no row and no latch shows no lane claim, only the name.
         l.labels.push(NamedTextRect {
             id: "card.presets_lane".into(),
             rc: Rect {
@@ -2717,15 +2333,6 @@ pub fn compute_card_layout_with_presets(
     push_synopsis_button(&mut l);
     l
 }
-/// The **superseded** composition (`v1`): the designer split workspace with the
-/// Movie/TV choice in the primary band, `Fix match…` as a peer footer button and
-/// twenty interactive controls at rest. It is no longer painted or hit-tested.
-///
-/// It survives only as the pinned "before" arm of the two red-capable delta
-/// tests (`card_kind_never_renders_movie_for_a_series_match` and
-/// `advanced_disclosure_keeps_the_rest_state_at_three_controls`, both in this
-/// file's test module): a threshold test that cannot show the pre-fix numbers
-/// going red proves nothing. Nothing outside those tests calls it.
 #[allow(dead_code)]
 pub fn compute_card_layout_shipped_v1(
     cw: i32,
@@ -3353,8 +2960,6 @@ pub fn compute_card_layout_shipped_v1(
     l
 }
 
-/// `cardTextRects` (`go\window.go:1606`). One audit table for the media rows,
-/// the labels, the tooltip panel, the controls and the status line.
 #[must_use]
 pub fn card_text_rects(cw: i32, ch: i32, dpi: i32, l: &CardLayout) -> Vec<NamedTextRect> {
     let _ = (cw, dpi);
@@ -3391,25 +2996,15 @@ pub fn card_text_rects(cw: i32, ch: i32, dpi: i32, l: &CardLayout) -> Vec<NamedT
     out
 }
 
-/// The object card's one status sentence for a local, unsent preview. It is
-/// true whatever PotPlayer is doing, so it can sit beside the preview surfaces
-/// without contradicting them.
 pub const LOCAL_PREVIEW_STATUS: &str = "Local preview \u{b7} not sent to Discord";
 
-/// What a preview surface says when there is no object to preview at all
-/// (cold start, nothing recorded, nothing selected). The synopsis boilerplate
-/// belongs to a title, so it is never painted with this line.
 pub const PREVIEW_EMPTY_TEXT: &str = "Nothing to preview";
 
-/// Whether the preview surfaces have nothing to show: no recorded push and no
-/// local selection, or a record that resolved to no title. The three surfaces
-/// read this one predicate, so none of them can paint a title-less body.
 #[must_use]
 pub fn preview_is_empty(have: bool, p: &SurfacePreview) -> bool {
     !have || p.header.trim().is_empty()
 }
 
-/// `previewRows` (`go\window.go:1490`): the recorded payload verbatim.
 #[must_use]
 pub fn preview_rows(act: &Activity, have: bool) -> [String; 5] {
     if !have {
@@ -3444,7 +3039,6 @@ pub fn preview_rows(act: &Activity, have: bool) -> [String; 5] {
     ]
 }
 
-/// `previewTooltip` (`go\window.go:1532`).
 #[must_use]
 pub fn preview_tooltip(act: &Activity, have: bool) -> String {
     if !have || act.large_text.is_empty() {
@@ -3453,9 +3047,6 @@ pub fn preview_tooltip(act: &Activity, have: bool) -> String {
     format!("Tooltip: {}", act.large_text)
 }
 
-/// Which Discord surface the narrow Card view shows. The wide workspace shows
-/// all three at once; the narrow composition keeps one at a time so no panel
-/// is clipped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum PreviewSurface {
     Member,
@@ -3465,7 +3056,6 @@ pub enum PreviewSurface {
 }
 
 impl PreviewSurface {
-    /// Parses `/0/1/2`; any other value falls back to the profile.
     #[must_use]
     pub fn of_button(id: i32) -> Option<Self> {
         match id {
@@ -3477,8 +3067,6 @@ impl PreviewSurface {
     }
 }
 
-/// Which designer field a toggle button edits. Covers are always on, so
-/// artwork has no toggle and no button id.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DesignerField {
     Details,
@@ -3487,7 +3075,6 @@ pub enum DesignerField {
     Timers,
 }
 
-/// The field a designer toggle button id names, or `None`.
 #[must_use]
 pub fn designer_field_for_button(id: i32) -> Option<DesignerField> {
     match id {
@@ -3499,7 +3086,6 @@ pub fn designer_field_for_button(id: i32) -> Option<DesignerField> {
     }
 }
 
-/// The toggle's short status label.
 #[must_use]
 pub fn designer_field_label(field: DesignerField) -> &'static str {
     match field {
@@ -3510,9 +3096,6 @@ pub fn designer_field_label(field: DesignerField) -> &'static str {
     }
 }
 
-/// The time strip one preview shows. `timer` is false when the designer's
-/// timer field is off or the card carries no start anchor; the fraction is
-/// clamped to 0..=1 and drives the bar fill.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PreviewClock {
     pub timer: bool,
@@ -3522,33 +3105,17 @@ pub struct PreviewClock {
     pub right: String,
 }
 
-/// One preview projection of the composed (and designer-filtered) activity.
-/// Every surface renders from THIS struct, so the member list, the profile
-/// card and the Activity tab can never disagree about the header, the two
-/// body lines, the cover, the local synopsis or the time strip.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SurfacePreview {
-    /// `Watching <media title>`, from the one presence definition.
     pub header: String,
     pub details: String,
     pub state: String,
-    /// The complete local synopsis (the Activity tab body). Empty when the
-    /// designer's synopsis field is off; never sent as a Discord field.
     pub synopsis: String,
-    /// Whether a real cover is shown. Covers are always on: only a decoded
-    /// local image matters now; a missing/not-yet-fetched URL collapses the
-    /// slot instead of painting a blank "poster" tile.
     pub art: bool,
-    /// The resolved https cover URL when the wire carries one. Empty when the
-    /// card has no artwork.
     pub art_url: String,
     pub clock: PreviewClock,
 }
 
-/// Parses a resolved runtime string into milliseconds. The providers emit
-/// `166 min`, `2h 19m`, `2h`, `45 min` and the iTunes `2h 19m`; a `H:MM` or
-/// `H:MM:SS` shape is accepted too. Anything unparseable is `0` (the preview
-/// then shows elapsed time with no projected end).
 #[must_use]
 pub fn parse_length_ms(length: &str) -> i64 {
     let s = length.trim().to_lowercase();
@@ -3599,10 +3166,6 @@ pub fn parse_length_ms(length: &str) -> i64 {
     if any { ms } else { 0 }
 }
 
-/// The preview time strip from the payload's own anchor: while playing the bar
-/// fills toward the resolved runtime and the right label counts down; paused
-/// cards hold the bar and count the pause up (the same start anchor the client
-/// uses). No anchor, or a zero runtime, still shows elapsed time when running.
 #[must_use]
 pub fn preview_clock(act: &Activity, now_ms: i64, duration_ms: i64) -> PreviewClock {
     if !act.has_start || act.start <= 0 {
@@ -3634,9 +3197,6 @@ pub fn preview_clock(act: &Activity, now_ms: i64, duration_ms: i64) -> PreviewCl
     clock
 }
 
-/// Projects one composed card into the shared preview model. `synopsis` is the
-/// complete local note (already gated by the designer's synopsis toggle by the
-/// caller); `now_ms`/`duration_ms` drive the time strip.
 #[must_use]
 pub fn surface_preview(
     act: &Activity,
@@ -3665,9 +3225,6 @@ pub fn surface_preview(
     }
 }
 
-/// The non-empty lines one surface draws, in order. The three surfaces share
-/// the header, details and state verbatim; the profile and Activity tab add
-/// the time strip, and only the Activity tab carries the local synopsis body.
 #[must_use]
 pub fn surface_lines(p: &SurfacePreview, surface: PreviewSurface) -> Vec<String> {
     let mut out: Vec<String> = vec![p.header.clone()];
@@ -3689,13 +3246,10 @@ pub fn surface_lines(p: &SurfacePreview, surface: PreviewSurface) -> Vec<String>
     out
 }
 
-/// `maxScanStatusLen` (`go\window.go:1809`).
 pub const MAX_SCAN_STATUS_LEN: usize = 160;
 
-/// `scanBusyText` (`go\window.go:1984`).
 pub const SCAN_BUSY_TEXT: &str = "Scan running - Cancel first.";
 
-/// `formatScanCount` (`go\window.go:1815`).
 #[must_use]
 pub fn format_scan_count(n: i64) -> String {
     if (-100_000..100_000).contains(&n) {
@@ -3704,7 +3258,6 @@ pub fn format_scan_count(n: i64) -> String {
     format_scan_count_unit(n)
 }
 
-/// `formatScanCountUnit` (`go\window.go:1825`).
 #[must_use]
 pub fn format_scan_count_unit(n: i64) -> String {
     let f = n as f64;
@@ -3718,7 +3271,6 @@ pub fn format_scan_count_unit(n: i64) -> String {
     s.replacen(&format!(".0{}", sufs[idx]), sufs[idx], 1)
 }
 
-/// `formatScanCountCompact` (`go\window.go:1841`).
 #[must_use]
 pub fn format_scan_count_compact(n: i64) -> String {
     if (-1000..1000).contains(&n) {
@@ -3727,7 +3279,6 @@ pub fn format_scan_count_compact(n: i64) -> String {
     format_scan_count_unit(n)
 }
 
-/// `fitScanStatus` (`go\window.go:1852`): cap to 160 preserving "folders".
 #[must_use]
 pub fn fit_scan_status(s: &str) -> String {
     let b = s.as_bytes();
@@ -3754,13 +3305,11 @@ pub fn fit_scan_status(s: &str) -> String {
     format!("{}...", &s[..MAX_SCAN_STATUS_LEN - 3])
 }
 
-/// `scanCatchingUp` (`go\window.go:1881`).
 #[must_use]
 pub fn scan_catching_up(p: &Progress) -> bool {
     p.total > 0 && p.done == p.total && p.resolved < p.keys_total
 }
 
-/// `scanIndexMetaText` (`go\window.go:1897`).
 #[must_use]
 pub fn scan_index_meta_text(p: &Progress) -> String {
     if p.total <= 0 {
@@ -3776,7 +3325,6 @@ pub fn scan_index_meta_text(p: &Progress) -> String {
     s
 }
 
-/// `scanProgressText` (`go\window.go:1918`).
 #[must_use]
 pub fn scan_progress_text(p: &Progress) -> String {
     let failed = if p.keys_failed > 0 {
@@ -3801,13 +3349,6 @@ pub fn scan_progress_text(p: &Progress) -> String {
     fit_scan_status(&line)
 }
 
-/// `scanDoneText` (`go\window.go:1942`).
-///
-/// Reads the per-KEY counters (`keys_fetched` / `keys_not_found` / `keys_failed`),
-/// not the per-FILE `stats.not_found` the completion log line carries below: the
-/// two agree only when a file yields exactly one key. (`scan.rs:180`/`183` carries
-/// a third meaning under the same name — `not_found` = `files_pending`, the
-/// index-only pending count.) Done-text wording is unchanged.
 #[must_use]
 pub fn scan_done_text(kind: &str, s: &Stats) -> String {
     if s.keys_fetched == 0 && s.keys_not_found == 0 && s.keys_failed == 0 && s.folders_skipped > 0 {
@@ -3833,7 +3374,6 @@ pub fn scan_done_text(kind: &str, s: &Stats) -> String {
     ))
 }
 
-/// `scanCancelledText` (`go\window.go:1960`).
 #[must_use]
 pub fn scan_cancelled_text(done: i64, total: i64) -> String {
     fit_scan_status(&format!(
@@ -3843,19 +3383,16 @@ pub fn scan_cancelled_text(done: i64, total: i64) -> String {
     ))
 }
 
-/// `scanButtonLabel` (`go\window.go:1968`).
 #[must_use]
 pub fn scan_button_label(active: bool) -> &'static str {
     if active { "Cancel" } else { "Scan" }
 }
 
-/// `scanRefreshEnabled` (`go\window.go:1978`).
 #[must_use]
 pub fn scan_refresh_enabled(active: bool) -> bool {
     !active
 }
 
-/// `scanBlockedReason` (`go\window.go:1992`): reads the running-scan flag.
 #[must_use]
 pub fn scan_blocked_reason(scan_active: bool, id: i32) -> &'static str {
     if !scan_active {
@@ -3867,18 +3404,12 @@ pub fn scan_blocked_reason(scan_active: bool, id: i32) -> &'static str {
     ""
 }
 
-/// `removeHasTarget` (`go\window.go:2006`).
 #[must_use]
 pub fn remove_has_target(sel_row: i32, hover_row: i32, dirs_len: usize) -> bool {
     let n = dirs_len as i32;
     (sel_row >= 0 && sel_row < n) || (hover_row >= 0 && hover_row < n)
 }
 
-/// The Main list's Up/Down step: the absolute row `sel` moves by `delta`
-/// inside a list of `len` rows, clamped to `[0, len - 1]`. Nothing selected
-/// (`-1`) lands on row 0 first; an empty list stays `-1` (no row to select).
-/// Pure, so the keyboard and the click hit-test (`row_at_point` + `list_top`)
-/// both speak absolute folder indices and cannot disagree about the current row.
 #[must_use]
 pub fn step_sel_row(sel: i32, len: usize, delta: i32) -> i32 {
     if len == 0 {
@@ -3890,8 +3421,6 @@ pub fn step_sel_row(sel: i32, len: usize, delta: i32) -> i32 {
     (sel + delta).clamp(0, len as i32 - 1)
 }
 
-/// Home/End: the first (`last = false`) or last (`last = true`) row of a `len`
-/// row list; `-1` when the list is empty.
 #[must_use]
 pub fn edge_sel_row(len: usize, last: bool) -> i32 {
     if len == 0 {
@@ -3900,11 +3429,6 @@ pub fn edge_sel_row(len: usize, last: bool) -> i32 {
     if last { len as i32 - 1 } else { 0 }
 }
 
-/// Clamp an absolute selection to a list of `len` rows -- the guard
-/// `refreshDirList` runs when rows are removed: a shrunk list must never leave
-/// the selection pointing past its end. `-1` for an empty list and for an
-/// existing no-selection (nothing to clamp to). Pure, so the shrink guard is
-/// testable with no config I/O.
 #[must_use]
 pub fn clamp_sel_row(sel: i32, len: usize) -> i32 {
     if len == 0 || sel < 0 {
@@ -3913,8 +3437,6 @@ pub fn clamp_sel_row(sel: i32, len: usize) -> i32 {
     sel.min(len as i32 - 1)
 }
 
-/// The scan error the terminal path distinguishes (`go\window.go:2018`: a bare
-/// context cancellation is a cancel, not a failure).
 #[derive(Clone, Debug)]
 pub struct UiScanError {
     pub cancelled: bool,
@@ -3939,10 +3461,6 @@ impl UiScanError {
     }
 }
 
-/// The worker-published scan snapshot (`go\window.go:161-163`): `scanMu` plus
-/// the progress/stats/err package vars. The worker owns THIS lock and posts
-/// `WM_APP_SCAN_PROGRESS` / `WM_APP_SCAN_DONE`; it must never lock the
-/// process-wide `UI` mutex, which tests hold while a worker runs.
 #[derive(Clone, Debug, Default)]
 pub struct ScanSnapshot {
     pub progress: Progress,
@@ -3950,7 +3468,6 @@ pub struct ScanSnapshot {
     pub err: Option<UiScanError>,
 }
 
-/// `scanResultText` (`go\window.go:2014`).
 #[must_use]
 pub fn scan_result_text(kind: &str, s: &Stats, err: Option<&UiScanError>) -> String {
     if s.cancelled {
@@ -3965,14 +3482,12 @@ pub fn scan_result_text(kind: &str, s: &Stats, err: Option<&UiScanError>) -> Str
     scan_done_text(kind, s)
 }
 
-/// `scanTerminalText` (`go\window.go:2705`).
 #[must_use]
 pub fn scan_terminal_text(force: bool, s: &Stats, err: Option<&UiScanError>) -> String {
     let kind = if force { "Refresh" } else { "Scan" };
     scan_result_text(kind, s, err)
 }
 
-/// `scanKeyFraction` (`go\window.go:2041`).
 #[must_use]
 pub fn scan_key_fraction(done: i64, total: i64) -> Option<f64> {
     if total <= 0 {
@@ -3982,7 +3497,6 @@ pub fn scan_key_fraction(done: i64, total: i64) -> Option<f64> {
     Some(done as f64 / total as f64)
 }
 
-/// `scanPaintGate` (`go\window.go:2060`): a backward clock paints, never stalls.
 #[must_use]
 pub fn scan_paint_gate(last: Instant, now: Instant) -> bool {
     match now.checked_duration_since(last) {
@@ -3991,7 +3505,6 @@ pub fn scan_paint_gate(last: Instant, now: Instant) -> bool {
     }
 }
 
-/// One UI-thread lifecycle input (`go\window.go:2068-2078`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScanLifecycleEvent {
     Start,
@@ -4000,7 +3513,6 @@ pub enum ScanLifecycleEvent {
     Done,
 }
 
-/// The pure run model behind the scan state (`go\window.go:2084-2087`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScanLifecycle {
     pub active: bool,
@@ -4016,7 +3528,6 @@ impl Default for ScanLifecycle {
     }
 }
 
-/// The explicit effect set one lifecycle step requests (`go\window.go:2096-2101`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ScanFx {
     pub arm: bool,
@@ -4025,7 +3536,6 @@ pub struct ScanFx {
     pub terminal: bool,
 }
 
-/// `scanLifecycleNext` (`go\window.go:2115`).
 #[must_use]
 pub fn scan_lifecycle_next(
     st: ScanLifecycle,
@@ -4086,17 +3596,14 @@ pub fn scan_lifecycle_next(
     }
 }
 
-/// `minElapsedForETA` / `minKeysForETA` (`go\window.go:2142-2145`).
 pub const MIN_ELAPSED_FOR_ETA: Duration = Duration::from_secs(2);
 pub const MIN_KEYS_FOR_ETA: i64 = 5;
 
-/// `scanObservedDone` (`go\window.go:2151`).
 #[must_use]
 pub fn scan_observed_done(p: &Progress) -> i64 {
     (p.keys_done - p.keys_cached).max(0)
 }
 
-/// `scanETA` (`go\window.go:2168`).
 #[must_use]
 pub fn scan_eta(p: &Progress, observed_base: i64, resolve_elapsed: Duration) -> Option<Duration> {
     if p.keys_total <= 0 || p.keys_done >= p.keys_total {
@@ -4117,7 +3624,6 @@ pub fn scan_eta(p: &Progress, observed_base: i64, resolve_elapsed: Duration) -> 
     Some(Duration::from_secs_f64(secs))
 }
 
-/// `scanResolveElapsed` (`go\window.go:2194`).
 #[must_use]
 pub fn scan_resolve_elapsed(origin: Option<Instant>, now: Instant) -> Duration {
     match origin {
@@ -4126,7 +3632,6 @@ pub fn scan_resolve_elapsed(origin: Option<Instant>, now: Instant) -> Duration {
     }
 }
 
-/// `formatScanDuration` (`go\window.go:2206`).
 #[must_use]
 pub fn format_scan_duration(d: Duration) -> String {
     let s = d.as_secs();
@@ -4140,7 +3645,6 @@ pub fn format_scan_duration(d: Duration) -> String {
     format!("{}h{:02}m", m / 60, m % 60)
 }
 
-/// `scanLiveStatusParts` (`go\window.go:2226`).
 #[must_use]
 pub fn scan_live_status_parts(
     p: &Progress,
@@ -4157,19 +3661,16 @@ pub fn scan_live_status_parts(
     (base, elapsed_sfx, eta_sfx)
 }
 
-/// `scanStatusAvailPx` (`go\window.go:2239`).
 #[must_use]
 pub fn scan_status_avail_px(dpi: i32) -> i32 {
     scale_px(dpi, MAIN_CLIENT_W - 2 * MAIN_MARGIN)
 }
 
-/// `statusAvailPx` (`go\window.go:2249`).
 #[must_use]
 pub fn status_avail_px(cw: i32, dpi: i32) -> i32 {
     cw - 2 * scale_px(dpi, MAIN_MARGIN)
 }
 
-/// `scanProgressShort` (`go\window.go:2306`).
 #[must_use]
 pub fn scan_progress_short(p: &Progress) -> String {
     let failed = if p.keys_failed > 0 {
@@ -4187,7 +3688,6 @@ pub fn scan_progress_short(p: &Progress) -> String {
     ))
 }
 
-/// `scanProgressFloor` (`go\window.go:2325`).
 #[must_use]
 pub fn scan_progress_floor(p: &Progress) -> String {
     fit_scan_status(&format!(
@@ -4197,7 +3697,6 @@ pub fn scan_progress_floor(p: &Progress) -> String {
     ))
 }
 
-/// `scanProgressMinimal` (`go\window.go:2334`).
 #[must_use]
 pub fn scan_progress_minimal(p: &Progress) -> String {
     let failed = if p.keys_failed > 0 {
@@ -4208,7 +3707,6 @@ pub fn scan_progress_minimal(p: &Progress) -> String {
     fit_scan_status(&format!("{}{failed}", scan_progress_floor(p)))
 }
 
-/// `scanStatusCandidates` (`go\window.go:2357`).
 #[must_use]
 pub fn scan_status_candidates(
     p: &Progress,
@@ -4242,7 +3740,6 @@ pub fn scan_status_candidates(
     cands
 }
 
-/// `composeScanLiveStatus` (`go\window.go:2387`).
 #[must_use]
 pub fn compose_scan_live_status(
     p: &Progress,
@@ -4261,7 +3758,6 @@ pub fn compose_scan_live_status(
     cands[cands.len() - 1].clone()
 }
 
-/// `scanBarRect` (`go\window.go:2425`): the strip BELOW the status rect.
 #[must_use]
 pub fn scan_bar_rect(status: Rect, dpi: i32) -> Rect {
     let sc = |v: i32| scale_px(dpi, v);
@@ -4274,7 +3770,6 @@ pub fn scan_bar_rect(status: Rect, dpi: i32) -> Rect {
     }
 }
 
-/// `scanIndeterminatePos` (`go\window.go:2433`).
 #[must_use]
 pub fn scan_indeterminate_pos(elapsed: Duration) -> f64 {
     const LOOP: Duration = Duration::from_millis(1200);
@@ -4283,7 +3778,6 @@ pub fn scan_indeterminate_pos(elapsed: Duration) -> f64 {
     (ms % loop_ms) as f64 / loop_ms as f64
 }
 
-/// `scanBarModel` (`go\window.go:2489`).
 #[must_use]
 pub fn scan_bar_model(active: bool, done: i64, total: i64) -> (bool, bool, f64) {
     if !active {
@@ -4295,13 +3789,11 @@ pub fn scan_bar_model(active: bool, done: i64, total: i64) -> (bool, bool, f64) 
     }
 }
 
-/// `scanBarProgress` (`go\window.go:2507`): the METADATA pair, never the file pair.
 #[must_use]
 pub fn scan_bar_progress(p: &Progress, active: bool) -> (bool, bool, f64) {
     scan_bar_model(active, p.resolved, p.keys_total)
 }
 
-/// Client rect of `hwnd` (`go\window.go:2818`).
 #[must_use]
 pub fn get_client_rect(hwnd: HWND) -> Rect {
     use windows_sys::Win32::Foundation::RECT;
@@ -4311,7 +3803,6 @@ pub fn get_client_rect(hwnd: HWND) -> Rect {
         right: 0,
         bottom: 0,
     };
-    // SAFETY: `rc` is a live RECT; GetClientRect only writes it.
     unsafe {
         crate::win32::GetClientRect(hwnd, &mut rc);
     }
@@ -4323,26 +3814,21 @@ pub fn get_client_rect(hwnd: HWND) -> Rect {
     }
 }
 
-/// `windowDpi` (`go\window.go:3448`): 96 when the API is absent or fails.
 #[must_use]
 pub fn window_dpi(hwnd: HWND) -> i32 {
     if hwnd.is_null() {
         return 96;
     }
-    // SAFETY: GetDpiForWindow reads `hwnd` only.
     let d = unsafe { crate::win32::GetDpiForWindow(hwnd) };
     if d != 0 { d as i32 } else { 96 }
 }
 
-/// `systemDpi` (`go\window.go:3459`).
 #[must_use]
 pub fn system_dpi() -> i32 {
-    // SAFETY: GetDpiForSystem takes no arguments.
     let d = unsafe { crate::win32::GetDpiForSystem() };
     if d != 0 { d as i32 } else { 96 }
 }
 
-/// `liveStatusAvailPx` (`go\window.go:2256`): the live client rect budget.
 #[must_use]
 pub fn live_status_avail_px(hwnd: HWND) -> i32 {
     let rc = get_client_rect(hwnd);
@@ -4353,11 +3839,6 @@ pub fn live_status_avail_px(hwnd: HWND) -> i32 {
     scan_status_avail_px(96)
 }
 
-/// The status line's font: the ONE source both the fit measurement and the
-/// paint read. The measure path used to build its own "Segoe UI" at 12px while
-/// the paint drew the brand face at `FS_HINT`, so a fitted line's width was
-/// measured in a face and size nothing rendered. Both callers now build here
-/// (`status_fit_measures_the_painted_font` pins them to it).
 #[must_use]
 fn status_font(dpi: i32) -> Gdi::HFONT {
     #[cfg(test)]
@@ -4367,25 +3848,14 @@ fn status_font(dpi: i32) -> Gdi::HFONT {
 
 #[cfg(test)]
 thread_local! {
-    /// Per-thread count of [`status_font`] builds, so a test can see exactly
-    /// which path built the font without racing the sibling tests that also
-    /// call the measure.
     static STATUS_FONT_BUILDS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
-/// The status bar's right-aligned version, read from the same constant the
-/// window already uses ([`crate::settings::APP_VERSION`], `x.y.z` -> `vx.y.z`).
-/// Pure so the paint and its tests agree on the exact label.
 #[must_use]
 pub fn app_version_short() -> String {
     format!("v{}", crate::settings::APP_VERSION)
 }
 
-/// The narrow hero meta, derived from the record only: a movie never carries
-/// an episode marker. Movies render `year · Film · length`
-/// (`2024 · Film · 2h 46m`); series render `year · kind · episode code`
-/// (`2024 · Anime series · S02E01`, `2024 · Series · S02E01`). Pure so the
-/// paint and its tests pin the same string.
 #[must_use]
 pub fn hero_meta_for(
     year: i32,
@@ -4404,10 +3874,6 @@ pub fn hero_meta_for(
     narrow::hero_meta(year, is_movie, anime, length, &code)
 }
 
-/// The hero's episode code from the record's own numbers: `SxxExx` when the
-/// season and number are known, else `Exx` from the absolute or bare number,
-/// else empty (the marker is omitted, never fabricated). Mirrors
-/// `presence`'s code without crossing the crate seam.
 #[must_use]
 pub fn hero_episode_code(season: i64, number: i32, absolute: i32) -> String {
     if season > 0 && number > 0 {
@@ -4422,9 +3888,6 @@ pub fn hero_episode_code(season: i64, number: i32, absolute: i32) -> String {
     String::new()
 }
 
-/// `measureScanStatusWidth` (`go\window.go:2271`): real GDI font metrics in
-/// [`status_font`] -- the very font the status line paints, so the fitted width
-/// is the rendered width. `None` when no DC/font is available.
 #[must_use]
 pub fn measure_scan_status_width(dpi: i32, s: &str) -> Option<i32> {
     use windows_sys::Win32::Foundation::SIZE;
@@ -4434,8 +3897,6 @@ pub fn measure_scan_status_width(dpi: i32, s: &str) -> Option<i32> {
     if s.is_empty() {
         return Some(0);
     }
-    // SAFETY: a screen DC + a font, both released below; extents do not depend
-    // on the target surface.
     unsafe {
         let hdc = GetDC(std::ptr::null_mut());
         if hdc.is_null() {
@@ -4457,7 +3918,6 @@ pub fn measure_scan_status_width(dpi: i32, s: &str) -> Option<i32> {
     }
 }
 
-/// `scanLiveStatusText` (`go\window.go:2404`).
 #[must_use]
 pub fn scan_live_status_text(
     p: &Progress,
@@ -4481,26 +3941,18 @@ pub fn scan_live_status_text(
     ))
 }
 
-/// `reportButtonLabel` (`go\window.go:1034`).
 pub const REPORT_BUTTON_LABEL: &str = "Report";
-/// `reportRepo` (`go\window.go:1036`).
 pub const REPORT_REPO: &str = "nathwn12/potflix";
-/// `reportLabel` (`go\window.go:1038`).
 pub const REPORT_LABEL: &str = "needs-repair";
-/// `reportNothingText` (`go\window.go:1042`).
 pub const REPORT_NOTHING_TEXT: &str = "Nothing to report - no needs-repair entries.";
-/// `reportFailedText` (`go\window.go:1045`).
 pub const REPORT_FAILED_TEXT: &str = "Report failed - see the debug log.";
-/// `reportPendingText` (`go\window.go:1049`).
 pub const REPORT_PENDING_TEXT: &str = "Filing report...";
 
-/// `reportButtonLabel` accessor (used by `compute_layout`).
 #[must_use]
 pub const fn report_button_label() -> &'static str {
     REPORT_BUTTON_LABEL
 }
 
-/// `repairReportDir` (`go\window.go:1074`).
 #[must_use]
 pub fn repair_report_dir() -> std::path::PathBuf {
     if let Ok(d) = std::env::var("LOCALAPPDATA")
@@ -4511,13 +3963,11 @@ pub fn repair_report_dir() -> std::path::PathBuf {
     app_support::debuglog::exe_dir_or_dot().join("inventory")
 }
 
-/// `repairReportPath` (`go\window.go:1083`).
 #[must_use]
 pub fn repair_report_path() -> std::path::PathBuf {
     repair_report_dir().join(repair::report::REPORT_JSON_NAME)
 }
 
-/// `reportDecision` (`go\window.go:1092`).
 #[must_use]
 pub fn report_decision(r: &repair::report::Report, err: bool) -> (bool, &'static str) {
     if err || r.entries.is_empty() {
@@ -4526,7 +3976,6 @@ pub fn report_decision(r: &repair::report::Report, err: bool) -> (bool, &'static
     (true, "")
 }
 
-/// `reportOpenedText` (`go\window.go:1102`).
 #[must_use]
 pub fn report_opened_text(gh_failed: bool) -> &'static str {
     if gh_failed {
@@ -4536,20 +3985,11 @@ pub fn report_opened_text(gh_failed: bool) -> &'static str {
     }
 }
 
-/// `reportLaunchText` (`go\window.go:1112`).
 #[must_use]
 pub fn report_launch_text(url: &str) -> String {
     format!("Report issue: {url}")
 }
 
-/// `reportIssueStatus` (`go\window.go:1177`).
-///
-/// The failure is made visible twice: the `(gh)` log line carries the FULL
-/// error (message plus cause), and the status strip names the reason while the
-/// prefilled issue stays in reach -- `open` is still handed the URL so the
-/// browser can offer the manual path, and the URL itself is shown when that
-/// open failed. A URL gh filed (including a retry that dropped the labels)
-/// shows the issue URL.
 #[must_use]
 pub fn report_issue_status(
     url: &str,
@@ -4580,9 +4020,6 @@ pub fn report_issue_status(
     }
 }
 
-/// The full text of a failed filing for the debug log: the message plus, when
-/// there is one, the cause's text. Logging only [`repair::Error::message`] is
-/// what hid today's label failure.
 #[must_use]
 fn report_error_text(e: &repair::Error) -> String {
     match e.cause_text() {
@@ -4591,15 +4028,11 @@ fn report_error_text(e: &repair::Error) -> String {
     }
 }
 
-/// The prefilled URL [`repair::issue::create_issue`] falls back to always
-/// carries the `issues/new` path; a URL gh printed after filing never does.
 #[must_use]
 fn is_prefilled_issue_url(url: &str) -> bool {
     url.contains("/issues/new")
 }
 
-/// The short failure line: the reason, plus the manual path still in reach --
-/// opened in the browser when that worked, shown as the URL when it did not.
 #[must_use]
 fn report_failed_text(reason: &str, url: &str, opened: bool) -> String {
     let said = if reason.is_empty() {
@@ -4617,88 +4050,55 @@ fn report_failed_text(reason: &str, url: &str, opened: bool) -> String {
 static APP_LOG: std::sync::OnceLock<&'static app_support::debuglog::Logger> =
     std::sync::OnceLock::new();
 
-/// Install the process log the UI writes to (`appLog = log`).
-///
-/// Takes a `&'static` reference -- the same logger the tray holds via
-/// `tray::set_logger` -- so both seams write to one logger with no second
-/// file handle. Returns the rejected logger if one is already installed.
 pub fn set_app_log(
     log: &'static app_support::debuglog::Logger,
 ) -> Result<(), &'static app_support::debuglog::Logger> {
     APP_LOG.set(log)
 }
 
-/// `appLogf` (`go\window.go:3491`).
 pub fn app_logf(message: &str) {
     if let Some(l) = APP_LOG.get() {
         l.log(message);
     }
 }
 
-/// One recorded preview input: what a preview needs (the composer inputs), not
-/// the finished payload. The preview composes on demand through the same
-/// composer the send path uses, so picking a line re-renders immediately.
 #[derive(Clone, Debug, Default)]
 struct CardPreviewInput {
     raw_title: String,
     action: Option<Action>,
     resolved: Resolved,
-    /// Whether the anime legs answered this record (the hero kind word). Set
-    /// from the picked candidate's provider; live pushes carry `false`.
     anime: bool,
 }
 
-/// The picker's own preload: the rows the playing title's search already
-/// produced, keyed on title|year|scope (never the file path), so the next
-/// episode of the same show is a hit instead of a re-search.
 #[derive(Clone, Debug, Default)]
 pub struct PreloadCache {
-    /// `title|year|filter` (see [`crate::search::search_cache_key`]).
     pub key: String,
     pub title: String,
     pub year: i32,
     pub filter: crate::search::KindFilter,
-    /// The playing file this entry was prefetched for. The next episode keeps
-    /// the key but changes the path, and that is a re-latch: the entry stops
-    /// counting as consumed so the card re-seeds from the new file.
     pub path: String,
     pub rows: Vec<Candidate>,
-    /// True once a finished preload wrote this entry. An empty prefetch leaves
-    /// it false, so the list stays closed for a manual search.
     pub ready: bool,
-    /// True once the card consumed this entry (seeded the query and/or filled
-    /// the list), so a poll tick never re-primes a query the user cleared.
     pub applied: bool,
 }
 
-/// One finished background preload, published into [`UiState`]'s slot.
 #[derive(Clone, Debug, Default)]
 pub struct PreloadResult {
     pub key: String,
     pub title: String,
     pub year: i32,
     pub filter: crate::search::KindFilter,
-    /// The playing file this pass was for, carried through so a poll that
-    /// lands after a switch cannot mark the new file's entry consumed.
     pub path: String,
     pub rows: Vec<Candidate>,
     pub elapsed_ms: u128,
 }
 
-/// What one picker search pass reports back: the rows it produced and the
-/// providers that failed. A retry is asked for exactly `failed`, so a working
-/// provider is never refetched for a title it already answered.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PickerReport {
     pub rows: Vec<Candidate>,
     pub failed: Vec<String>,
 }
 
-/// The provider-search seam: one query, one explicit scope, the providers to
-/// retry (`only`; empty = the filter's own provider list), a sink that takes
-/// each batch as it arrives, and a failure. The default runs the real provider
-/// pass through the persistent search cache; tests inject a fixture so no test
-/// touches the network or the owner's cache.
 pub type PickerSearch = Arc<
     dyn Fn(
             &str,
@@ -4711,14 +4111,6 @@ pub type PickerSearch = Arc<
         + Sync,
 >;
 
-/// The real search pass through the persistent search cache.
-///
-/// `only` names the providers to retry (the failed list from a cached entry);
-/// empty means the filter's own provider list. The cache is checked first: a
-/// complete entry is served with no network, a partial entry is served and only
-/// its failed providers are retried. A finished pass stores its merged rows and
-/// the providers that still failed, so a later Search retries exactly those and
-/// never refetches one that already answered.
 fn default_picker_search(
     title: &str,
     year: i32,
@@ -4729,9 +4121,6 @@ fn default_picker_search(
     picker_search_run(title, year, filter, only, sink, true)
 }
 
-/// [`default_picker_search`] with the cache disabled: the plain provider pass,
-/// used by a default [`UiState`] so unit tests never read or write the owner's
-/// cache. The app installs [`default_picker_search`] in `create_main_window`.
 fn default_picker_search_uncached(
     title: &str,
     year: i32,
@@ -4742,11 +4131,6 @@ fn default_picker_search_uncached(
     picker_search_run(title, year, filter, only, sink, false)
 }
 
-/// The one local seam over the metadata search cache: `search_cache_get` /
-/// `search_cache_put`. One edit here follows any signature change there.
-///
-/// Tests arm [`TEST_SEARCH_CACHE`] instead, so a unit test never reads or
-/// writes the owner's real cache file.
 fn cached_search(key: &str) -> Option<metadata::CachedSearch> {
     #[cfg(test)]
     if let Some(map) = TEST_SEARCH_CACHE
@@ -4778,19 +4162,13 @@ fn store_search(key: &str, rows: &[Candidate], failed: &[String]) {
     metadata::search_cache_put(key, rows, failed);
 }
 
-/// Test-only in-memory search cache; `None` (the default) means the real
-/// metadata store. Armed by the cache tests under [`TEST_CACHE_SERIAL`].
 #[cfg(test)]
 static TEST_SEARCH_CACHE: Mutex<Option<std::collections::HashMap<String, metadata::CachedSearch>>> =
     Mutex::new(None);
 
-/// Serializes the tests that arm [`TEST_SEARCH_CACHE`].
 #[cfg(test)]
 static TEST_CACHE_SERIAL: Mutex<()> = Mutex::new(());
 
-/// Narrow rows to the typed year when there is one; a yearless query keeps
-/// every row. Used for the instant paint from a cached (possibly yearless)
-/// answer before the stream refines it.
 fn rows_for_year(rows: Vec<Candidate>, year: i32) -> Vec<Candidate> {
     if year <= 0 {
         return rows;
@@ -4798,7 +4176,6 @@ fn rows_for_year(rows: Vec<Candidate>, year: i32) -> Vec<Candidate> {
     rows.into_iter().filter(|cand| cand.year == year).collect()
 }
 
-/// The provider pass itself, optionally cache-backed.
 fn picker_search_run(
     title: &str,
     year: i32,
@@ -4909,17 +4286,12 @@ fn picker_search_run(
     Ok(PickerReport { rows, failed })
 }
 
-/// Latch memo entry: path, store mtime, and the resolved provider/scope.
-/// The mtime is part of the key so a Fix match save clears a stale `None`.
 type LatchMemo = Option<(
     String,
     Option<std::time::SystemTime>,
     Option<(String, Scope)>,
 )>;
 
-/// The scanner the UI seam owns. Every mutable value the Go root package held as
-/// a process global lives here, so Rust tests construct an isolated instance
-/// instead of racing a global.
 pub struct UiState {
     pub cur_view: View,
     pub status_text: String,
@@ -4931,14 +4303,7 @@ pub struct UiState {
     pub pressed_btn: i32,
     pub pressed_x: i32,
     pub focus_id: i32,
-    /// First visible folder index in the Main list (`0` when the list fits).
-    /// Selection (`sel_row`) and hover (`hover_row`) stay ABSOLUTE folder
-    /// indices; only the viewport moves, so scrolling never retargets them.
     pub scroll_top: i32,
-    /// First-visible offset of the Settings body in logical px (`0` at the
-    /// top). Paint, hit test and focus share this one offset: every Settings
-    /// layout passes through the scrolled table, so a row below the fold is
-    /// reachable by scrolling instead of unreachable.
     pub settings_scroll: i32,
 
     pub scan_active: bool,
@@ -4951,87 +4316,36 @@ pub struct UiState {
     pub scan_last_paint: Instant,
     pub scan_resolve_start: Option<Instant>,
     pub scan_resolve_base: i64,
-    /// The worker-published snapshot slot: the worker writes here under this
-    /// lock and the wndproc arms publish it onto `UiState`.
     pub scan_shared: Arc<Mutex<ScanSnapshot>>,
 
     pub startup_state: bool,
     pub scan_speed_state: String,
     pub theme_state: String,
-    /// Behaviour toggles the redesign paints as 36x20 pills. Each flips its
-    /// own stored bool through `do_settings_action`; the paint reads the same
-    /// field, so a painted pill and its click can never disagree.
     pub discord_enabled: bool,
     pub close_to_tray: bool,
-    /// Test-only config-path override: when `Some`, theme/scan persistence
-    /// writes there instead of the owner's store, so click tests prove
-    /// persistence without touching the real file.
     pub test_config_path: Option<std::path::PathBuf>,
-    /// Injectable startup registry seam: production uses the real HKCU Run
-    /// key; tests arm these to flip in-memory without touching the registry.
     pub startup_set: Arc<dyn Fn(bool) -> Result<(), String> + Send + Sync>,
     pub startup_get: Arc<dyn Fn() -> bool + Send + Sync>,
     pub card_specs_state: CardSpecs,
-    /// The narrow Card view's selected preview surface (the wide workspace
-    /// shows all three at once). Defaults to the profile card.
     pub preview_surface: PreviewSurface,
-    /// The designer's field choices. The UI owns them; every toggle publishes
-    /// the same value to the live mirror the sender reads.
     pub designer: presence::DesignerSpec,
-    /// The Card workspace's single search model: one title/year field, one
-    /// explicit Movie/TV choice, one result set. The Fix match dialog seeds
-    /// from and writes back to this model, so the main surface is canonical.
     pub picker: crate::search::MediaPicker,
-    /// The playing file the picker's latch targets.
     pub picker_path: String,
-    /// The picker worker's outcome queue and generation handshake. Streaming
-    /// batches append; the UI drains them all on one wakeup, so a burst of
-    /// results costs one repaint, not one per batch.
     picker_slot: Arc<Mutex<Vec<(u64, FixOutcome)>>>,
-    /// The provider-search seam (see [`PickerSearch`]).
     pub picker_search: PickerSearch,
-    /// Whether the picker may read and write the persistent metadata search
-    /// cache. Off by default so a test's stub search never touches the owner's
-    /// cache file; `create_main_window` turns it on.
     pub cache_enabled: bool,
-    /// The playing title's preloaded results (see [`PreloadCache`]).
     pub preload: PreloadCache,
-    /// The folder/shape inference the picker already computed for this title.
-    /// The Presets panel shows it as a question-mark hint only, never as a
-    /// lane claim; written at the two sites that used to discard it.
     pub presets_hint_filter: crate::search::KindFilter,
-    /// Path-and-store-stamp keyed latch memo for the Presets panel:
-    /// `(path, store mtime, provider/scope)`, with `None` meaning "checked and
-    /// no latch". The mtime invalidates a `None` memo when Fix match saves a
-    /// correction for the same path. One store read per file and stamp, never
-    /// on every repaint.
     presets_latch: Arc<Mutex<LatchMemo>>,
-    /// The background preload's one-slot publish.
     preload_slot: Arc<Mutex<Option<(u64, PreloadResult)>>>,
-    /// Monotonic preload generation: a stale finish is discarded.
     preload_generation: u64,
-    /// The in-flight preload's scope, cancelled the moment the playing work
-    /// changes so stale providers are not left being asked.
     preload_cancel: Option<metadata_http::cancel::Cancel>,
-    /// The live card's kind, derived from the last [`UiState::record_preview`]
-    /// push — never a manual toggle. `None` until the first successful send
-    /// records one; the view falls back to Series meanwhile.
     preview_kind: Option<CardKind>,
-    /// The local, unsent preview of a selected search result: the record the
-    /// user picked, composed through the same composer the send path uses. It
-    /// is shown only while no live preview exists, and it never sends Discord
-    /// activity — the object card says so in words.
     local_preview: Option<(CardKind, CardPreviewInput)>,
 
     preview_series: Option<CardPreviewInput>,
     preview_movie: Option<CardPreviewInput>,
-    /// True while the Card view's synopsis tooltip is pinned open by Enter or
-    /// a click; hover and keyboard focus show it without pinning.
     pub synopsis_pinned: bool,
-    /// Whether the one payload disclosure (`Presets`, the wide Card's Advanced
-    /// panel) is open. At rest the window shows the object, one field, one
-    /// Search and this disclosure; only the fields the current item carries
-    /// are offered behind it.
     pub advanced_open: bool,
     pub ui_icon: usize,
     pub main_hwnd: usize,
@@ -5039,29 +4353,21 @@ pub struct UiState {
     pub last_mx: i32,
     pub last_my: i32,
     pub have_mouse: bool,
-    /// A blocking UI action requested by the last dispatch, run by the wndproc
-    /// AFTER the `UI` guard is released (`run_blocking_ui`); see [`BlockingUi`].
     pub pending_blocking: Option<BlockingUi>,
     pub report_done_text: Arc<Mutex<String>>,
 
-    /// Injectable seams (`go\window.go:2581-2586`, `:1055-1061`).
     pub arm_timer: Arc<dyn Fn(HWND) + Send + Sync>,
     pub kill_timer: Arc<dyn Fn(HWND) + Send + Sync>,
     #[allow(clippy::type_complexity)]
     pub create_issue:
         Arc<dyn Fn(&repair::report::Report) -> (String, Option<repair::Error>) + Send + Sync>,
     pub open_url: Arc<dyn Fn(&str) -> bool + Send + Sync>,
-    /// `startLibraryScan` runner seam (`go\window.go:2662`
-    /// `library.ScanWithOptions`): the default runs the real scan; tests inject
-    /// a fake so no network is touched.
     #[allow(clippy::type_complexity)]
     pub scan_run: Arc<
         dyn Fn(&library::Cancel, library::Options) -> Result<library::Stats, library::Error>
             + Send
             + Sync,
     >,
-    /// `startLibraryScan` dirs seam (`go\window.go:2646` `loadConfig().Dirs`):
-    /// the default reads the live store; tests inject a temp dir.
     pub scan_dirs: Arc<dyn Fn() -> Vec<String> + Send + Sync>,
 }
 
@@ -5139,9 +4445,7 @@ impl Default for UiState {
     }
 }
 
-/// `scanArmTimer` (`go\window.go:2581`).
 fn default_arm_timer(hwnd: HWND) {
-    // SAFETY: SetTimer registers a timer on `hwnd`; no callback.
     unsafe {
         windows_sys::Win32::UI::WindowsAndMessaging::SetTimer(
             hwnd,
@@ -5152,15 +4456,12 @@ fn default_arm_timer(hwnd: HWND) {
     }
 }
 
-/// `scanKillTimer` (`go\window.go:2585`).
 fn default_kill_timer(hwnd: HWND) {
-    // SAFETY: KillTimer stops the registered id on `hwnd`.
     unsafe {
         windows_sys::Win32::UI::WindowsAndMessaging::KillTimer(hwnd, SCAN_TIMER_ID);
     }
 }
 
-/// `reportCreateIssue` default (`go\window.go:1055`).
 fn default_create_issue(r: &repair::report::Report) -> (String, Option<repair::Error>) {
     let opts = repair::issue::Options {
         repo: REPORT_REPO.to_string(),
@@ -5171,12 +4472,10 @@ fn default_create_issue(r: &repair::report::Report) -> (String, Option<repair::E
     repair::issue::create_issue(r, &opts)
 }
 
-/// `reportOpenURL` default (`go\window.go:1061`).
 fn default_open_url(url: &str) -> bool {
     open_external_url(url)
 }
 
-/// `library.ScanWithOptions` default for the [`UiState::scan_run`] seam.
 fn default_scan_run(
     cancel: &library::Cancel,
     opts: library::Options,
@@ -5184,12 +4483,10 @@ fn default_scan_run(
     library::scan_with_options(cancel, opts)
 }
 
-/// `loadConfig().Dirs` default for the [`UiState::scan_dirs`] seam.
 fn default_scan_dirs() -> Vec<String> {
     app_support::config::load_config().dirs
 }
 
-/// `openExternalURL` (`go\window.go:1120`).
 #[must_use]
 pub fn open_external_url(url: &str) -> bool {
     if url.is_empty() {
@@ -5197,7 +4494,6 @@ pub fn open_external_url(url: &str) -> bool {
     }
     let target = utf16_z(url);
     let op = utf16_z("open");
-    // SAFETY: two live NUL-terminated UTF-16 buffers; ShellExecuteW reads them.
     let ret = unsafe {
         windows_sys::Win32::UI::Shell::ShellExecuteW(
             std::ptr::null_mut(),
@@ -5211,86 +4507,44 @@ pub fn open_external_url(url: &str) -> bool {
     ret as isize > 32
 }
 
-/// The Card hero's ghost repair verb. Approved copy drops the ellipsis.
 pub const FIX_MATCH_LABEL: &str = "Fix match";
-/// The dialog's title line. Frozen copy.
 pub const FIX_MATCH_TITLE: &str = "Fix match";
-/// The busy static while a provider pass runs. Frozen copy.
 pub const FIX_MATCH_SEARCHING: &str = "Searching\u{2026}";
-/// The busy panel's per-phase lines: one per job kind the worker runs. New
-/// copy for the owner-drawn empty panel (the old searching static stays).
 pub const FIX_MATCH_MATCHING: &str = "Matching\u{2026}";
 pub const FIX_MATCH_REFRESHING: &str = "Refreshing\u{2026}";
 pub const FIX_MATCH_RESTORING: &str = "Restoring automatic matching\u{2026}";
-/// The non-blocking match status: the provisional correction already saved,
-/// so the card shows the corrected series/movie while the full episode table
-/// still fetches. Set on the main status line the moment the provisional
-/// saves (before the network pin runs) and kept as the dialog's closing
-/// status until the full record replaces it. Frozen copy.
 pub const FIX_MATCH_FETCHING_STATUS: &str = "Matched; fetching episodes\u{2026}";
-/// The pre-search empty panel: a heading plus a one-line hint. New copy.
 pub const FIX_MATCH_EMPTY_TITLE: &str = "Find the right match";
 pub const FIX_MATCH_EMPTY_HINT: &str = "Type a title and year, then Search.";
-/// The no-results empty panel heading. New copy; the body stays
-/// [`FIX_MATCH_NO_RESULTS`].
 pub const FIX_MATCH_NO_MATCHES_TITLE: &str = "No matches";
-/// Empty-results copy. Frozen copy.
 pub const FIX_MATCH_NO_RESULTS: &str =
     "No results. Try the title without the episode number, or add the year.";
-/// The provider-free latch button. Frozen copy.
 pub const FIX_MATCH_USE_TEXT: &str = "Use my text as the title";
-/// The failure copy for a provider/store error: the dialog stays open. Frozen
-/// copy; `Nothing was saved` is the promise every failure path keeps.
 pub const FIX_MATCH_ERROR: &str = "Couldn't reach the metadata providers. Nothing was saved.";
-/// The reason a dimmed picker reports when it is clicked with nothing playing
-/// (the enable rule's second half; there is no tooltip to lie in).
 pub const FIX_MATCH_IDLE_REASON: &str = "Nothing is playing - start a video to fix its match.";
-/// The scope section's label. Frozen copy.
 pub const FIX_MATCH_SCOPE_LABEL: &str = "Apply to";
-/// The name field's label. Frozen copy (two spaces before the parenthetical).
-/// The one query field's label: a title, or a title and year in the same
-/// field. There is no separate Year control (owner direction 2026-10-29).
 pub const FIX_MATCH_NAME_LABEL: &str = "Title  (or title + year)";
-/// The picker's explicit kind choice (owner direction 2026-10-29): the choice
-/// drives the provider search and the latch scope, instead of deriving the
-/// kind from the filename or the selected candidate.
 pub const FIX_MATCH_KIND_LABEL: &str = "Kind";
 pub const FIX_MATCH_KIND_MOVIE: &str = "Movie";
 pub const FIX_MATCH_KIND_TV: &str = "TV";
-/// The buttons. Frozen copy.
 pub const FIX_MATCH_SEARCH_LABEL: &str = "Search";
 pub const FIX_MATCH_MATCH_LABEL: &str = "Match";
 pub const FIX_MATCH_CANCEL_LABEL: &str = "Cancel";
 pub const FIX_MATCH_REFRESH_LABEL: &str = "Refresh metadata";
 pub const FIX_MATCH_CHANGE_LABEL: &str = "Change match\u{2026}";
 pub const FIX_MATCH_AUTO_LABEL: &str = "Use automatic matching";
-/// The "Use automatic matching" status line. Frozen copy.
 pub const FIX_MATCH_AUTO_STATUS: &str = "Back to automatic matching.";
-/// The already-open guard: a second open while the modal picker lives is
-/// refused with this status instead of stacking a nested loop.
 pub const FIX_MATCH_ALREADY_OPEN_REASON: &str = "Fix match is already open.";
-/// The visible reason when the playing file yields no latch target: the path
-/// is empty or unresolvable, so both scope keys are `None` and `Match` would
-/// otherwise die silently.
 pub const FIX_MATCH_NO_TARGET_REASON: &str =
     "Nothing to match — the playing file has no folder to latch.";
-/// The visible reason when the whole-show target would be a bare volume: a
-/// file directly under a drive root (`C:\Season 2\...`) must never latch the
-/// drive, so the show key is refused and the dialog says so.
 pub const FIX_MATCH_DRIVE_ROOT_REASON: &str =
     "Whole-show match refused — the file sits directly under a drive root.";
 
-/// The enable rule: the picker is offered only while something plays. `None`
-/// when the player is gone (or the poll loop has not published yet).
 #[must_use]
 pub fn fix_match_enabled(now: Option<&app_support::config::NowPlaying>) -> bool {
     now.is_some()
 }
 
-/// The picker's blocked reason for `id`: non-empty exactly when `id` is the
-/// picker button and nothing plays. Any other id never blocks. The paint path
-/// dims on a non-empty reason and the click path refuses on the same value, so
-/// the two can never disagree.
 #[must_use]
 pub fn fix_match_blocked_reason(playing: bool, id: i32) -> &'static str {
     if id == BTN_FIX_MATCH && !playing {
@@ -5299,10 +4553,6 @@ pub fn fix_match_blocked_reason(playing: bool, id: i32) -> &'static str {
     ""
 }
 
-/// Whether the playing path sits directly under a drive root, so the
-/// whole-show key would be a bare volume (`c:`) and must be refused. Pure so
-/// the picker and its tests pin it without a window: a file whose parent is
-/// a drive, or whose season folder's parent is a drive.
 #[must_use]
 pub fn fix_match_drive_rooted(path: &str) -> bool {
     let key = metadata::overrides::normalize_key(path);
@@ -5329,10 +4579,6 @@ pub fn fix_match_drive_rooted(path: &str) -> bool {
     is_season && metadata::overrides::is_volume_key(above)
 }
 
-/// The visible reason when the search screen has no latch target: the
-/// drive-root refusal wins over the generic empty-path reason, and `None`
-/// means there IS a target (the dialog stays quiet). Pure so tests pin the
-/// copy without a window.
 #[must_use]
 pub fn fix_match_no_target_reason(path: &str, is_movie: bool) -> Option<&'static str> {
     if is_movie {
@@ -5352,16 +4598,10 @@ pub fn fix_match_no_target_reason(path: &str, is_movie: bool) -> Option<&'static
     None
 }
 
-/// The media extensions the player opens. A filename's extension is never part
-/// of its title, so it is never a search token either.
 const MEDIA_EXTENSIONS: [&str; 10] = [
     "wav", "mp3", "mp4", "mkv", "avi", "flac", "m4a", "webm", "mov", "wmv",
 ];
 
-/// `name` without a trailing media extension (`.wav`, `.MKV`), or `name`
-/// unchanged when its last dot does not carry one of [`MEDIA_EXTENSIONS`]. Only
-/// the listed extensions are stripped, so a parenthesised tail (`(Live)`) and a
-/// dotted title survive.
 #[must_use]
 fn strip_media_extension(name: &str) -> &str {
     let Some((stem, ext)) = name.rsplit_once('.') else {
@@ -5374,43 +4614,11 @@ fn strip_media_extension(name: &str) -> &str {
     }
 }
 
-/// The media name inside the player's window title: the file it opened, without
-/// the ` - PotPlayer` suffix. The suffix constant is not reachable from this
-/// crate's deps, so the value is spelled here once.
 #[must_use]
 fn media_name(raw_title: &str) -> &str {
     raw_title.strip_suffix(" - PotPlayer").unwrap_or(raw_title)
 }
 
-/// The name field's starting text: the folder-aware query for what's playing,
-/// the same [`metadata_core::context::resolve_query`] merge the repair path
-/// and the card path use.
-///
-/// A series filename rarely carries the show (an episode-only file like
-/// `S01E02-A Warm View Together [..].mkv` parses to the EPISODE title), so for
-/// a series the folder's show name wins -- but only when the resolver's title
-/// is NOT the same work as the folder show. A release-junk folder
-/// (`Severance.S01.1080p.WEBRip.DS4K.AV1...`) cleans to `Severance S01 DS4K`,
-/// and the resolver's own `Severance` is the searchable show, so the shorter,
-/// overlapping name wins; a folder whose show is absent from the filename
-/// (`Atri`) still supplies it.
-///
-/// A movie filename already carries its own title, so it keeps the resolver's
-/// parse (`Dune Part Two`, never the dotted filename), with the release-junk
-/// tail a dotted name leaves behind removed: a release year followed by more
-/// words ends the title (`A Silent Voice 2016 Opus2 0` -> `A Silent Voice`),
-/// and a word repeated back to back collapses (`2012 2012` -> `2012`). The
-/// parsed year is carried in the field as `Title (Year)`, because the search's
-/// own year signal is what ranks the right release above a remake.
-///
-/// With no usable folder show the prefill falls back to the resolver's own
-/// parse of the raw window title, and then to the card path's titleclean pass.
-/// [`metadata_core::context::context_from_path`] yields no show for a bare
-/// filename, so a movie with no folder context still prefills its own title.
-///
-/// A trailing media extension is not part of the title: `Night of the Living
-/// Dead (1968).wav` seeds `Night of the Living Dead (1968)`, never a query with
-/// `wav` spent on it (see [`strip_media_extension`]).
 #[must_use]
 pub fn fix_match_prefill_name(raw_title: &str, path: &str) -> String {
     let media = strip_media_extension(media_name(raw_title));
@@ -5449,11 +4657,6 @@ pub fn fix_match_prefill_name(raw_title: &str, path: &str) -> String {
     titleclean::clean(raw_title).title.trim().to_string()
 }
 
-/// The name field's starting text when the dialog opens: the card's own query
-/// only when that query belongs to the file that is playing now. A query the
-/// user typed for another file (a switch, or the next episode of the same show)
-/// is not this file's query -- the file seeds itself, carrying its own year,
-/// and its own season/episode comes from the path.
 #[must_use]
 pub fn fix_match_seed_query(
     card_query: &str,
@@ -5467,10 +4670,6 @@ pub fn fix_match_seed_query(
     fix_match_prefill_name(raw_title, path)
 }
 
-/// Whether two cleaned names are the same work: one's compacted alphanumeric
-/// form contains the other's. `Re Zero`/`ReZero` and `Severance`/`Severance
-/// S01 DS4K` are the same work, so the file's own parse is the title; `Atri`
-/// and `A Warm View Together` are not, so the folder's show wins.
 fn same_work_name(a: &str, b: &str) -> bool {
     fn compact(s: &str) -> String {
         s.chars()
@@ -5482,12 +4681,6 @@ fn same_work_name(a: &str, b: &str) -> bool {
     !a.is_empty() && !b.is_empty() && (a.contains(&b) || b.contains(&a))
 }
 
-/// A movie's searchable title from the resolver's parse, with the release-junk
-/// tail a dotted release name leaves behind removed: a token equal to the known
-/// release year followed by more words ends the title there (`A Silent Voice
-/// 2016 Opus2 0` -> `A Silent Voice`; `Blade Runner 2049` is untouched because
-/// its year is 2017), and a word repeated back to back collapses (`2012 2012`
-/// -> `2012`).
 fn movie_search_title(title: &str, year: i32) -> String {
     let mut words: Vec<&str> = title.split_whitespace().collect();
     if year > 0
@@ -5511,7 +4704,6 @@ fn movie_search_title(title: &str, year: i32) -> String {
     out.join(" ").trim().to_string()
 }
 
-/// The provider id as the dialog shows it ("anilist" -> "AniList").
 #[must_use]
 pub fn provider_display_name(provider: &str) -> String {
     match provider {
@@ -5530,9 +4722,6 @@ pub fn provider_display_name(provider: &str) -> String {
     }
 }
 
-/// One result row: `Attack on Titan (2013) · AniList · 25 episodes`. A movie
-/// omits ` · N episodes` (it has no episode table); a series with no table
-/// omits it too, and a zero year is dropped rather than printed `(0)`.
 #[must_use]
 pub fn candidate_row_text(c: &Candidate) -> String {
     let mut s = c.title.trim().to_string();
@@ -5551,10 +4740,6 @@ pub fn candidate_row_text(c: &Candidate) -> String {
     s
 }
 
-/// One owner-drawn result row as two lines: the title/year on line one, the
-/// provider/type/episode count on line two. Pure so the list paint and its
-/// tests pin the same split: a movie omits the episode clause, a series with
-/// no table omits it too, and a zero year is dropped.
 #[must_use]
 pub fn fix_match_row_lines(c: &Candidate) -> (String, String) {
     let mut title = c.title.trim().to_string();
@@ -5576,13 +4761,6 @@ pub fn fix_match_row_lines(c: &Candidate) -> (String, String) {
     (title, sub)
 }
 
-/// Whether one picked [`Candidate`] is a movie: the selected Fix-match
-/// candidate drives the correction scope, overriding the filename query.
-///
-/// The leg-reported [`Kind`] wins; an unknown kind falls back to the episode
-/// table tell (a table means series) and then to the provider tell (TVmaze,
-/// AniList and the other series-only legs stay series; a movie has no
-/// episodes). No network, no fetch.
 #[must_use]
 pub fn fix_candidate_is_movie(cand: &Candidate) -> bool {
     if cand.kind == Kind::MOVIE {
@@ -5609,17 +4787,9 @@ pub fn fix_candidate_is_movie(cand: &Candidate) -> bool {
     )
 }
 
-/// One owner-drawn results row's height, logical px at 96 DPI: two text lines
-/// plus padding. A layout token, not a free-hand number.
 pub const FIX_MATCH_ROW_H_L: i32 = 56;
-/// The indeterminate progress strip's height, logical px.
 pub const FIX_MATCH_PROGRESS_H_L: i32 = 4;
 
-/// The dialog push buttons' styles in the main window's vocabulary: Search is
-/// the secondary outline, Match is the single accent primary, Cancel is
-/// subtle, the provider-free latch is a quiet text button, and the matched
-/// screen's three actions are secondaries. Pure so the creation path and the
-/// draw path cannot disagree.
 #[must_use]
 pub fn fix_match_button_style(id: i32) -> i32 {
     match id {
@@ -5631,9 +4801,6 @@ pub fn fix_match_button_style(id: i32) -> i32 {
     }
 }
 
-/// The `WM_CTLCOLORSTATIC` text color for one static: the title in `COL_TEXT`,
-/// labels/sub/status/empty/searching in `COL_MUTED`, and the error status in
-/// `COL_DANGER`. Pure so the paint and its tests agree.
 #[must_use]
 pub fn fix_match_static_color(id: i32, status_error: bool) -> u32 {
     if id == FM_ID_TITLE || id == FM_ID_APPLIED {
@@ -5645,33 +4812,13 @@ pub fn fix_match_static_color(id: i32, status_error: bool) -> u32 {
     COL_MUTED
 }
 
-/// The enable rules, pure so tests pin them without a window: Search needs a
-/// non-empty name and no running job; Match needs a selected candidate plus a
-/// latch target and no running job; the provider-free secondary is enabled
-/// only while its no-results copy shows.
 #[must_use]
 pub fn fix_match_search_allowed(name_empty: bool, busy: bool) -> bool {
     !name_empty && !busy
 }
 
-/// The newest year the one field accepts as a release year. Build-stamped: two
-/// years past this build. A trailing future number is an id in the title
-/// (`Blade Runner 2049`), not a release year, and the search gates hard on the
-/// year it is given.
 pub const LATEST_RELEASE_YEAR: i32 = 2028;
 
-/// Parses the one query field into `(title, year)`: a trailing release year
-/// token is the year and the text before it is the title; a bare year is a
-/// year-only query (`""` title); anything else is the title alone. A year is
-/// four digits in `1900..=1999` (always) or `2000..=LATEST_RELEASE_YEAR`;
-/// `Blade Runner 2049` is all title. The rules match the approved prototype:
-/// `Dune 2021` -> `("Dune", 2021)`, `1984` -> `("", 1984)`.
-/// Only the trailing token is considered, so a year-looking word inside a
-/// title survives when another word follows it. The Card renders a match as
-/// `Title (Year)`, so the parse inverts exactly that: `Dune (2021)`,
-/// `Dune, 2021` and `Dune: 2021` (comma/colon with or without the space) all
-/// yield the typed year, and full-width digits/parens/commas/colons fold to
-/// their ASCII halves before the match.
 #[must_use]
 pub fn parse_title_year(input: &str) -> (String, i32) {
     fn fold_fullwidth(s: &str) -> String {
@@ -5746,45 +4893,28 @@ pub fn parse_title_year(input: &str) -> (String, i32) {
     (head, year)
 }
 
-/// Whether the one query field may run Search: a title or a bare year is
-/// enough (a bare year is a valid filter), a blank is not, and a running job
-/// freezes the button.
 #[must_use]
 pub fn search_query_allowed(input: &str, busy: bool) -> bool {
     let (title, year) = parse_title_year(input);
     !busy && (!title.is_empty() || year > 0)
 }
 
-/// Whether `Match` may run: a candidate is selected, a latch target exists,
-/// and no job runs.
 #[must_use]
 pub fn fix_match_match_allowed(has_selection: bool, has_target: bool, busy: bool) -> bool {
     has_selection && has_target && !busy
 }
 
-/// Whether `Use my text as the title` may run: only while its no-results copy
-/// shows (and no job runs).
 #[must_use]
 pub fn fix_match_use_text_allowed(no_results: bool, busy: bool) -> bool {
     no_results && !busy
 }
 
-/// The search screen's contextual sub-line: `Matching "<media title>"` (the raw
-/// title minus the player suffix, quoted). It names the file being matched,
-/// never a verdict: before a search there is nothing to report as unmatched.
-/// The strip is the card path's own: `presence` strips `player::window::SUFFIX`
-/// for the idle check and `metadata_core::parse::parse_raw` strips its
-/// `POT_PLAYER_SUFFIX` twin for the prefill — neither constant is reachable
-/// from this crate's deps, so the value is spelled once in [`media_name`].
 #[must_use]
 pub fn fix_match_sub_line(raw_title: &str) -> String {
     let media = media_name(raw_title);
     format!("Matching \"{media}\"")
 }
 
-/// The matched sub-line: `Matched by you · AniList — Attack on Titan, all 25
-/// episodes`. A provider-free latch (the typed title) drops the provider
-/// segment; a movie drops the episode clause (it has no pins).
 #[must_use]
 pub fn fix_match_matched_sub_line(over: &Override) -> String {
     let provider = provider_display_name(&over.provider);
@@ -5801,10 +4931,6 @@ pub fn fix_match_matched_sub_line(over: &Override) -> String {
     s
 }
 
-/// The matched line: `Applied to  Attack on Titan \ Season 2` (two spaces after
-/// `to`; frozen copy). A movie reports its file, a show its title, a season its
-/// title plus the season component of the stored key (case restored for the
-/// `Season N` / `SNN` shapes; a release-style folder keeps its stored form).
 #[must_use]
 pub fn fix_match_applied_text(over: &Override, path: &str) -> String {
     let label = match over.scope {
@@ -5819,9 +4945,6 @@ pub fn fix_match_applied_text(over: &Override, path: &str) -> String {
     format!("Applied to  {label}")
 }
 
-/// The match status: `Matched to <title> — <N> episodes now show their own
-/// title and cover.` A movie (and any latch with no pinned episodes) is
-/// `Matched to <title>.` -- never a fabricated episode count.
 #[must_use]
 pub fn fix_match_matched_status(title: &str, episodes: usize) -> String {
     if episodes == 0 {
@@ -5830,16 +4953,11 @@ pub fn fix_match_matched_status(title: &str, episodes: usize) -> String {
     format!("Matched to {title} — {episodes} episodes now show their own title and cover.")
 }
 
-/// The refresh status: `Refreshed <title>.`
 #[must_use]
 pub fn fix_match_refreshed_status(title: &str) -> String {
     format!("Refreshed {title}.")
 }
 
-/// The pending copy after the full pin failed but the provisional correction
-/// already saved: the latch stays usable (the card keeps the corrected title
-/// with no episode table yet), so this never carries [`FIX_MATCH_ERROR`]'s
-/// `Nothing was saved` promise, which would lie.
 #[must_use]
 pub fn fix_match_episodes_pending_status(title: &str) -> String {
     format!(
@@ -5847,29 +4965,15 @@ pub fn fix_match_episodes_pending_status(title: &str) -> String {
     )
 }
 
-/// One scope radio: the store target it writes plus the frozen-copy label.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScopeChoice {
-    /// The scope a pick writes.
     pub scope: Scope,
-    /// The normalised store key ([`season_key_for`]/[`series_key_for`]).
     pub key: String,
-    /// The radio's label.
     pub label: String,
-    /// A plain one-line explanation, only where two targets would otherwise be
-    /// identical (the release-style folder).
     pub note: Option<String>,
-    /// Whether this radio starts selected.
     pub default: bool,
 }
 
-/// The scope targets the picker offers for one playing file. A movie offers
-/// none (one target, pinned directly); a file in a `Season N` folder offers the
-/// season (default) and the whole show; a folder that is both at once offers
-/// the one real target and says so. A bare-volume key (a file directly under
-/// a drive root, whose whole-show key would be `c:`) offers nothing: latching
-/// the drive is refused and [`fix_match_no_target_reason`] says so in the UI.
-/// See the section comment for the key rules.
 #[must_use]
 pub fn fix_match_scope_choices(path: &str, is_movie: bool) -> Vec<ScopeChoice> {
     if is_movie {
@@ -5921,10 +5025,6 @@ pub fn fix_match_scope_choices(path: &str, is_movie: bool) -> Vec<ScopeChoice> {
     ]
 }
 
-/// The plugin-free latch `Use my text as the title` writes: the typed name as
-/// the title, the typed year (0 for none), the chosen scope and key -- and NO
-/// provider identity, cover or episode pins. The ladder keeps every field the
-/// latch does not carry.
 #[must_use]
 pub fn fix_match_text_override(title: &str, year: i32, scope: Scope, key: &str) -> Override {
     Override {
@@ -5941,20 +5041,16 @@ pub fn fix_match_text_override(title: &str, year: i32, scope: Scope, key: &str) 
     }
 }
 
-/// The last `\`- or `/`-separated component of a path (`""` when none).
 fn path_last(path: &str) -> &str {
     path.rsplit(['\\', '/']).next().unwrap_or("")
 }
 
-/// The containing folder's display name (second-to-last component).
 fn path_parent_name(path: &str) -> &str {
     let mut parts = path.rsplit(['\\', '/']).filter(|s| !s.is_empty());
     let _file = parts.next();
     parts.next().unwrap_or("")
 }
 
-/// The show folder's display name (third-to-last component), used when the
-/// containing folder is the season folder.
 fn path_grandparent_name(path: &str) -> &str {
     let mut parts = path.rsplit(['\\', '/']).filter(|s| !s.is_empty());
     let _file = parts.next();
@@ -5962,12 +5058,10 @@ fn path_grandparent_name(path: &str) -> &str {
     parts.next().unwrap_or("")
 }
 
-/// The last component of a normalised store key.
 fn key_last(key: &str) -> &str {
     key.rsplit('\\').next().unwrap_or(key)
 }
 
-/// `season 2` -> `Season 2`, `s02` -> `S02`; anything else is kept as stored.
 fn season_component_display(component: &str) -> String {
     let lower = component.to_lowercase();
     if let Some(rest) = lower.strip_prefix("season") {
@@ -5986,9 +5080,6 @@ fn season_component_display(component: &str) -> String {
     component.to_string()
 }
 
-/// Whether one folder name is exactly a season folder (`Season N` / `SNN`), the
-/// same rule `metadata::overrides` applies internally. Only the LABEL/note uses
-/// it; every store key still comes from `season_key_for`/`series_key_for`.
 fn picker_is_season_folder(name: &str) -> bool {
     let lower = name.trim().to_lowercase();
     if let Some(rest) = lower.strip_prefix("season") {
@@ -6005,9 +5096,6 @@ fn picker_is_season_folder(name: &str) -> bool {
     false
 }
 
-/// Whether a folder name READS as a season release (`Atri S01 1080p BDRip`,
-/// `Show Season 2 [1080p]`): an `sNN` token or `season` followed by a number.
-/// This only decides whether the one-target case carries its plain note.
 fn folder_reads_as_season(name: &str) -> bool {
     let lower = name.to_lowercase();
     let tokens: Vec<&str> = lower
@@ -6033,18 +5121,13 @@ fn folder_reads_as_season(name: &str) -> bool {
     false
 }
 
-/// The picker's window class.
 pub const FIX_MATCH_CLASS_NAME: &str = "PotflixFixMatchWnd";
 
-/// The picker's stock-control ids (WM_COMMAND ids; distinct from the rect-table
-/// button ids which are another vocabulary entirely).
 const FM_ID_TITLE: i32 = 200;
 const FM_ID_SUB: i32 = 201;
 const FM_ID_NAME_LABEL: i32 = 202;
 const FM_ID_NAME: i32 = 203;
-/// The kind row's label (the retired Year label's slot).
 const FM_ID_KIND_LABEL: i32 = 204;
-/// The explicit Movie/TV radios (the retired Year edit's slot).
 const FM_ID_KIND_MOVIE: i32 = 205;
 const FM_ID_KIND_TV: i32 = 226;
 const FM_ID_SEARCH: i32 = 206;
@@ -6062,33 +5145,17 @@ const FM_ID_APPLIED: i32 = 217;
 const FM_ID_REFRESH: i32 = 218;
 const FM_ID_CHANGE: i32 = 219;
 const FM_ID_AUTO: i32 = 220;
-/// The centered empty/busy panel: an owner-drawn static covering the list
-/// area so it is never a blank box.
 const FM_ID_EMPTY: i32 = 221;
-/// The 4px indeterminate strip shown while a provider job runs.
 const FM_ID_PROGRESS: i32 = 222;
-/// The 1px header rule's owner-drawn static.
 const FM_ID_RULE: i32 = 223;
-/// The Name field's owner-drawn frame: a rounded `COL_BORDER` field behind
-/// the borderless edit, lit `COL_ACCENT` while the edit has focus.
 const FM_ID_NAME_FRAME: i32 = 224;
 
-/// `SetTimer` id for the Fix match indeterminate strip. Distinct from the
-/// main window's `SCAN_TIMER_ID` (a different window, but one id space per
-/// thread keeps the captures unambiguous).
 pub const FIX_MATCH_TIMER_ID: usize = 8;
-/// The strip's repaint cadence while busy.
 pub const FIX_MATCH_TIMER_INTERVAL: Duration = Duration::from_millis(100);
 
-/// Windows' client-area animation setting, queried per tick so a change made
-/// while a job is running takes effect without reopening the dialog. A failed
-/// query means motion is allowed: never freeze a busy indicator for a reason
-/// the app could not determine.
 #[must_use]
 pub fn client_area_animation_enabled() -> bool {
     let mut enabled = 0i32;
-    // SAFETY: `enabled` is a live BOOL out-param for the documented action;
-    // `fWinIni = 0` makes this a pure query with no persisted change.
     let ok = unsafe {
         windows_sys::Win32::UI::WindowsAndMessaging::SystemParametersInfoW(
             windows_sys::Win32::UI::WindowsAndMessaging::SPI_GETCLIENTAREAANIMATION,
@@ -6100,8 +5167,6 @@ pub fn client_area_animation_enabled() -> bool {
     ok != 0 && enabled != 0
 }
 
-/// The indeterminate stripe's next phase. Reduced motion holds the chunk at
-/// its start: the busy strip and its label stay painted, but nothing travels.
 #[must_use]
 pub fn progress_phase_after_tick(phase: u32, client_animation: bool) -> u32 {
     if client_animation {
@@ -6111,59 +5176,44 @@ pub fn progress_phase_after_tick(phase: u32, client_animation: bool) -> u32 {
     }
 }
 
-/// The live picker window, or null: set while the modal dialog exists. The
-/// capture harness reaches the dialog through this instead of guessing a
-/// handle; the real UI never needs it.
 static FIX_MATCH_HWND: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// The picker's window handle while it is open (null otherwise).
 #[must_use]
 pub fn fix_match_dialog_hwnd() -> HWND {
     FIX_MATCH_HWND.load(std::sync::atomic::Ordering::SeqCst) as HWND
 }
 
-/// One picker screen: the search form or the already-latched state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FixScreen {
     Search,
     Matched,
 }
 
-/// The picker's control rects at one DPI for one screen. Pure; the dialog
-/// window and the layout tests both read this one table.
 #[derive(Clone, Debug, Default)]
 pub struct FixMatchLayout {
     pub client_w: i32,
     pub client_h: i32,
     pub title: Rect,
     pub sub: Rect,
-    /// The 1px `COL_BORDER` rule under the header.
     pub rule: Rect,
     pub name_label: Rect,
     pub name_edit: Rect,
-    /// The Name field's owner-drawn frame (the edit sits 2px inside it).
     pub name_frame: Rect,
-    /// The explicit Movie/TV choice: its label and the two radio rects.
     pub kind_label: Rect,
     pub kind_radios: Vec<Rect>,
     pub search: Rect,
     pub list: Rect,
     pub searching: Rect,
-    /// The centered empty/busy panel (covers the list area when the list is
-    /// hidden so the box is never blank).
     pub empty: Rect,
-    /// The 4px indeterminate strip shown while busy.
     pub progress: Rect,
     pub scope_label: Rect,
     pub radios: Vec<Rect>,
     pub note: Rect,
     pub applied: Rect,
     pub status: Rect,
-    /// `(control id, rect)` in creation order.
     pub buttons: Vec<(i32, Rect)>,
 }
 
-/// `fixMatchLayout`: the dialog's geometry, in logical px scaled by `dpi`.
 #[must_use]
 pub fn fix_match_layout(dpi: i32, screen: FixScreen, radios: usize) -> FixMatchLayout {
     let sc = |v: i32| scale_px(dpi, v);
@@ -6367,48 +5417,32 @@ pub fn fix_match_layout(dpi: i32, screen: FixScreen, radios: usize) -> FixMatchL
     l
 }
 
-/// How long one provider pass may take: the same 90 s budget the CLIs hand
-/// their scopes. The scope is built and used on the WORKER thread only.
 pub const FIX_MATCH_DEADLINE: Duration = Duration::from_secs(90);
 
-/// One job the dialog hands its worker thread.
 enum FixJob {
-    /// The typed name/year over the kind's legs. `only` retries exactly those
-    /// providers (a cached partial's failed list); `cache_key` is `Some` when
-    /// this pass may store its merged rows under that key.
     Search {
         name: String,
-        /// The year the FIELD carried (ranking evidence and the cache key).
         year: i32,
-        /// The year the ENGINE may gate on: the field's year only when the
-        /// user typed it, else `0`, so a filename-derived year ranks but never
-        /// hides a provider whose year differs.
         gate_year: i32,
-        /// The playing file's shape/kind as a SOFT prior (`None` when unknown).
         prefer: Option<Kind>,
-        /// The playing file's local evidence (folder show, sibling prefix,
-        /// file counts): SOFT rank terms, never filters.
         evidence: crate::search::LocalEvidence,
         only: Vec<String>,
         cache_key: Option<String>,
     },
-    /// Pin one picked candidate into the store. `path` is the playing file
-    /// the correction is for: the dialog already saved D's provisional
-    /// identity correction for it, and the worker's full record replaces that
-    /// provisional through the same correction path.
     Latch {
         cand: Candidate,
         scope: Scope,
         key: String,
         path: String,
     },
-    /// Re-fetch a stored latch's identity. Boxed: `Override` is the enum's
-    /// largest variant by far, and an unboxed field makes every `FixJob`
-    /// that size.
-    Refresh { over: Box<Override>, path: String },
-    /// Drop a stored latch (the `Use automatic matching` path).
-    Unmatch { scope: Scope, key: String },
-    /// The plugin-free latch: the typed title with no provider identity.
+    Refresh {
+        over: Box<Override>,
+        path: String,
+    },
+    Unmatch {
+        scope: Scope,
+        key: String,
+    },
     UseText {
         title: String,
         year: i32,
@@ -6418,27 +5452,15 @@ enum FixJob {
     },
 }
 
-/// What a worker published for the dialog to apply.
 #[derive(Debug)]
 enum FixOutcome {
-    /// One streamed search batch: the rows to merge into the list (empty is
-    /// never pushed).
     Search(Vec<Candidate>),
-    /// The stream is over: the count is final, the list stays on what arrived.
     SearchDone,
-    /// The latch is written and saved; the dialog closes with this status.
     Latched(String),
-    /// The job failed: the dialog shows [`FIX_MATCH_ERROR`] and stays open.
     Failed,
-    /// The full pin failed AFTER the dialog already saved the provisional
-    /// correction: the latch stays (usable without the episode table, and the
-    /// next poll already renders it through the preview path), so the dialog
-    /// stays open on this pending copy instead of [`FIX_MATCH_ERROR`] -- whose
-    /// `Nothing was saved` promise would lie -- and nothing is rolled back.
     ProvisionalKept(String),
 }
 
-/// The worker body: one bounded pass, then publish. Never touches the UI.
 fn fix_match_worker(job: FixJob) -> FixOutcome {
     let cancel = metadata_http::cancel::Cancel::with_deadline(FIX_MATCH_DEADLINE);
     match job {
@@ -6568,15 +5590,6 @@ fn fix_match_worker(job: FixJob) -> FixOutcome {
     }
 }
 
-/// Load + correction-save in one call, so no caller can write a half latch:
-/// a failed load carries on with the documented empty recovery store, and a
-/// failed save is reported ([`FixOutcome::Failed`] or
-/// [`FixOutcome::ProvisionalKept`]) instead of silently dropping the latch.
-///
-/// Every write goes through [`metadata::overrides::Store::put_correction`]
-/// (never plain `put`): the full record replaces the provisional identity
-/// the dialog saved before the network pin ran, and any conflicting latch for
-/// the file is removed in the same atomic save.
 fn fix_match_put(path: &str, over: &Override) -> Result<(), metadata::Error> {
     let mut store = metadata::overrides::load().map_err(|err| {
         app_logf(&format!(
@@ -6587,17 +5600,6 @@ fn fix_match_put(path: &str, over: &Override) -> Result<(), metadata::Error> {
     store.put_correction(path, over.clone())
 }
 
-/// Build D's provisional identity override for the picked candidate and save
-/// it as the correction BEFORE the network pin runs: the card becomes the
-/// corrected series/movie on the next poll tick (through the preview path,
-/// behind the B rate gate -- no second push mechanism) without waiting for
-/// the provider identity and the whole episode table under the 90 s
-/// deadline. The full pin later replaces this record through
-/// [`fix_match_put`]. Pure D construction plus C's atomic correction save; no
-/// network, no fetch.
-///
-/// A save error returns `Err` and the caller must not spawn: nothing was
-/// applied, so there is no half-applied correction to reconcile.
 fn fix_match_save_provisional(
     cand: &Candidate,
     scope: Scope,
@@ -6615,18 +5617,11 @@ fn fix_match_save_provisional(
     Ok(over)
 }
 
-/// Test-only shared fixture: the canonical Fix-match series file path. The
-/// `search` test lane derives its fixture path from here instead of carrying
-/// a parallel hand-built literal, so the two lanes can never drift apart.
 #[cfg(test)]
 pub(crate) fn fix_series_path() -> String {
     format!("{}:{}", 'M', r"\2SERIES\Show\Season 1\s01e01.mkv")
 }
 
-/// The latch worker's failure outcome for one picked title: a failed full pin
-/// after the dialog already saved the provisional correction keeps it (usable
-/// without the episode table) and reports the pending copy; with no
-/// provisional saved there is nothing to keep, so the old error stands.
 fn fix_match_latch_failure(provisional_saved: bool, title: &str) -> FixOutcome {
     if provisional_saved {
         FixOutcome::ProvisionalKept(fix_match_episodes_pending_status(title))
@@ -6635,64 +5630,34 @@ fn fix_match_latch_failure(provisional_saved: bool, title: &str) -> FixOutcome {
     }
 }
 
-/// The dialog's live state: owned by the stack frame running the modal loop,
-/// reached from the wndproc through `GWLP_USERDATA`.
 struct FixMatchState {
     owner: HWND,
     dlg: HWND,
     dpi: i32,
     raw_title: String,
     path: String,
-    /// The text the name field was SEEDED with (the playing file's prefill, or
-    /// the card's own query). A year that only came from this seed is the
-    /// file's, not the user's, so it ranks but never gates.
     seed: String,
-    /// The explicit Movie/TV choice. Seeded from the filename query at `open`;
-    /// the kind radios are its only later writer, and it drives the provider
-    /// search and the latch scope (owner direction 2026-10-29).
     is_movie: bool,
-    /// The latch already resolving for `path`, if any: selects the matched
-    /// screen (`None` = the search screen).
     matched: Option<Override>,
-    /// The scope targets the search screen offers (the key rules above).
     choices: Vec<ScopeChoice>,
-    /// The rows currently listed.
     candidates: Vec<Candidate>,
-    /// The row the user explicitly clicked, keyed by provider + provider id
-    /// (mirrors [`MediaPicker::picked`): a new batch that still carries the
-    /// row keeps the highlight on it instead of reselecting index 0.
     picked: Option<String>,
-    /// Every created control: `(id, hwnd)`.
     ctl: Vec<(i32, HWND)>,
-    /// Fonts the dialog owns; freed on teardown, after the window is destroyed.
     fonts: Vec<Gdi::HFONT>,
-    /// The dark canvas brush returned from `WM_CTLCOLORSTATIC`.
     bg_brush: Gdi::HBRUSH,
-    /// The in-flight job's outcome slot; the generation rejects a stale post.
     slot: Arc<Mutex<Option<(u64, FixOutcome)>>>,
     generation: u64,
-    /// True while a provider job runs (the action controls are disabled and the
-    /// busy static reads `Searching…`).
     busy: bool,
-    /// The busy panel's current line (`Searching…`, `Matching…`,
-    /// `Refreshing…`, `Restoring automatic matching…`): set per job in
-    /// [`Self::spawn_job`], painted by the owner-drawn empty panel.
     busy_label: String,
-    /// The indeterminate strip's phase, advanced by `WM_TIMER` while busy.
     progress_phase: u32,
     screen: FixScreen,
-    /// The status this run reports when it closes; `None` = cancelled.
     status: Option<String>,
-    /// Whether a search has finished at least once on this screen: tells "not
-    /// searched yet" from "nothing found" (the no-results copy).
     searched: bool,
-    /// True while the status static carries the error copy (paint color).
     status_error: bool,
     layout: FixMatchLayout,
 }
 
 impl FixMatchState {
-    /// One control's handle by id (null when not created).
     fn h(&self, id: i32) -> HWND {
         self.ctl
             .iter()
@@ -6700,13 +5665,11 @@ impl FixMatchState {
             .map_or(std::ptr::null_mut(), |(_, h)| *h)
     }
 
-    /// `SetWindowTextW` from a Rust string.
     fn set_text(&self, id: i32, text: &str) {
         let u = utf16_z(text);
         unsafe { crate::win32::SetWindowTextW(self.h(id), u.as_ptr()) };
     }
 
-    /// The static's current text.
     fn text(&self, id: i32) -> String {
         let mut buf = [0u16; 512];
         let n = unsafe {
@@ -6722,7 +5685,6 @@ impl FixMatchState {
         String::from_utf16_lossy(&buf[..n as usize])
     }
 
-    /// The checked radio's index, or `None` when neither is checked.
     fn checked_scope_index(&self) -> Option<usize> {
         for (i, id) in [FM_ID_RADIO_A, FM_ID_RADIO_B].iter().enumerate() {
             let on = unsafe {
@@ -6735,11 +5697,6 @@ impl FixMatchState {
         None
     }
 
-    /// The listbox's selected candidate, if the selection names a real row.
-    /// Headless (null listbox, unit tests) falls back to the explicitly
-    /// picked row when it is still listed, else the first row: the live
-    /// dialog always selects the first row on populate, so a headless
-    /// state with candidates behaves as the dialog does after a search.
     fn selected_candidate(&self) -> Option<Candidate> {
         if self.h(FM_ID_LIST).is_null() {
             if let Some(picked) = self.picked.as_deref()
@@ -6753,9 +5710,6 @@ impl FixMatchState {
             .and_then(|i| self.candidates.get(i).cloned())
     }
 
-    /// Record an explicit pick of the listbox's current selection, mirroring
-    /// [`MediaPicker::pick_row`]: the next batch keeps this row when it is
-    /// still listed instead of reselecting index 0.
     fn pick_selected_row(&mut self) {
         let key = self
             .list_selection()
@@ -6766,26 +5720,14 @@ impl FixMatchState {
         }
     }
 
-    /// The effective movie flag: the user's explicit Movie/TV choice. The
-    /// choice is seeded from the filename query when the dialog opens and from
-    /// then on owns the search kind and the latch scope; the selected
-    /// candidate no longer overrides it (owner direction 2026-10-29).
     fn effective_is_movie(&self) -> bool {
         self.is_movie
     }
 
-    /// The effective scope table: recomputed from the user's kind choice, so a
-    /// TV choice always offers Series/Season even for a movie-classified file
-    /// and a Movie choice always offers the single movie target.
     fn effective_choices(&self) -> Vec<ScopeChoice> {
         fix_match_scope_choices(&self.path, self.effective_is_movie())
     }
 
-    /// The checked radio against `choices`, falling back to the table default
-    /// when headless (null radios, unit tests) or when the checked index left
-    /// the table (a kind change invalidated the old radio). A surviving
-    /// Series-vs-Season index is returned as-is, so a user pick within the
-    /// candidate kind survives.
     fn checked_scope_index_or_default(&self, choices: &[ScopeChoice]) -> Option<usize> {
         if let Some(idx) = self.checked_scope_index()
             && choices.get(idx).is_some()
@@ -6801,17 +5743,6 @@ impl FixMatchState {
         choices.iter().position(|c| c.default)
     }
 
-    /// Sync the stored flag/table to the selected candidate, overriding the
-    /// filename classification. Returns true when the table changed (the
-    /// caller refreshes the radios/layout, resetting an invalid radio to the
-    /// candidate default: Series for a series pick, Movie for a movie pick).
-    /// A same-kind pick leaves the table untouched, so a Series-vs-Season
-    /// user pick survives. With no candidate selected the stored flag/table
-    /// resets to the immutable filename baseline, so an empty search clears
-    /// a stale cross-kind pick before `Use my text`/actions run.
-    /// Recompute the scope table from the user's kind choice. The kind itself
-    /// never changes here: the explicit Movie/TV control is the only writer of
-    /// `is_movie` after `open`. Returns whether the table moved.
     fn sync_scope_to_selection(&mut self) -> bool {
         let choices = self.effective_choices();
         if self.choices == choices {
@@ -6821,12 +5752,6 @@ impl FixMatchState {
         true
     }
 
-    /// The (scope, key) the current selection would write: the candidate kind
-    /// decides. A selected movie candidate pins the movie file's own key (no
-    /// radios); a selected series candidate uses the checked radio's target
-    /// against the candidate-derived table (headless falls back to its
-    /// default). With no candidate selected the filename fallback applies.
-    /// `None` when neither exists (an odd path, or no radio).
     fn selected_target(&self) -> Option<(Scope, String)> {
         if self.effective_is_movie() {
             let key = metadata::overrides::movie_key(&self.path);
@@ -6838,7 +5763,6 @@ impl FixMatchState {
     }
 }
 
-/// Stock-control class names (`CreateWindowExW` classes, not our own).
 const CLASS_STATIC: &str = "STATIC";
 const CLASS_EDIT: &str = "EDIT";
 const CLASS_BUTTON: &str = "BUTTON";
@@ -6860,11 +5784,8 @@ const LBN_DBLCLK: u32 = 2;
 const WM_SETFONT: u32 = 0x0030;
 const WM_NCCREATE: u32 = 0x0081;
 const WM_CTLCOLORSTATIC: u32 = 0x0138;
-/// `IDCANCEL`: the id the dialog manager sends for Esc (and the id a stock
-/// dialog's Cancel button would carry; the picker's own id is `FM_ID_CANCEL`).
 const IDCANCEL: i32 = 2;
 
-/// Register the picker's window class once per process.
 fn ensure_fix_match_class(hinst: windows_sys::Win32::Foundation::HINSTANCE) -> bool {
     static REGISTERED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *REGISTERED.get_or_init(|| {
@@ -6891,7 +5812,6 @@ fn ensure_fix_match_class(hinst: windows_sys::Win32::Foundation::HINSTANCE) -> b
     })
 }
 
-/// `CreateWindowExW` one child control of the picker.
 fn fix_match_add_control(
     parent: HWND,
     hinst: windows_sys::Win32::Foundation::HINSTANCE,
@@ -6924,11 +5844,6 @@ fn fix_match_add_control(
 const ERROR_CLASS_ALREADY_EXISTS: u32 = 1410;
 
 impl FixMatchState {
-    /// Create the modal popup, its controls and its fonts for `now`, owned by
-    /// `owner`. Hands ownership of the state box to the dialog window (via
-    /// `GWLP_USERDATA`; `WM_DESTROY` frees it) and returns the raw pointer for
-    /// the run loop's loop-level work. Does not run the loop and does not
-    /// touch the owner's enabled state -- [`fix_match_run`] owns both.
     fn open(owner: HWND, now: &app_support::config::NowPlaying) -> Result<*mut Self, String> {
         use windows_sys::Win32::UI::WindowsAndMessaging::{
             CreateWindowExW, WS_CAPTION, WS_POPUP, WS_SYSMENU,
@@ -7011,22 +5926,12 @@ impl FixMatchState {
             )
         };
         if dlg.is_null() {
-            // SAFETY: the brush was created above and never handed out.
             unsafe { Gdi::DeleteObject(state.bg_brush) };
             return Err("fix match: CreateWindowExW failed".into());
         }
         state.dlg = dlg;
         state.dpi = window_dpi(dlg).max(96);
         if let Err(message) = state.create_controls(hinst) {
-            // Tear the half-built window down NOW: its wndproc's userdata
-            // still points at `state`, which drops with this frame -- so clear
-            // the slot first, or `WM_DESTROY` would free the box out from
-            // under this return. The teardown in `WM_DESTROY` is skipped once
-            // the slot is cleared, so free the GDI objects here or the brush
-            // plus up to 3 fonts leak.
-            // SAFETY: `dlg` is this thread's popup; the brush and every font
-            // in `state.fonts` were created above and are freed exactly once
-            // here (the wndproc frees nothing once userdata is zero).
             for f in &state.fonts {
                 unsafe { Gdi::DeleteObject(*f) };
             }
@@ -7048,7 +5953,6 @@ impl FixMatchState {
         if ui().cache_enabled {
             state.seed_from_cache(&seed);
         }
-        // SAFETY: `dlg` is this thread's popup; the calls only affect it.
         unsafe {
             crate::win32::apply_dark_caption(dlg, themed(COL_BG), COL_TEXT);
             crate::win32::ShowWindow(dlg, crate::win32::SW_SHOW);
@@ -7059,14 +5963,11 @@ impl FixMatchState {
         } else {
             state.h(FM_ID_REFRESH)
         };
-        // SAFETY: SetFocus only moves the thread's keyboard focus.
         fix_match_focus(focus);
         FIX_MATCH_HWND.store(dlg as usize, std::sync::atomic::Ordering::SeqCst);
         Ok(Box::into_raw(state))
     }
 
-    /// Create every control once (all at 1x1; [`Self::apply_screen`] owns
-    /// geometry) and apply the dialog's fonts to each.
     fn create_controls(
         &mut self,
         hinst: windows_sys::Win32::Foundation::HINSTANCE,
@@ -7077,11 +5978,6 @@ impl FixMatchState {
         let hint_font = brand::ui(sc(FS_HINT), brand::UI_WEIGHT);
         for f in [title_font, body_font, hint_font] {
             if f.is_null() {
-                // The half-created fonts never reach `self.fonts`, so free
-                // them here: the `open` failure path only frees `self.fonts`
-                // plus the brush, and must not leak this trio.
-                // SAFETY: each handle was just created above and is non-null
-                // when freed; null handles are never freed.
                 for live in [title_font, body_font, hint_font] {
                     if !live.is_null() {
                         unsafe { Gdi::DeleteObject(live) };
@@ -7112,7 +6008,6 @@ impl FixMatchState {
                 | FM_ID_AUTO => body_font,
                 _ => hint_font,
             };
-            // SAFETY: `font` lives in `self.fonts` for the dialog's whole life.
             unsafe { crate::win32::SendMessageW(h, WM_SETFONT, font as usize, 1) };
             Ok(())
         };
@@ -7182,9 +6077,6 @@ impl FixMatchState {
         Ok(())
     }
 
-    /// Position every control, set every text and resize/center the dialog for
-    /// the current screen. One function owns which control is where, so the
-    /// two screens cannot drift from each other.
     fn apply_screen(&mut self) {
         use windows_sys::Win32::Foundation::RECT;
         if self.screen == FixScreen::Search {
@@ -7228,7 +6120,6 @@ impl FixMatchState {
             right: 0,
             bottom: 0,
         };
-        // SAFETY: `orc` is a live RECT; the owner is this thread's window.
         let have_owner = unsafe { crate::win32::GetWindowRect(self.owner, &mut orc) } != 0;
         let (x, y) = if have_owner {
             (
@@ -7238,7 +6129,6 @@ impl FixMatchState {
         } else {
             (crate::win32::CW_USEDEFAULT, crate::win32::CW_USEDEFAULT)
         };
-        // SAFETY: MoveWindow only moves/resizes this dialog.
         unsafe { crate::win32::MoveWindow(self.dlg, x, y, ow, oh, 1) };
         match self.screen {
             FixScreen::Search => {
@@ -7387,40 +6277,22 @@ impl FixMatchState {
     }
 }
 
-/// An `LB_*` value the crate's `win32` mirror does not carry: `LB_SETCURSEL`
-/// (`0x0186`), the selection the results list opens with so `Match` has a
-/// target without a click.
 const LB_SETCURSEL_W: u32 = 0x0186;
-/// `WM_CTLCOLOREDIT` / `WM_CTLCOLORLISTBOX`: the edit/listbox dark-theme
-/// queries, next to [`WM_CTLCOLORSTATIC`].
 const WM_CTLCOLOREDIT_W: u32 = 0x0133;
 const WM_CTLCOLORLISTBOX_W: u32 = 0x0134;
 
-/// The modal run's outcome slot: `WM_DESTROY` moves the closing status here
-/// before freeing the state box, and [`fix_match_run`] reads it after its
-/// loop ends. The slot is per-dialog: it carries the destroyed dialog's own
-/// `HWND` with the status, so a nested open can neither steal nor overwrite
-/// the outer run's outcome. The singleton guard in [`open_fix_match`] means
-/// only one picker runs at a time (it is modal), so one slot is exact.
 static FIX_MATCH_RESULT: Mutex<(usize, Option<String>)> = Mutex::new((0, None));
-/// The dialog's last query/kind: written back to the Card workspace's one
-/// [`crate::search::MediaPicker`] when the dialog closes, so the two views
-/// share the canonical search state instead of drifting apart.
 static FIX_MATCH_LAST_QUERY: Mutex<(String, bool)> = Mutex::new((String::new(), false));
 
-/// Move the keyboard focus; null-safe (the matched screen has no name field).
 fn fix_match_focus(h: HWND) {
     if h.is_null() {
         return;
     }
-    // SAFETY: SetFocus only moves the thread's keyboard focus.
     unsafe {
         windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus(h);
     }
 }
 
-/// The dialog's button id for an owner-drawn `hwndItem`, if it names one of
-/// this dialog's controls. Pure lookup over the created control table.
 fn fix_match_button_id_for(state: &FixMatchState, hwnd_item: HWND) -> Option<i32> {
     state
         .ctl
@@ -7429,9 +6301,6 @@ fn fix_match_button_id_for(state: &FixMatchState, hwnd_item: HWND) -> Option<i32
         .map(|(id, _)| *id)
 }
 
-/// Paint one owner-drawn dialog push button through the main window's button
-/// anatomy. `ODS_SELECTED` is pressed, `ODS_HOTLIGHT` hovered,
-/// `ODS_DISABLED` disabled, `ODS_FOCUS` draws the focus ring.
 fn paint_fix_match_button(
     hdc: Gdi::HDC,
     rc: Rect,
@@ -7457,10 +6326,6 @@ fn paint_fix_match_button(
     }
 }
 
-/// Paint one owner-drawn scope radio: a 16px circle (accent ring plus dot
-/// when checked, `COL_CONTROL_BORDER` ring when unchecked), the label beside it, and
-/// the focus ring. `checked` is read from the control itself (`BM_GETCHECK`):
-/// an owner-drawn button carries no check bit in `itemState`.
 #[allow(clippy::too_many_arguments)]
 fn paint_fix_match_radio(
     hdc: Gdi::HDC,
@@ -7554,9 +6419,6 @@ fn paint_fix_match_radio(
     }
 }
 
-/// Paint one owner-drawn results row: a `COL_CARD` rounded chip, `COL_TEXT`
-/// title/year on line one, muted provider/type/episode line two, and when
-/// selected `COL_ROW_HOVER` plus the 3px `COL_ACCENT` left bar.
 #[allow(clippy::too_many_arguments)]
 fn paint_fix_match_row(
     hdc: Gdi::HDC,
@@ -7635,9 +6497,6 @@ fn paint_fix_match_row(
     );
 }
 
-/// Paint the centered empty/busy panel: the busy line while a job runs, the
-/// pre-search heading/hint before the first search, the no-results
-/// heading/copy after an empty search. Never blank while shown.
 #[allow(clippy::too_many_arguments)]
 fn paint_fix_match_empty(
     hdc: Gdi::HDC,
@@ -7706,8 +6565,6 @@ fn paint_fix_match_empty(
     }
 }
 
-/// Paint the 4px indeterminate strip: a `TRACK` well with the brand-red chunk
-/// at the busy phase. No second accent, no gradient.
 fn paint_fix_match_progress(hdc: Gdi::HDC, rc: Rect, dpi: i32, phase: u32) {
     let sc = |v: i32| scale_px(dpi, v);
     if rc.right <= rc.left || rc.bottom <= rc.top {
@@ -7739,9 +6596,6 @@ fn paint_fix_match_progress(hdc: Gdi::HDC, rc: Rect, dpi: i32, phase: u32) {
     );
 }
 
-/// Paint one edit-field frame: a `COL_CARD` rounded field with the
-/// `COL_CONTROL_BORDER` outline, lit `COL_ACCENT` while its edit has focus. The
-/// borderless edit sits 2px inside and keeps its dark background and caret.
 fn paint_fix_match_field_frame(hdc: Gdi::HDC, rc: Rect, dpi: i32, focused: bool) {
     let sc = |v: i32| scale_px(dpi, v);
     if rc.right <= rc.left || rc.bottom <= rc.top {
@@ -7760,10 +6614,6 @@ fn paint_fix_match_field_frame(hdc: Gdi::HDC, rc: Rect, dpi: i32, focused: bool)
     );
 }
 
-/// One `WM_DRAWITEM` paint for the dialog's owner-drawn controls. Returns
-/// whether the request was this dialog's (handled = 1, else `DefWindowProcW`).
-/// Buttons paint through the main window's anatomy, the list paints 56px
-/// two-line chips, and the statics paint the rule/empty/progress/fields.
 fn fix_match_paint_item(
     state: &FixMatchState,
     dis: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT,
@@ -7799,7 +6649,6 @@ fn fix_match_paint_item(
             id,
             FM_ID_RADIO_A | FM_ID_RADIO_B | FM_ID_KIND_MOVIE | FM_ID_KIND_TV
         ) {
-            // SAFETY: font created below and deleted after the paint.
             unsafe {
                 let font = brand::ui(sc(FS_CONTROL), brand::UI_WEIGHT);
                 if font.is_null() {
@@ -7830,7 +6679,6 @@ fn fix_match_paint_item(
             }
             return true;
         }
-        // SAFETY: font created below and deleted after the paint.
         unsafe {
             let font = brand::ui(sc(FS_CONTROL), brand::UI_WEIGHT);
             if font.is_null() {
@@ -7846,7 +6694,6 @@ fn fix_match_paint_item(
     }
     if dis.CtlType == crate::win32::ODT_LISTBOX && dis.CtlID as i32 == FM_ID_LIST {
         let idx = dis.itemID as i32;
-        // SAFETY: fonts created below and deleted after the paint.
         unsafe {
             let body = brand::ui(sc(FS_BODY), brand::UI_WEIGHT);
             let hint = brand::ui(sc(FS_HINT), brand::UI_WEIGHT);
@@ -7883,7 +6730,6 @@ fn fix_match_paint_item(
         }
         if id == FM_ID_NAME_FRAME {
             let edit = FM_ID_NAME;
-            // SAFETY: reads only which control of this thread has focus.
             let focused = unsafe {
                 windows_sys::Win32::UI::Input::KeyboardAndMouse::GetFocus() == state.h(edit)
             };
@@ -7899,7 +6745,6 @@ fn fix_match_paint_item(
             return true;
         }
         if id == FM_ID_EMPTY {
-            // SAFETY: fonts created below and deleted after the paint.
             unsafe {
                 let title_font = brand::display(sc(FS_TITLE));
                 let body_font = brand::ui(sc(FS_BODY), brand::UI_WEIGHT);
@@ -7928,10 +6773,7 @@ fn fix_match_paint_item(
     false
 }
 
-/// The state pointer stashed in `GWLP_USERDATA`: null before `WM_NCCREATE`
-/// installs it or after `WM_DESTROY` clears it.
 fn fix_match_state_ptr(hwnd: HWND) -> *mut FixMatchState {
-    // SAFETY: reads only the window's own userdata slot.
     unsafe {
         windows_sys::Win32::UI::WindowsAndMessaging::GetWindowLongPtrW(
             hwnd,
@@ -7941,21 +6783,14 @@ fn fix_match_state_ptr(hwnd: HWND) -> *mut FixMatchState {
 }
 
 impl FixMatchState {
-    /// The name edit's trimmed text: the ONE query field (a title, or a title
-    /// and year in the same field).
     fn find_text(&self) -> String {
         self.text(FM_ID_NAME).trim().to_string()
     }
 
-    /// The one query field parsed into `(title, year)`; the provider search and
-    /// the provider-free latch both consume this pair.
     fn parsed_query(&self) -> (String, i32) {
         parse_title_year(&self.find_text())
     }
 
-    /// The provider kind the manual Movie/TV choice names. Kept for the latch
-    /// scope's own vocabulary; the SEARCH is universal and no longer asks one
-    /// kind, so nothing here reaches the provider pass.
     #[cfg(test)]
     fn search_want(&self) -> Kind {
         if self.is_movie {
@@ -7965,12 +6800,6 @@ impl FixMatchState {
         }
     }
 
-    /// Apply the manual Movie/TV choice (owner direction 2026-10-29). The
-    /// choice scopes the LATCH and picks the default radio; it does not scope
-    /// the search, which is universal, so the rows on screen stay and the list
-    /// is re-ranked with the new kind as its soft prior. Returns whether
-    /// anything changed. Headless-safe: the radio check is skipped when the
-    /// controls do not exist.
     fn apply_pick_kind(&mut self, is_movie: bool) -> bool {
         if self.is_movie == is_movie {
             return false;
@@ -7998,7 +6827,6 @@ impl FixMatchState {
         true
     }
 
-    /// The kind the Movie/TV radios choose, as the row kind the list prefers.
     fn latch_kind(&self) -> Kind {
         if self.is_movie {
             Kind::MOVIE
@@ -8007,19 +6835,10 @@ impl FixMatchState {
         }
     }
 
-    /// The one-target note: the single choice's note when the folder is both
-    /// the season and the show, else `None` (two radios need no explanation).
     fn note_text(&self) -> Option<String> {
         self.choices.iter().find_map(|c| c.note.clone())
     }
 
-    /// The status static's text for the current screen. The busy panel covers
-    /// a running job, the empty panel carries the failure and the no-results
-    /// copy prominently, and the no-target reason covers a playing file with
-    /// no latch target (empty/unresolvable path or a drive-root whole-show
-    /// refusal) so `Match` never dies silently; otherwise the transient
-    /// close status (which only exists in the instant before the dialog closes
-    /// with it).
     fn status_text_for_screen(&self) -> String {
         if self.busy {
             return String::new();
@@ -8032,7 +6851,6 @@ impl FixMatchState {
         self.status.clone().unwrap_or_default()
     }
 
-    /// Whether the no-results copy (and its `Use my text` secondary) shows.
     fn no_results_shown(&self) -> bool {
         !self.busy
             && !self.status_error
@@ -8041,14 +6859,8 @@ impl FixMatchState {
             && self.candidates.is_empty()
     }
 
-    /// Explicitly check one scope radio and clear the other after a click,
-    /// then repaint both and re-arm the actions. Owner-drawn radios paint
-    /// from `BM_GETCHECK`, so the paint and the `Match` target
-    /// ([`Self::selected_target`]) cannot drift. [`Self::reset_radio_state`]
-    /// stays the `apply_screen` default path.
     fn set_radio_checked(&self, id: i32) {
         for other in [FM_ID_RADIO_A, FM_ID_RADIO_B] {
-            // SAFETY: check-set plus repaint of this dialog's own radios only.
             unsafe {
                 crate::win32::SendMessageW(
                     self.h(other),
@@ -8066,13 +6878,9 @@ impl FixMatchState {
         self.update_actions();
     }
 
-    /// Check the default radio (the season when there are two), uncheck the
-    /// other. Runs after every `apply_screen` on the search screen, so the
-    /// default the scope table declares and the checked radio cannot drift.
     fn reset_radio_state(&self) {
         for (i, id) in [FM_ID_RADIO_A, FM_ID_RADIO_B].iter().enumerate() {
             let on = self.choices.get(i).is_some_and(|c| c.default);
-            // SAFETY: async check-set on this dialog's own radio.
             unsafe {
                 crate::win32::SendMessageW(
                     self.h(*id),
@@ -8088,8 +6896,6 @@ impl FixMatchState {
         }
     }
 
-    /// Check the explicit Movie/TV radio that matches `is_movie` and clear the
-    /// other. Headless-safe: null controls are skipped.
     fn reset_kind_state(&self) {
         for (id, on) in [
             (FM_ID_KIND_MOVIE, self.is_movie),
@@ -8099,7 +6905,6 @@ impl FixMatchState {
             if h.is_null() {
                 continue;
             }
-            // SAFETY: check-set on this dialog's own radio only.
             unsafe {
                 crate::win32::SendMessageW(
                     h,
@@ -8116,8 +6921,6 @@ impl FixMatchState {
         }
     }
 
-    /// The busy line for one job kind: the empty panel's centered line while
-    /// that job runs. Pure so the spawn path and its tests agree.
     fn busy_label_for_job(job: &FixJob) -> &'static str {
         match job {
             FixJob::Search { .. } => FIX_MATCH_SEARCHING,
@@ -8127,13 +6930,10 @@ impl FixMatchState {
         }
     }
 
-    /// Arm the indeterminate strip's timer. No-op on a null dialog (unit
-    /// tests): `SetTimer` on null would arm a thread timer that outlives us.
     fn arm_progress_timer(&self) {
         if self.dlg.is_null() {
             return;
         }
-        // SAFETY: registers a timer on this dialog; no callback.
         unsafe {
             windows_sys::Win32::UI::WindowsAndMessaging::SetTimer(
                 self.dlg,
@@ -8144,21 +6944,16 @@ impl FixMatchState {
         }
     }
 
-    /// Kill the strip's timer. Safe on a null or destroyed dialog.
     fn kill_progress_timer(&self) {
         if self.dlg.is_null() {
             return;
         }
-        // SAFETY: stops the registered id on this dialog.
         unsafe {
             windows_sys::Win32::UI::WindowsAndMessaging::KillTimer(self.dlg, FIX_MATCH_TIMER_ID);
         }
     }
 
-    /// The listbox's selected candidate index, if the selection names a real
-    /// row. `None` when nothing is selected or the index left the table.
     fn list_selection(&self) -> Option<usize> {
-        // SAFETY: synchronous query of this dialog's own listbox.
         let idx = unsafe {
             crate::win32::SendMessageW(self.h(FM_ID_LIST), crate::win32::LB_GET_CUR_SEL, 0, 0)
         } as i32;
@@ -8167,11 +6962,6 @@ impl FixMatchState {
             .flatten()
     }
 
-    /// The empty panel's two lines for the current state: the busy line while
-    /// a job runs, the pre-search heading/hint before the first search, the
-    /// no-results heading/copy after an empty search, and the error copy on
-    /// failure. Never both empty while the panel shows (the list is hidden
-    /// exactly then), so the box is never blank.
     fn empty_panel_text(&self) -> (String, String) {
         if self.busy {
             return (self.busy_label.clone(), String::new());
@@ -8194,9 +6984,6 @@ impl FixMatchState {
         )
     }
 
-    /// Freeze the action controls while a provider job runs (`Cancel` stays
-    /// live); the busy panel covers the list meanwhile. Arms the strip timer
-    /// while busy, kills it when idle.
     fn set_busy(&mut self, busy: bool) {
         self.busy = busy;
         if busy {
@@ -8220,7 +7007,6 @@ impl FixMatchState {
         ] {
             let h = self.h(id);
             if !h.is_null() {
-                // SAFETY: enabling/disabling this dialog's own control only.
                 unsafe {
                     crate::win32::EnableWindow(h, i32::from(!busy));
                 }
@@ -8231,12 +7017,6 @@ impl FixMatchState {
         }
     }
 
-    /// Re-arm Search/Match/Use-my-text from the current state: Search needs a
-    /// non-empty name, Match a selected candidate plus a latch target, the
-    /// provider-free secondary only while its no-results copy shows. `Cancel`
-    /// stays live; everything stays disabled while busy. Keeps the radio
-    /// choice and the `Match` target in sync by reading the checked radio
-    /// (the same [`Self::selected_target`] the latch runs).
     fn update_actions(&self) {
         if self.screen != FixScreen::Search {
             return;
@@ -8244,7 +7024,6 @@ impl FixMatchState {
         let enable = |id: i32, on: bool| {
             let h = self.h(id);
             if !h.is_null() {
-                // SAFETY: enabling/disabling this dialog's own control only.
                 unsafe {
                     crate::win32::EnableWindow(h, i32::from(on));
                 }
@@ -8266,17 +7045,11 @@ impl FixMatchState {
         );
     }
 
-    /// Refill the results listbox from [`Self::candidates`], keeping the
-    /// explicitly picked row when it is still listed and selecting the first
-    /// row otherwise, so a new batch never moves the highlight off the row
-    /// the user clicked.
     fn repopulate_list(&self) {
         let h = self.h(FM_ID_LIST);
         if h.is_null() {
             return;
         }
-        // SAFETY: listbox messages on this dialog's own control; `u` outlives
-        // the add call.
         unsafe {
             crate::win32::SendMessageW(h, crate::win32::LB_RESET_CONTENT, 0, 0);
             for c in &self.candidates {
@@ -8294,9 +7067,6 @@ impl FixMatchState {
         }
     }
 
-    /// Hand `job` to a worker thread and mark the dialog busy: the worker
-    /// never touches the UI, it publishes into [`Self::slot`] and posts
-    /// [`WM_APP_FIX_MATCH_DONE`] for the dialog's own loop to apply.
     fn spawn_job(&mut self, job: FixJob) {
         self.busy_label = Self::busy_label_for_job(&job).to_string();
         self.progress_phase = 0;
@@ -8316,28 +7086,12 @@ impl FixMatchState {
             *slot
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((job_gen, out));
-            // SAFETY: async post only; the worker never touches a control.
             unsafe {
                 crate::win32::PostMessageW(dlg as HWND, WM_APP_FIX_MATCH_DONE, 0, 0);
             }
         });
     }
 
-    /// `Search`: one bounded pass over the one query field (title, or title and
-    /// year in the same field).
-    ///
-    /// Universal: both kinds are searched and both are KEPT, so a movie answer
-    /// and a series answer meet in one closeness-ranked list. The file's own
-    /// shape is a ranking prior only, and the Movie/TV radios scope the latch,
-    /// never the search. The field's year ranks every row; it GATES the
-    /// provider pass only when the user typed it, because a year the prefill
-    /// took from the filename must not hide a provider whose release year
-    /// differs (`Fallout` is 2023 on disk and 2024 at TVmaze).
-    ///
-    /// The persistent cache answers first, keyed on `All`: a complete entry
-    /// fills the list with the cached status and no network; a partial entry
-    /// fills it at once and retries only its failed providers, so the legs that
-    /// already answered are never re-asked.
     fn start_search(&mut self) {
         if self.busy {
             return;
@@ -8384,9 +7138,6 @@ impl FixMatchState {
         });
     }
 
-    /// The year the ENGINE may gate on: the field's year only when the user
-    /// produced it. The seeded text is the filename's own prefill, so its
-    /// trailing `(Year)` is evidence to rank by, not an instruction to filter.
     fn gate_year(&self) -> i32 {
         let (_, year) = self.parsed_query();
         if year <= 0 {
@@ -8401,9 +7152,6 @@ impl FixMatchState {
         }
     }
 
-    /// The playing file's own shape as the search's soft kind prior: a series
-    /// file's list leads with shows, a movie file's with movies, and neither
-    /// list ever drops the other kind.
     fn shape_prior(&self) -> Option<Kind> {
         if self.path.trim().is_empty() {
             return None;
@@ -8414,9 +7162,6 @@ impl FixMatchState {
         })
     }
 
-    /// Fill the dialog from the persistent cache before any network: the same
-    /// `All` key the card uses. A hit shows its rows and the cached status; a
-    /// partial entry leaves Search to retry only the failed legs.
     fn seed_from_cache(&mut self, seeded: &str) {
         let (title, year) = parse_title_year(seeded);
         if title.is_empty() {
@@ -8446,13 +7191,6 @@ impl FixMatchState {
         self.apply_screen();
     }
 
-    /// `Match`: pin the selected candidate into the selected scope. A missing
-    /// candidate or a missing scope target reports the visible reason instead
-    /// of dying silently (the empty-path/no-radio case). The picked identity
-    /// saves FIRST as the provisional correction (D built, C saved), so the
-    /// card and the status already reflect the match while the network pin
-    /// still fetches the episode table; a provisional-save error reports and
-    /// never spawns, leaving no half-applied correction.
     fn start_latch(&mut self) {
         if self.busy {
             return;
@@ -8486,7 +7224,6 @@ impl FixMatchState {
         }
     }
 
-    /// `Refresh metadata`: re-fetch the stored latch's own identity.
     fn start_refresh(&mut self) {
         if self.busy {
             return;
@@ -8501,9 +7238,6 @@ impl FixMatchState {
         });
     }
 
-    /// `Use my text as the title`: the plugin-free latch (typed title only).
-    /// A missing scope target reports the visible reason instead of dying
-    /// silently, mirroring [`Self::start_latch`].
     fn start_use_text(&mut self) {
         if self.busy {
             return;
@@ -8530,8 +7264,6 @@ impl FixMatchState {
         });
     }
 
-    /// `Use automatic matching`: drop the stored latch on a worker, then close
-    /// with the auto status. A failure keeps the dialog open on the error copy.
     fn start_auto(&mut self) {
         if self.busy {
             return;
@@ -8545,11 +7277,6 @@ impl FixMatchState {
         });
     }
 
-    /// Apply the worker's published outcome (the `WM_APP_FIX_MATCH_DONE` arm):
-    /// a finished search repopulates the list, a saved latch closes with its
-    /// status, a failure keeps the dialog open on the error copy, and a
-    /// post-provisional latch failure keeps the dialog open on the pending
-    /// copy with the provisional latch untouched (never rolled back).
     fn on_job_done(&mut self) {
         let got = self
             .slot
@@ -8579,8 +7306,6 @@ impl FixMatchState {
             FixOutcome::SearchDone => {}
             FixOutcome::Latched(status) => {
                 self.status = Some(status);
-                // SAFETY: destroys this dialog; returns without touching `self`
-                // (the wndproc's `WM_DESTROY` arm frees the box).
                 unsafe {
                     crate::win32::DestroyWindow(self.dlg);
                 }
@@ -8597,7 +7322,6 @@ impl FixMatchState {
         }
     }
 
-    /// `Change match…`: back to the search screen, keeping the typed text.
     fn on_change(&mut self) {
         if self.busy {
             return;
@@ -8608,30 +7332,12 @@ impl FixMatchState {
     }
 }
 
-/// The picker's window procedure: stock-control routing only. `WM_CLOSE` is
-/// cancel (no status), `WM_COMMAND` routes the `FM_ID_*` space, a finished job
-/// applies on `WM_APP_FIX_MATCH_DONE`, and `WM_DESTROY` frees the state box
-/// after moving its closing status to the run slot.
-///
-/// INVARIANT: `WM_DESTROY` never posts a thread quit (`PostQuitMessage`). The
-/// modal loop in [`fix_match_run`] exits on the dialog ceasing to exist, so a
-/// quit posted here would outlive the dialog and be consumed by the app's own
-/// main loop (`tray::message_loop` in `run_ui`), ending the whole process.
-/// The app's Exit path (`tray::on_exit`) never needs such a quit.
-///
-/// # Safety
-/// Called by the OS as the dialog's window procedure for `FIX_MATCH_CLASS`;
-/// `hwnd` must be a dialog window whose `GWLP_USERDATA` holds (between
-/// `WM_NCCREATE` and `WM_DESTROY`) a pointer to a live `FixMatchState` box.
 pub unsafe extern "system" fn fix_match_wnd_proc(
     hwnd: HWND,
     msg: u32,
     wparam: usize,
     lparam: isize,
 ) -> isize {
-    // SAFETY: every arm upholds the wndproc contract; the state pointer is
-    // only dereferenced while the dialog owns it (between `WM_NCCREATE` and
-    // `WM_DESTROY`).
     unsafe {
         if msg == WM_NCCREATE {
             #[allow(clippy::cast_ptr_alignment)]
@@ -8799,21 +7505,6 @@ pub unsafe extern "system" fn fix_match_wnd_proc(
     }
 }
 
-/// One modal-loop step for the picker: pure so tests pin the quit contract
-/// without a window.
-///
-/// The loop exits on its own condition only -- its dialog window ceasing to
-/// exist (`dialog_exists == false`: every close route funnels through
-/// `DestroyWindow`, so Cancel, the titlebar X, Esc, Match, Refresh metadata,
-/// Use-automatic and Change-match all end here) -- and that exit posts NO
-/// thread quit (`repost_quit == false`), so the app's main loop
-/// (`tray::message_loop`) never sees a quit from the dialog. A thread quit
-/// already sitting in the queue (`got_quit`, i.e. `GetMessageW` returning 0)
-/// is never ours: the loop still exits, but with `repost_quit == true` so the
-/// caller reposts it and the app's own Exit path keeps working. A `GetMessageW`
-/// error (`got_error`) exits quietly. Otherwise the loop keeps pumping.
-///
-/// Returns `(should_exit, repost_quit)`.
 #[must_use]
 pub fn fix_match_pump_step(dialog_exists: bool, got_quit: bool, got_error: bool) -> (bool, bool) {
     if got_quit {
@@ -8828,14 +7519,6 @@ pub fn fix_match_pump_step(dialog_exists: bool, got_quit: bool, got_error: bool)
     (false, false)
 }
 
-/// Run the picker modal for `now`: disable `owner`, pump this thread's queue
-/// until the dialog closes, then re-enable `owner`, restore its focus, and
-/// report the closing status (`None` = cancelled). The owner's enabled state
-/// is per-dialog: only a run that disabled the owner re-enables it, so a
-/// nested open can never re-enable the owner under the outer picker. The loop
-/// posts no thread quit of its own -- it ends when the dialog window is gone
-/// (see [`fix_match_pump_step`]) and reposts a quit it did not create, so the
-/// app's Exit path is untouched.
 fn fix_match_run(owner: HWND, now: &app_support::config::NowPlaying) -> Option<String> {
     *FIX_MATCH_RESULT
         .lock()
@@ -8847,18 +7530,14 @@ fn fix_match_run(owner: HWND, now: &app_support::config::NowPlaying) -> Option<S
             return None;
         }
     };
-    // SAFETY: `ptr` is the live dialog state until `WM_DESTROY` frees it.
     let dlg = unsafe { (*ptr).dlg };
     if dlg.is_null() {
         return None;
     }
-    // Per-dialog owner state: remember whether THIS run disabled the owner.
-    // SAFETY: `IsWindowEnabled` only reads the window's style.
     let owner_was_enabled = if !owner.is_null() {
         let enabled =
             unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(owner) != 0 };
         if enabled {
-            // SAFETY: enabling/disabling the owner window only.
             unsafe {
                 crate::win32::EnableWindow(owner, 0);
             }
@@ -8867,15 +7546,6 @@ fn fix_match_run(owner: HWND, now: &app_support::config::NowPlaying) -> Option<S
     } else {
         false
     };
-    // SAFETY: the standard modal loop on this thread; `IsDialogMessageW`
-    // gives the stock controls their Tab travel. Esc cancels at this level
-    // (an EDIT with focus would otherwise swallow it). Enter starts Search
-    // from the name/year edits and Match from the results list, before the
-    // default-button path runs. The loop stops pumping
-    // once its own dialog is gone ([`fix_match_pump_step`]), so it never
-    // dispatches into a destroyed window -- and it never posts a thread quit
-    // of its own, so the app's main loop cannot mistake a dialog close for an
-    // exit request.
     unsafe {
         use windows_sys::Win32::UI::WindowsAndMessaging::{
             DispatchMessageW, IsDialogMessageW, IsWindow, MSG, TranslateMessage,
@@ -8934,15 +7604,6 @@ fn fix_match_run(owner: HWND, now: &app_support::config::NowPlaying) -> Option<S
     }
 }
 
-/// The public entry: the manual latch picker for whatever is playing now.
-/// Singleton-safe: a second open while the modal dialog lives is refused with
-/// [`FIX_MATCH_ALREADY_OPEN_REASON`] instead of stacking a nested message
-/// loop (the live tray menu pumps every thread message, so it could otherwise
-/// re-enter here). Seeded from [`app_support::config::live_now_playing`];
-/// with nothing playing it reports the idle reason on the main status line
-/// and opens nothing. The closing status (match, refresh, unmatch) lands on
-/// the main status line; the card itself refreshes on the next poll tick --
-/// the UI never forces a push.
 pub fn open_fix_match() {
     if !fix_match_dialog_hwnd().is_null() {
         ui().set_status_text(FIX_MATCH_ALREADY_OPEN_REASON);
@@ -8968,13 +7629,6 @@ pub fn open_fix_match() {
         ui().set_status_text(status);
     }
 }
-/// `MessageBoxW`, `GetOpen/SaveFileNameW`) or shells out (`ShellExecuteW`) /
-/// shows a window (`ShowWindow`). Each pumps the message queue, so the OS
-/// re-enters `main_wnd_proc` on this same UI thread; its handlers
-/// (`paint_main_window`, ...) re-lock `UI` via `ui()`. The wndproc therefore
-/// returns one of these out of the `ui()` scope and runs it with the guard
-/// RELEASED (`run_blocking_ui`): under the non-reentrant `UI` guard it
-/// self-deadlocks the UI thread, the shipped "(Not Responding)" hang.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BlockingUi {
     AddDir,
@@ -8983,34 +7637,25 @@ pub enum BlockingUi {
     ExportBundle,
     ImportBundle,
     OpenLogFolder,
-    /// Open the selected Main folder in Explorer (the list's Enter key): the
-    /// same `ShellExecuteW` path the report URL and the log-folder button use.
     OpenFolder,
     HideWindow,
-    /// Open the "Fix match" picker (the manual latch UI): a modal popup owned
-    /// by the main window with its own message loop. Same re-entrancy law as
-    /// every other arm -- it pumps, so `UI` must be free when it runs.
     FixMatch,
 }
 
 impl UiState {
-    /// `invalidateMain` (`go\window.go:1745`).
     pub fn invalidate(&self) {
         if self.main_hwnd != 0 {
-            // SAFETY: InvalidateRect only marks the window.
             unsafe {
                 crate::win32::InvalidateRect(self.main_hwnd as HWND, std::ptr::null(), 0);
             }
         }
     }
 
-    /// `setStatusText` (`go\window.go:2764`).
     pub fn set_status_text(&mut self, s: impl Into<String>) {
         self.status_text = s.into();
         self.invalidate();
     }
 
-    /// `openSettings` (`go\window.go:1211`).
     pub fn open_settings(&mut self) {
         self.cur_view = View::Settings;
         self.hover_btn = 0;
@@ -9022,7 +7667,6 @@ impl UiState {
         self.invalidate();
     }
 
-    /// `closeSettings` (`go\window.go:1220`).
     pub fn close_settings(&mut self) {
         self.cur_view = View::Main;
         self.hover_btn = 0;
@@ -9031,7 +7675,6 @@ impl UiState {
         self.invalidate();
     }
 
-    /// `openCard` (`go\window.go:1652`).
     pub fn open_card(&mut self) {
         self.cur_view = View::Card;
         self.hover_btn = 0;
@@ -9046,12 +7689,6 @@ impl UiState {
         self.invalidate();
     }
 
-    /// Seed the one query field from the playing file and -- when the preload
-    /// cache holds this title/year -- fill the list from it immediately.
-    /// Universal search: the backend still classifies the playing file (the
-    /// shape × class inference below), but every query runs both chains, so
-    /// the filter is always `All` and there is no user-selected scope.
-    /// Without a cache hit nothing is opened: the user runs Search.
     fn prime_picker(&mut self) {
         if self.picker.busy {
             return;
@@ -9067,8 +7704,6 @@ impl UiState {
         self.picker_path = now.path.clone();
         self.picker
             .set_local(Some(crate::search::LocalEvidence::from_path(&now.path)));
-        // Kept as the Presets panel's hint only; the search itself is always
-        // universal. It never claims a lane or overwrites a saved choice.
         self.presets_hint_filter = crate::search::auto_filter(
             crate::search::detect_shape(&now.path),
             crate::search::detect_class(&now.path),
@@ -9085,10 +7720,6 @@ impl UiState {
         }
     }
 
-    /// The cached rows for `title`/`year` under the current scope, if the
-    /// preload holds them. The preload's own year is a wildcard: a filename
-    /// carries no year, and a typed year narrows the rows instead of missing
-    /// the entry. An unknown or mismatched scope never matches.
     fn preload_rows_for(&self, title: &str, year: i32) -> Option<Vec<Candidate>> {
         let pre = &self.preload;
         if !pre.ready || pre.rows.is_empty() || pre.filter != self.picker.filter {
@@ -9125,16 +7756,6 @@ impl UiState {
         (!rows.is_empty()).then_some(rows)
     }
 
-    /// Prefetch the likely result set for what is playing, so "Fix match" is
-    /// already populated when the card opens.
-    ///
-    /// The key is title|year|scope, never the file path: the next episode of
-    /// the same show is a hit, and a path change re-latches the card to the
-    /// new file without re-searching. A changed work cancels the in-flight
-    /// preload (stale providers stop being asked) and, while no search runs,
-    /// drops the stale query so [`Self::prime_picker`] can seed the new title. The
-    /// persistent cache answers first; only a miss or a partial entry with
-    /// failed providers starts the one background thread.
     pub fn prefetch_now_playing(&mut self) {
         if !self.cache_enabled {
             return;
@@ -9147,8 +7768,6 @@ impl UiState {
         if title.trim().is_empty() {
             return;
         }
-        // Kept as the Presets panel's hint only; the search itself is always
-        // universal. It never claims a lane or overwrites a saved choice.
         self.presets_hint_filter = crate::search::auto_filter(
             crate::search::detect_shape(&now.path),
             crate::search::detect_class(&now.path),
@@ -9244,7 +7863,6 @@ impl UiState {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((generation, result));
             if hwnd != 0 {
-                // SAFETY: async post only; the worker touches no window state.
                 unsafe {
                     crate::win32::PostMessageW(hwnd as HWND, WM_APP_PRELOAD_DONE, 0, 0);
                 }
@@ -9252,9 +7870,6 @@ impl UiState {
         });
     }
 
-    /// Apply a finished preload. A stale generation is ignored (the work
-    /// changed), and an empty preload leaves the list closed so a manual
-    /// search is the only way to open it.
     pub fn on_preload_done(&mut self) {
         let got = self
             .preload_slot
@@ -9287,18 +7902,11 @@ impl UiState {
             self.invalidate();
         }
     }
-    /// The view a cold launch opens: the search surface while nothing is
-    /// playing, the library surface while something is (the shipped behaviour
-    /// for a playing title). Pure so the rule is pinned, and so the launch path
-    /// and its test read one predicate.
     #[must_use]
     pub fn cold_open_view(playing: bool) -> View {
         if playing { View::Main } else { View::Card }
     }
 
-    /// Open the cold-launch view. Called once by [`create_main_window`]; the
-    /// Card branch runs the same `enter_card` the tab runs, so the first screen
-    /// is the real search surface and not a mock.
     pub fn open_cold_view_with(&mut self, playing: bool) {
         match Self::cold_open_view(playing) {
             View::Card => {
@@ -9313,7 +7921,6 @@ impl UiState {
         }
     }
 
-    /// `closeCard` (`go\window.go:1661`).
     pub fn close_card(&mut self) {
         self.cur_view = View::Main;
         self.hover_btn = 0;
@@ -9323,7 +7930,6 @@ impl UiState {
         self.invalidate();
     }
 
-    /// `enterSettings` (`go\window.go:1230`).
     pub fn enter_settings(&mut self) {
         self.startup_state =
             crate::settings::sync_startup_cache(&app_support::config::config_path());
@@ -9334,20 +7940,15 @@ impl UiState {
         self.open_settings();
     }
 
-    /// `enterMain` (`go\window.go:1238`).
     pub fn enter_main(&mut self) {
         self.close_settings();
     }
 
-    /// `enterCard` (`go\window.go:1670`).
     pub fn enter_card(&mut self) {
         self.card_specs_state = app_support::config::load_config().effective_card_specs();
         self.open_card();
     }
 
-    /// The tab-strip target for a button id: the Card/Settings tabs switch
-    /// views, everything else is not a tab. Pure so the mouse and keyboard
-    /// routes share one vocabulary.
     #[must_use]
     pub fn tab_target(id: i32) -> Option<View> {
         match id {
@@ -9357,10 +7958,6 @@ impl UiState {
         }
     }
 
-    /// Switch to the tab `id` names, if it names one. Calls the existing
-    /// `enter_card`/`enter_settings` only when the view actually changes, so
-    /// the per-view hover/press reset those functions own runs exactly on a
-    /// switch and a same-view click is a no-op. Returns whether `id` was a tab.
     pub fn switch_tab(&mut self, id: i32) -> bool {
         let Some(target) = Self::tab_target(id) else {
             return false;
@@ -9376,17 +7973,8 @@ impl UiState {
         true
     }
 
-    /// Rows per wheel notch (the `SPI_GETWHEELSCROLLLINES` default): one notch
-    /// moves three folder rows.
     pub const WHEEL_SCROLL_ROWS: i32 = 3;
 
-    /// Scroll the Main folder list by `rows` (positive = toward the end),
-    /// clamped to the real scroll range; clears the transient row hover so a
-    /// highlight never silently points at a different folder after the
-    /// viewport moves. Selection (`sel_row`) is an absolute folder index and
-    /// survives scrolling. Returns whether the viewport moved. Only
-    /// `InvalidateRect` (asynchronous, never dispatches `WM_PAINT`) runs here,
-    /// so this is NOT a re-entrant site: no guard or regression-test change.
     pub fn scroll_list(&mut self, hwnd: HWND, rows: i32) -> bool {
         if self.cur_view != View::Main || rows == 0 {
             return false;
@@ -9409,9 +7997,6 @@ impl UiState {
         true
     }
 
-    /// Scroll the picker result list by `rows` (positive = toward the end),
-    /// clamped to the real scroll range. Only `InvalidateRect` runs here, so
-    /// this is NOT a re-entrant site.
     pub fn scroll_picker(&mut self, hwnd: HWND, rows: i32) -> bool {
         if self.cur_view != View::Card || !self.picker.open || rows == 0 {
             return false;
@@ -9445,10 +8030,6 @@ impl UiState {
         true
     }
 
-    /// Scroll the Settings body by logical `px` (positive = toward the end),
-    /// clamped to the real scroll range. Headless-safe: a null HWND clamps
-    /// against the 460x680 composition. Only `InvalidateRect` runs here, so
-    /// this is NOT a re-entrant site.
     pub fn scroll_settings(&mut self, hwnd: HWND, px: i32) -> bool {
         if self.cur_view != View::Settings || px == 0 {
             return false;
@@ -9483,8 +8064,6 @@ impl UiState {
         true
     }
 
-    /// Headless Settings scroll for tests: the same clamp [`UiState::scroll_settings`]
-    /// applies, without an HWND.
     pub fn scroll_settings_for(&mut self, cw: i32, ch: i32, dpi: i32, px: i32) -> bool {
         if self.cur_view != View::Settings || px == 0 {
             return false;
@@ -9509,8 +8088,6 @@ impl UiState {
         true
     }
 
-    /// One viewport of Settings rows at the window's DPI: the PageUp/PageDown
-    /// step. Headless-safe (null HWND reads the 460x680 composition).
     fn settings_page_px(&self, hwnd: HWND) -> i32 {
         let (ch, dpi) = if hwnd.is_null() {
             (MAIN_CLIENT_H, 96)
@@ -9528,9 +8105,6 @@ impl UiState {
         (status_top - settings_scroll_origin(dpi)).max(sc(48))
     }
 
-    /// Keep the focused Settings control inside the viewport after focus
-    /// moves: the focus order shares the paint/hit-test scroll offset, so Tab
-    /// never strands focus on a row below the fold. Headless-safe.
     fn reveal_settings_focused(&mut self, hwnd: HWND) {
         if self.cur_view != View::Settings || self.focus_id == 0 {
             return;
@@ -9578,7 +8152,6 @@ impl UiState {
         self.settings_scroll = want.clamp(0, max);
     }
 
-    /// Keep the picker's highlight inside the viewport after it moves.
     fn reveal_picker_selected(&mut self, hwnd: HWND) {
         if !self.picker.open {
             return;
@@ -9606,8 +8179,6 @@ impl UiState {
         self.picker.top = next.min(max);
     }
 
-    /// One viewport of folder rows at the window's DPI: the PageUp/PageDown
-    /// step.
     fn page_rows(&self, hwnd: HWND) -> i32 {
         let rc = get_client_rect(hwnd);
         let (cw, ch) = (rc.right - rc.left, rc.bottom - rc.top);
@@ -9625,15 +8196,6 @@ impl UiState {
         .max(1)
     }
 
-    /// The Main folder list's keyboard map: Up/Down step the absolute
-    /// selection, Home/End jump to its first/last row, and Enter stashes the
-    /// selected folder's open ([`BlockingUi::OpenFolder`]) for the wndproc to
-    /// run outside the `UI` guard. The list owns these keys only while it has
-    /// rows: with an empty list Up/Down/Home/End fall through to the focus
-    /// order and the scroll they drove before, and the Settings/Card views
-    /// never reach it (`sel_row` is Main-only state). A list move clears
-    /// `focus_id`, so Enter after arrowing targets the row, not a stale button,
-    /// and the keyboard offers no Remove/rename/delete path on the list.
     fn on_main_list_key(&mut self, hwnd: HWND, vk: u32) -> bool {
         if self.cur_view != View::Main {
             return false;
@@ -9665,11 +8227,6 @@ impl UiState {
         }
     }
 
-    /// Keep the keyboard selection inside the viewport: when a list key moves
-    /// `sel_row` off the visible band, the viewport follows by the same row
-    /// step the wheel uses. The band is the [`UiLayout`] the click hit-test and
-    /// the paint both read, so a shown row and a selectable row cannot
-    /// disagree. No-op on a null/hidden window (no layout).
     fn reveal_sel_row(&mut self, hwnd: HWND) {
         let Some(l) = self.layout(hwnd) else {
             return;
@@ -9682,7 +8239,6 @@ impl UiState {
         }
     }
 
-    /// `layoutForHwnd` (`go\window.go:731`).
     #[must_use]
     pub fn layout(&self, hwnd: HWND) -> Option<UiLayout> {
         let rc = get_client_rect(hwnd);
@@ -9699,7 +8255,6 @@ impl UiState {
         ))
     }
 
-    /// `layoutForSettings` (`go\window.go:744`).
     #[must_use]
     pub fn layout_settings(&self, hwnd: HWND) -> Option<SettingsLayout> {
         let rc = get_client_rect(hwnd);
@@ -9719,10 +8274,6 @@ impl UiState {
         ))
     }
 
-    /// `layoutForCard` (`go\window.go:1639`). One table: the base composition
-    /// plus one button per visible result row (`BTN_PICKER_RESULT_AT + idx`)
-    /// using the same `picker_row_rects` the paint reads, so hit-test and
-    /// pixels share one rect per row.
     #[must_use]
     pub fn layout_card(&self, hwnd: HWND) -> Option<CardLayout> {
         let rc = get_client_rect(hwnd);
@@ -9763,8 +8314,6 @@ impl UiState {
         Some(l)
     }
 
-    /// The picker's layout state: the one place the composition learns what the
-    /// picker model is doing, so the paint pass and the hit-test cannot disagree.
     #[must_use]
     pub fn card_layout_state(&self) -> CardLayoutState {
         let has_selection = self.picker.open && self.picker.selected_candidate().is_some();
@@ -9778,9 +8327,6 @@ impl UiState {
         }
     }
 
-    /// Headless layout for tests: the same composition `layout_card` builds,
-    /// without an HWND. Every click test takes its rect from here, so the
-    /// rect and the hit-test share one table by construction.
     #[must_use]
     pub fn layout_card_for(&self, cw: i32, ch: i32, dpi: i32) -> CardLayout {
         let presets = self.presets_context();
@@ -9815,8 +8361,6 @@ impl UiState {
         l
     }
 
-    /// Headless Settings layout for tests: the same table `layout_settings`
-    /// hit-tests, without an HWND.
     #[must_use]
     pub fn layout_settings_for(&self, cw: i32, ch: i32, dpi: i32) -> SettingsLayout {
         settings_layout_scrolled_with_presets(
@@ -9831,11 +8375,6 @@ impl UiState {
         )
     }
 
-    /// The window's own click entry point for tests: `WM_LBUTTONDOWN` +
-    /// `WM_LBUTTONUP` at `(x, y)` through `press_at`/`release_at` semantics,
-    /// but against an explicit layout (no HWND). Press arms the id under the
-    /// point, release fires it iff the same id is still under the point —
-    /// exactly what the wndproc does. Returns the blocking action, if any.
     pub fn click_layout(&mut self, layout: &SettingsLayout, x: i32, y: i32) -> Option<BlockingUi> {
         let pressed = button_at_point_above_status(&layout.btns, layout.status.top, x, y);
         if pressed == 0 {
@@ -9848,18 +8387,10 @@ impl UiState {
         self.do_settings_action(std::ptr::null_mut(), pressed)
     }
 
-    /// Card twin of [`UiState::click_layout`]: DOWN+UP at `(x, y)` against an
-    /// explicit [`CardLayout`], through `activate_focused` (the same call the
-    /// wndproc's `release_at` makes). Result rows select without applying;
-    /// Apply only acts with a pick (see `card_picker_match`). Row hits resolve
-    /// through [`picker_result_at`], the same table the paint reads.
     pub fn click_card_layout(&mut self, layout: &CardLayout, x: i32, y: i32) -> Option<BlockingUi> {
         self.click_card_layout_at(layout, x, y, 96)
     }
 
-    /// [`UiState::click_card_layout`] with an explicit DPI: DOWN+UP as one
-    /// paired press so headless clicks share the press-match rule the wndproc
-    /// enforces. `dpi` must be the dpi `layout` was built with.
     pub fn click_card_layout_at(
         &mut self,
         layout: &CardLayout,
@@ -9871,8 +8402,6 @@ impl UiState {
         self.release_card_layout_at(layout, x, y, dpi)
     }
 
-    /// Arm the press for a headless Card click: the id under the point, rows
-    /// resolved through [`picker_result_at`].
     pub fn press_card_layout_at(&mut self, layout: &CardLayout, x: i32, y: i32, dpi: i32) {
         self.pressed_btn = 0;
         self.pressed_x = -1;
@@ -9894,9 +8423,6 @@ impl UiState {
         self.invalidate();
     }
 
-    /// Fire a headless Card release: only the armed press activates, exactly
-    /// as `release_at` enforces -- a button-up with no matching press
-    /// activates nothing.
     pub fn release_card_layout_at(
         &mut self,
         layout: &CardLayout,
@@ -9943,7 +8469,6 @@ impl UiState {
         None
     }
 
-    /// `scanBlockedReason` (`go\window.go:1992`) reading this instance's flag.
     #[must_use]
     pub fn scan_blocked_reason(&self, id: i32) -> &'static str {
         let reason = scan_blocked_reason(self.scan_active, id);
@@ -9953,13 +8478,11 @@ impl UiState {
         fix_match_blocked_reason(app_support::config::live_now_playing().is_some(), id)
     }
 
-    /// `removeHasTarget` (`go\window.go:2006`).
     #[must_use]
     pub fn remove_has_target(&self) -> bool {
         remove_has_target(self.sel_row, self.hover_row, self.ui_dirs.len())
     }
 
-    /// `updateHover` (`go\window.go:757`).
     pub fn update_hover(&mut self, hwnd: HWND, x: i32, y: i32) -> bool {
         match self.cur_view {
             View::Card => {
@@ -10020,9 +8543,6 @@ impl UiState {
         }
     }
 
-    /// `pressAt` (`go\window.go:806`). One table: the pressed id comes from
-    /// the same layout button table `release_at` hit-tests, including the
-    /// picker result rows.
     pub fn press_at(&mut self, hwnd: HWND, x: i32, y: i32) {
         match self.cur_view {
             View::Card => {
@@ -10078,12 +8598,6 @@ impl UiState {
         }
     }
 
-    /// `releaseAt` (`go\window.go:852`).
-    ///
-    /// Returns a [`BlockingUi`] the wndproc must run with `UI` RELEASED: the
-    /// dispatched action opens a modal dialog / shows a window, which pumps the
-    /// queue and re-enters `main_wnd_proc`; holding the non-reentrant `UI`
-    /// guard across it self-deadlocks the UI thread.
     #[must_use]
     pub fn release_at(&mut self, hwnd: HWND, x: i32, y: i32) -> Option<BlockingUi> {
         match self.cur_view {
@@ -10225,7 +8739,6 @@ impl UiState {
         }
     }
 
-    /// `hitTestCode` (`go\window.go:956`).
     #[must_use]
     pub fn hit_test_code(&self, hwnd: HWND, x: i32, y: i32) -> i32 {
         match self.cur_view {
@@ -10254,10 +8767,6 @@ impl UiState {
         }
     }
 
-    /// `doButtonAction` (`go\window.go:998`).
-    ///
-    /// Returns a [`BlockingUi`] the wndproc must run with `UI` RELEASED; `None`
-    /// when the action is pure state work.
     #[must_use]
     pub fn do_button_action(&mut self, hwnd: HWND, id: i32) -> Option<BlockingUi> {
         let reason = self.scan_blocked_reason(id);
@@ -10293,11 +8802,6 @@ impl UiState {
         }
     }
 
-    /// `doSettingsAction` (`go\window.go:1395`). One table: every id the
-    /// Settings layout paints is handled here, so a painted row is never dead.
-    /// Action rows reuse the Main command ids; pills flip their stored bool.
-    ///
-    /// Returns a [`BlockingUi`] the wndproc must run with `UI` RELEASED.
     #[must_use]
     pub fn do_settings_action(&mut self, hwnd: HWND, id: i32) -> Option<BlockingUi> {
         if id == BTN_ADD {
@@ -10350,8 +8854,6 @@ impl UiState {
                 None
             }
             _ => {
-                // The CARD PRESETS controls reuse the wide Card panel's ids:
-                // the same designer toggles and the same saved State preset.
                 if let Some(field) = designer_field_for_button(id) {
                     self.toggle_designer_field(field);
                     return None;
@@ -10365,10 +8867,6 @@ impl UiState {
         }
     }
 
-    /// `doCardAction` (`go\window.go:1721`).
-    ///
-    /// Returns a [`BlockingUi`] the wndproc must run with `UI` RELEASED
-    /// ([`BlockingUi::FixMatch`] opens the manual latch picker).
     #[must_use]
     pub fn do_card_action(&mut self, _hwnd: HWND, id: i32) -> Option<BlockingUi> {
         if id >= BTN_PICKER_RESULT_AT
@@ -10451,10 +8949,6 @@ impl UiState {
         None
     }
 
-    /// The focus stops of the current view. The Card view's list grows with its
-    /// disclosure AND with the results list, so Tab reaches every action that is
-    /// on screen -- Apply and the advanced-match control included, whether or
-    /// not `Advanced` happens to be open.
     #[must_use]
     fn focus_order_now(&self) -> Vec<i32> {
         if self.cur_view == View::Card {
@@ -10472,18 +8966,11 @@ impl UiState {
         }
     }
 
-    /// Focus the one title/year field. The field is the only text control on
-    /// the Card workspace; clicks and Tab both land here.
     pub fn focus_picker_field(&mut self) {
         self.focus_id = BTN_PICKER_FIELD;
         self.invalidate();
     }
 
-    /// Type one character into the picker field (WM_CHAR). Backspace removes
-    /// the last character. The query is the single canonical input the
-    /// provider search and the dialog both read. The field is capped at
-    /// [`crate::search::MAX_QUERY_CHARS`] scalar values: a refused character
-    /// says why instead of being silently dropped.
     pub fn on_card_char(&mut self, ch: u32) -> bool {
         if self.cur_view != View::Card || self.focus_id != BTN_PICKER_FIELD || self.picker.busy {
             return false;
@@ -10513,11 +9000,6 @@ impl UiState {
         true
     }
 
-    /// Insert a whole string into the query (the paste path). The same cap and
-    /// the same refusal copy as the typed path apply, and the query stops at
-    /// the cap rather than accepting a truncated-and-different title silently:
-    /// the field shows what it kept, the counter shows the limit, and the status
-    /// line says the paste was clipped.
     pub fn paste_into_picker(&mut self, text: &str) -> bool {
         if self.cur_view != View::Card || self.focus_id != BTN_PICKER_FIELD || self.picker.busy {
             return false;
@@ -10543,10 +9025,6 @@ impl UiState {
         true
     }
 
-    /// Apply one search result to the LOCAL preview: the selected record's own
-    /// title, year, kind and poster compose the card through the same composer
-    /// the send path uses. Nothing is sent, no Discord activity is written, and
-    /// no override is stored -- the object card says `Preview only` in words.
     pub fn select_candidate(&mut self, idx: usize) -> bool {
         let Some(cand) = self.picker.candidates.get(idx).cloned() else {
             return false;
@@ -10559,9 +9037,6 @@ impl UiState {
         true
     }
 
-    /// Compose the local preview from one resolved record. A movie candidate
-    /// composes a movie card, a series candidate a series card: the record's
-    /// kind owns the preview, so a series can never inherit a stale `Movie`.
     fn set_local_preview(&mut self, cand: &Candidate) {
         let is_movie = crate::search::matched_kind_is_movie(cand);
         let kind = if is_movie {
@@ -10596,17 +9071,6 @@ impl UiState {
         ));
     }
 
-    /// Run the one search over the existing provider pipeline. The worker
-    /// streams each batch into `picker_slot` and posts
-    /// [`WM_APP_PICKER_DONE`] per batch; the UI thread never blocks on the
-    /// network.
-    ///
-    /// The persistent cache decides the first move: a complete entry is shown
-    /// with the cached status and NO network; a partial entry is shown at once
-    /// and only its failed providers are retried. A yearless entry is shown as
-    /// soon as it exists, narrowed to the typed year, so `edgerunners 2026`
-    /// paints instantly. The streamed result stays authoritative and replaces
-    /// what is on screen as it lands.
     pub fn card_picker_search(&mut self) -> bool {
         let Some((generation, title, year, filter)) = self.picker.begin_search() else {
             if !self.picker.busy
@@ -10662,7 +9126,6 @@ impl UiState {
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push((generation, out));
                 if hwnd != 0 {
-                    // SAFETY: async post only; the worker touches no window state.
                     unsafe {
                         crate::win32::PostMessageW(hwnd as HWND, WM_APP_PICKER_DONE, 0, 0);
                     }
@@ -10692,11 +9155,6 @@ impl UiState {
         true
     }
 
-    /// Whether the highlighted row is one the user picked. The search seeds
-    /// `selected = 0`, so a row is highlighted before any choice; that auto
-    /// highlight is not a choice and must not arm Apply. The pick itself is
-    /// cleared by the picker on every query edit, scope change and new search,
-    /// so an identical record coming back in a fresh list is still not a pick.
     #[must_use]
     pub fn has_picked_candidate(&self) -> bool {
         if !self.picker.open {
@@ -10711,15 +9169,6 @@ impl UiState {
         }
     }
 
-    /// Pin the selected picker candidate through the same provisional + full
-    /// pin path the dialog uses. The explicit Movie/TV choice owns the target:
-    /// a movie latches its file, TV latches the default season/show scope.
-    ///
-    /// A picked row is a target even while the search still streams: the list
-    /// is filled as batches arrive, so Apply must not wait for the job to
-    /// finish. The latch then advances the generation, which makes every later
-    /// batch of that search stale -- a straggler can never repopulate the list
-    /// over the latch that just started.
     pub fn card_picker_match(&mut self) -> bool {
         if !self.has_picked_candidate() {
             if self.picker.busy {
@@ -10790,7 +9239,6 @@ impl UiState {
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .push((generation, out));
                     if hwnd != 0 {
-                        // SAFETY: async post only; the worker touches no window state.
                         unsafe {
                             crate::win32::PostMessageW(hwnd as HWND, WM_APP_PICKER_DONE, 0, 0);
                         }
@@ -10807,9 +9255,6 @@ impl UiState {
         }
     }
 
-    /// Apply one worker outcome. A stale generation is ignored, so an older
-    /// search can never replace a newer one; one wakeup drains every batch that
-    /// has landed, so a burst costs one repaint.
     pub fn on_picker_job_done(&mut self) {
         let batch: Vec<(u64, FixOutcome)> = std::mem::take(
             &mut *self
@@ -10847,10 +9292,6 @@ impl UiState {
         }
     }
 
-    /// Flip one designer field and publish it to the live mirror the sender
-    /// reads. The preview recomposes through the same mirror, so the panel and
-    /// the next wire frame change together. A save is not involved: the
-    /// designer choice is a live view setting, not stored card config.
     pub fn toggle_designer_field(&mut self, field: DesignerField) {
         let mut spec = self.designer;
         let on = match field {
@@ -10881,9 +9322,6 @@ impl UiState {
         self.invalidate();
     }
 
-    /// `activateFocused` (`go\window.go:1328`).
-    ///
-    /// Returns a [`BlockingUi`] the wndproc must run with `UI` RELEASED.
     #[must_use]
     pub fn activate_focused(&mut self, hwnd: HWND, id: i32) -> Option<BlockingUi> {
         self.focus_id = id;
@@ -10897,12 +9335,10 @@ impl UiState {
         }
     }
 
-    /// `onSettingsKeyDown` (`go\window.go:1353`).
     pub fn on_settings_key_down(&mut self, hwnd: HWND, vk: u32) -> bool {
         self.on_settings_key_down_ex(hwnd, vk, shift_held())
     }
 
-    /// `onSettingsKeyDownEx` (`go\window.go:1358`).
     pub fn on_settings_key_down_ex(&mut self, hwnd: HWND, vk: u32, shift: bool) -> bool {
         if self.cur_view == View::Card {
             if self.picker.open && vk == VK_ESCAPE {
@@ -11032,7 +9468,6 @@ impl UiState {
         }
     }
 
-    /// `refreshDirList` (`go\window.go:2770`).
     pub fn refresh_dir_list(&mut self) {
         self.ui_dirs = app_support::config::load_config().dirs;
         let n = self.ui_dirs.len() as i32;
@@ -11044,7 +9479,6 @@ impl UiState {
         self.invalidate();
     }
 
-    /// `removeDirAt` (`go\window.go:1788`).
     pub fn remove_dir_at(&mut self, idx: i32) {
         if idx < 0 || (idx as usize) >= self.ui_dirs.len() {
             self.set_status_text("Select a folder first.");
@@ -11064,7 +9498,6 @@ impl UiState {
         app_logf(&format!("config: dir removed (count={})", cfg.dirs.len()));
     }
 
-    /// `onRemoveSelected` (`go\window.go:1777`).
     pub fn on_remove_selected(&mut self) {
         let mut idx = self.sel_row;
         if idx < 0 {
@@ -11073,8 +9506,6 @@ impl UiState {
         self.remove_dir_at(idx);
     }
 
-    /// `onAddDir` (`go\window.go:1757`), post-dialog half only: the modal
-    /// `browse_for_folder` runs OUTSIDE the `UI` guard in `run_blocking_ui`.
     fn apply_add_dir(&mut self, path: &str) {
         let Some(mut cfg) = self.load_config_for_write("config: load failed") else {
             return;
@@ -11094,11 +9525,6 @@ impl UiState {
         app_logf(&format!("config: dir added (count={})", cfg.dirs.len()));
     }
 
-    /// `recordPreview` (`go\main.go:60`): records what a preview needs (the
-    /// composer inputs) under `kind`, not the finished payload. The preview
-    /// re-composes on demand through the same composer the send path uses.
-    /// Recording also derives the displayed kind from the live push and
-    /// repaints the Card view. Callers record only after a successful send.
     pub fn record_preview(
         &mut self,
         kind: CardKind,
@@ -11120,8 +9546,6 @@ impl UiState {
         self.invalidate();
     }
 
-    /// The kind the Card view displays and edits: the live-recorded kind, else
-    /// the kind of the locally previewed selection, else Series.
     #[must_use]
     pub fn displayed_card_kind(&self) -> CardKind {
         if let Some(kind) = self.preview_kind {
@@ -11133,9 +9557,6 @@ impl UiState {
         CardKind::Series
     }
 
-    /// Whether the object card is showing a real, sent presence (a live push)
-    /// rather than a local preview or the empty state. The object card's status
-    /// line and the review both read this one predicate.
     #[must_use]
     pub fn preview_is_live(&self) -> bool {
         if self.local_preview.is_some() {
@@ -11149,10 +9570,6 @@ impl UiState {
             }
     }
 
-    /// The preview this window is showing: the record the user just picked
-    /// first, else the last live push, else nothing. A pick is the newest
-    /// intent and must not be masked by a stale live push for a different
-    /// title; the status line below says which one is on screen.
     fn shown_preview(&self) -> Option<(CardKind, &CardPreviewInput)> {
         if let Some((kind, input)) = self.local_preview.as_ref() {
             return Some((*kind, input));
@@ -11168,8 +9585,6 @@ impl UiState {
         None
     }
 
-    /// The object card's status line: the one sentence that says whether what
-    /// is below is a real presence or a preview that has not been sent.
     #[must_use]
     pub fn object_status_text(&self, playing: bool) -> String {
         if self.preview_is_live() {
@@ -11182,9 +9597,6 @@ impl UiState {
         "Preview is local; Apply needs playback.".to_string()
     }
 
-    /// The one object this window is about: the resolved record's own title,
-    /// year and kind for the playing title. `None` when nothing has been
-    /// recorded, which is the explicit empty state -- not an empty search.
     #[must_use]
     pub fn preview_object(&self) -> Option<(String, i32, bool)> {
         let (kind, input) = self.shown_preview()?;
@@ -11196,10 +9608,6 @@ impl UiState {
         Some((title, input.resolved.year, kind.is_movie()))
     }
 
-    /// The narrow hero meta for the shown preview, derived from the record:
-    /// movies show the runtime, series show the episode code, and a Film never
-    /// carries an `SxxExx` marker. `None` when there is no preview (the hero
-    /// paints its empty copy instead).
     #[must_use]
     pub fn preview_hero_meta(&self) -> Option<(String, String)> {
         let (kind, input) = self.shown_preview()?;
@@ -11221,9 +9629,6 @@ impl UiState {
         Some((title, meta))
     }
 
-    /// `previewActivity` (`go\main.go:68`): composes on demand for the shown
-    /// preview (live push first, else the locally selected record). Returns
-    /// `(default, false)` when neither exists.
     #[must_use]
     pub fn preview_activity(&self) -> (Activity, bool) {
         let Some((kind, input)) = self.shown_preview() else {
@@ -11239,9 +9644,6 @@ impl UiState {
         (self.designer.apply(card), true)
     }
 
-    /// The complete stored synopsis for the displayed kind, or empty when
-    /// nothing is recorded. This is the local tooltip's source; `large_text`
-    /// is only the <=128-unit Discord snippet.
     #[must_use]
     pub fn preview_synopsis(&self) -> String {
         self.shown_preview()
@@ -11249,9 +9651,6 @@ impl UiState {
             .unwrap_or_default()
     }
 
-    /// The resolved runtime string for the displayed kind (`2h 46m`,
-    /// `45 min`), used by the preview time strip. Empty when nothing is
-    /// recorded or the lookup carried no runtime.
     #[must_use]
     pub fn preview_length(&self) -> String {
         self.shown_preview()
@@ -11259,17 +9658,11 @@ impl UiState {
             .unwrap_or_default()
     }
 
-    /// Whether the latch memo still applies. The store mtime is part of the
-    /// key: a Fix match save changes it and clears a `None` memo for the same
-    /// path, so the lane label cannot keep claiming "no latch".
     fn latch_memo_hit(memo: &LatchMemo, path: &str, stamp: Option<std::time::SystemTime>) -> bool {
         memo.as_ref()
             .is_some_and(|(seen, seen_stamp, _)| seen == path && *seen_stamp == stamp)
     }
 
-    /// The persisted latch for the current playing file, read at most once per
-    /// path and store stamp. Nothing here writes: a user correction stays
-    /// authoritative.
     fn presets_latch_identity(&self) -> Option<(String, Scope)> {
         let path = app_support::config::live_now_playing()
             .map(|n| n.path)
@@ -11277,9 +9670,6 @@ impl UiState {
         if path.trim().is_empty() {
             return None;
         }
-        // A saved correction changes the store's mtime. Folding it into the
-        // memo key clears a `None` memo for the same path after a Fix match
-        // save, so the lane label stops claiming "no latch".
         let stamp = std::fs::metadata(metadata::overrides::default_path())
             .and_then(|m| m.modified())
             .ok();
@@ -11303,9 +9693,6 @@ impl UiState {
         found
     }
 
-    /// Which designer fields the current item actually carries. Composed with
-    /// the SHIPPED spec, so a saved `none` state or an off toggle cannot hide
-    /// its own control: availability is about missing data, not user choice.
     #[must_use]
     pub fn presets_field_availability(&self) -> PresetFields {
         let Some((kind, input)) = self.shown_preview() else {
@@ -11321,16 +9708,11 @@ impl UiState {
         PresetFields {
             details: !raw.details.is_empty(),
             state: !raw.state.is_empty(),
-            // The full note is available locally even though the Discord hover
-            // slot is always empty; the toggle still governs that local panel.
             synopsis: !input.resolved.synopsis.is_empty(),
             timers: raw.has_start,
         }
     }
 
-    /// The Presets panel's view of the current item. Cached/preloaded rows are
-    /// authoritative, then the latch, then the already-computed folder hint
-    /// (question mark only). No new search and no overwrite of a saved preset.
     #[must_use]
     pub fn presets_context(&self) -> PresetsContext {
         let row = self
@@ -11354,9 +9736,6 @@ impl UiState {
         }
     }
 
-    /// The Settings Card Presets view: the same lane, availability, saved
-    /// CardSpec State and live DesignerSpec toggles the wide Card panel reads.
-    /// No config field and no write here: saved choices stay authoritative.
     #[must_use]
     pub fn settings_presets(&self) -> SettingsPresets {
         let kind = self.displayed_card_kind();
@@ -11367,18 +9746,11 @@ impl UiState {
         }
     }
 
-    /// Whether the Card view's synopsis tooltip should be painted: hovered,
-    /// keyboard-focused, or pinned by Enter/click.
     #[must_use]
     pub fn synopsis_visible(&self) -> bool {
         self.synopsis_pinned || self.hover_btn == BTN_SYNOPSIS || self.focus_id == BTN_SYNOPSIS
     }
 
-    /// Probe-compat for the removed manual kind toggle: drives the derived
-    /// preview kind directly. No UI writes here — the Card view has no kind
-    /// toggle any more, and production sets the kind only through
-    /// [`UiState::record_preview`]. The app-crate preview probes still sweep
-    /// both slots through this; it goes when their update lands.
     pub fn set_card_kind(&mut self, kind: CardKind) {
         if self.preview_kind != Some(kind) {
             self.preview_kind = Some(kind);
@@ -11386,11 +9758,6 @@ impl UiState {
         }
     }
 
-    /// `onSelectCardPreset` (`go\window.go:1679`): writes the State preset to
-    /// the DISPLAYED kind — the live-recorded kind, Series while nothing live
-    /// has been recorded. The Card view offers no Details button (line 1 is
-    /// fixed by the shipped mapping; stored retired ids migrate at the config
-    /// seam via `migrated()`), so this is the State-only write path.
     pub fn on_select_card_preset(&mut self, preset: &str) {
         let kind = self.displayed_card_kind();
         let Some(mut cfg) = self.load_config_for_write("card: load failed") else {
@@ -11426,10 +9793,6 @@ impl UiState {
         app_logf(&format!("card: line 2 -> {preset}"));
     }
 
-    /// `onSelectScanSpeed` (`go\settings_sections.go:177`). Persistence and
-    /// live rate-profile application live in the settings seam; this method
-    /// keeps the view's own state, status line, and log.
-    /// The config file this instance persists through (test override or owner store).
     #[must_use]
     pub fn cfg_path(&self) -> std::path::PathBuf {
         self.test_config_path
@@ -11437,10 +9800,6 @@ impl UiState {
             .unwrap_or_else(app_support::config::config_path)
     }
 
-    /// Loads the store for a write: a missing file yields defaults, but an
-    /// unparsable or unreadable file (already quarantined by the load) sets
-    /// the unreadable status and yields `None` so the caller refuses instead
-    /// of saving defaults over the user's data.
     fn load_config_for_write(&mut self, log_scope: &str) -> Option<app_support::config::Config> {
         match app_support::config::load_config_for_update(&self.cfg_path()) {
             Ok(cfg) => Some(cfg),
@@ -11452,8 +9811,6 @@ impl UiState {
         }
     }
 
-    /// Flip the Discord-connection pill. Pure memory: the paint reads this
-    /// same field, so the pill and its click agree.
     pub fn on_toggle_discord(&mut self) {
         self.discord_enabled = !self.discord_enabled;
         self.set_status_text(if self.discord_enabled {
@@ -11463,8 +9820,6 @@ impl UiState {
         });
     }
 
-    /// Flip the Close-to-tray pill (Settings view only; Main's Close still
-    /// hides via `BlockingUi::HideWindow`).
     pub fn on_toggle_close_to_tray(&mut self) {
         self.close_to_tray = !self.close_to_tray;
         self.set_status_text(if self.close_to_tray {
@@ -11489,9 +9844,6 @@ impl UiState {
         }
     }
 
-    /// `onSelectTheme`: persist the choice, publish it live, and repaint
-    /// immediately. It never touches the search cache or match state — only
-    /// the `theme` key moves.
     pub fn on_select_theme(&mut self, theme: &str) {
         let theme = app_support::config::normalize_theme(theme);
         self.theme_state = theme.to_string();
@@ -11509,16 +9861,12 @@ impl UiState {
         self.invalidate();
     }
 
-    /// `resetScanSnapshot` (`go\window.go:2447`).
     pub fn reset_scan_snapshot(&mut self) {
         self.scan_progress = Progress::default();
         self.scan_resolve_start = None;
         self.scan_resolve_base = 0;
     }
 
-    /// Publish the worker's progress snapshot onto the UI state. The
-    /// `WM_APP_SCAN_PROGRESS` arm runs this before `refresh_scan_live_text`,
-    /// exactly as Go's arm reads the mutex-guarded package var.
     pub fn publish_scan_progress(&mut self) {
         self.scan_progress = self
             .scan_shared
@@ -11528,9 +9876,6 @@ impl UiState {
             .clone();
     }
 
-    /// Publish the worker's terminal snapshot onto the UI state. The
-    /// `WM_APP_SCAN_DONE` arm runs this before `on_scan_done`, exactly as Go's
-    /// arm reads the mutex-guarded package vars.
     pub fn publish_scan_done(&mut self) {
         let snap = self
             .scan_shared
@@ -11541,7 +9886,6 @@ impl UiState {
         self.scan_err = snap.err;
     }
 
-    /// `beginScanRun` (`go\window.go:2598`): the UI-thread half of scan start.
     pub fn begin_scan_run(
         &mut self,
         hwnd: HWND,
@@ -11575,7 +9919,6 @@ impl UiState {
         Some(cancel)
     }
 
-    /// `refreshScanLiveText` (`go\window.go:2459`).
     pub fn refresh_scan_live_text(&mut self, hwnd: HWND, ev: ScanLifecycleEvent, now: Instant) {
         if self.scan_active && self.scan_cancel.is_none() {
             return;
@@ -11608,7 +9951,6 @@ impl UiState {
         self.set_status_text(text);
     }
 
-    /// `onScanDone` (`go\window.go:2716`).
     pub fn on_scan_done(&mut self, hwnd: HWND) {
         let (_, fx) = scan_lifecycle_next(
             ScanLifecycle {
@@ -11662,7 +10004,6 @@ impl UiState {
         }
     }
 
-    /// `cancelLibraryScan` (`go\window.go:2682`).
     pub fn cancel_library_scan(&mut self) {
         if !self.scan_active || self.scan_cancel.is_none() {
             return;
@@ -11678,7 +10019,6 @@ impl UiState {
         ));
     }
 
-    /// `startLibraryScan` (`go\window.go:2642`).
     pub fn start_library_scan(&mut self, hwnd: HWND, force: bool) {
         if self.scan_active {
             return;
@@ -11712,7 +10052,6 @@ impl UiState {
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .progress = p;
                     if hwnd_raw != 0 {
-                        // SAFETY: async post only; the worker never touches a control.
                         unsafe {
                             crate::win32::PostMessageW(
                                 hwnd_raw as HWND,
@@ -11749,14 +10088,12 @@ impl UiState {
                     }
                 }
             }
-            // SAFETY: async post only; the worker never touches a control.
             unsafe {
                 crate::win32::PostMessageW(hwnd_raw as HWND, WM_APP_SCAN_DONE, 0, 0);
             }
         });
     }
 
-    /// `onReportAt` (`go\window.go:1147`).
     pub fn on_report_at(&mut self, hwnd: HWND, path: &std::path::Path) {
         let (r, read_err) = match repair::report::read_report(path) {
             Ok(r) => (r, false),
@@ -11783,7 +10120,6 @@ impl UiState {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = text;
             if hwnd_raw != 0 {
-                // SAFETY: async post only; the worker never touches a control.
                 unsafe {
                     crate::win32::PostMessageW(hwnd_raw as HWND, WM_APP_REPORT_DONE, 0, 0);
                 }
@@ -11791,7 +10127,6 @@ impl UiState {
         });
     }
 
-    /// `onReportDone` (`go\window.go:1194`).
     pub fn on_report_done(&mut self) {
         let text = {
             let mut g = self
@@ -11808,8 +10143,6 @@ impl UiState {
         self.set_status_text(text);
     }
 
-    /// `onClearMetadata` (`go\settings_sections.go:594`), post-confirm half only:
-    /// the modal `confirm_clear` runs OUTSIDE the `UI` guard in `run_blocking_ui`.
     fn apply_clear_metadata(&mut self) {
         if let Err(e) = crate::settings::clear_metadata_cache(
             &crate::settings::metadata_dir(),
@@ -11827,11 +10160,6 @@ impl UiState {
         self.after_clear_metadata();
     }
 
-    /// Post-clear reseed. The store and the picker's saved answers are gone,
-    /// so the stale rows are dropped and the playing title fills the list again
-    /// without a Search click. The live push's preview inputs are replayed from
-    /// memory: they are the sent card, not a cache, and their artwork blobs
-    /// survived the clear, so the card paints again on the next frame.
     fn after_clear_metadata(&mut self) {
         let live = self.preview_kind.and_then(|kind| {
             let input = match kind {
@@ -11868,8 +10196,6 @@ impl UiState {
         self.invalidate();
     }
 
-    /// `onClearIndex` (`go\settings_sections.go:611`), post-confirm half only:
-    /// the modal `confirm_clear` runs OUTSIDE the `UI` guard in `run_blocking_ui`.
     fn apply_clear_index(&mut self) {
         let (records, err) = crate::settings::clear_scan_index(&crate::settings::scan_index_path());
         if let Err(e) = err {
@@ -11886,9 +10212,6 @@ impl UiState {
         self.set_status_text(crate::settings::clear_index_status(records));
     }
 
-    /// `onExportBundle` (`go\settings_sections.go:628`), post-dialog half only:
-    /// the modal `save_bundle_dialog` runs OUTSIDE the `UI` guard in
-    /// `run_blocking_ui`.
     fn apply_export_bundle(&mut self, dest: &str) {
         match crate::settings::export_bundle_to(
             &crate::settings::metadata_dir(),
@@ -11907,9 +10230,6 @@ impl UiState {
         }
     }
 
-    /// `onImportBundle` (`go\settings_sections.go:647`), post-dialog half only:
-    /// the modal `open_bundle_dialog` runs OUTSIDE the `UI` guard in
-    /// `run_blocking_ui`.
     fn apply_import_bundle(&mut self, hwnd: HWND, src: &str) {
         match crate::settings::import_bundle_from(
             &crate::settings::metadata_dir(),
@@ -11931,9 +10251,6 @@ impl UiState {
         }
     }
 
-    /// `onToggleStartup` (`go\settings_sections.go:666`). Production flips the
-    /// real HKCU Run key through the `startup_set`/`startup_get` seams; tests
-    /// arm those seams to flip in-memory without touching the registry.
     pub fn on_toggle_startup(&mut self) {
         if let Err(e) = (self.startup_set)(!self.startup_state) {
             app_logf(&format!("startup: toggle failed: {e}"));
@@ -11956,16 +10273,13 @@ impl UiState {
     }
 }
 
-/// `shiftHeld` (`go\window.go:1319`).
 #[must_use]
 pub fn shift_held() -> bool {
-    // SAFETY: GetKeyState reads the current key state only.
     let r =
         unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyState(VK_SHIFT as i32) };
     (r as u16 & 0x8000) != 0
 }
 
-/// `buildScanOptions` (`go\window.go:2567`).
 #[must_use]
 pub fn build_scan_options(
     dirs: Vec<String>,
@@ -11984,7 +10298,6 @@ pub fn build_scan_options(
     }
 }
 
-/// `wr` helper: `Rect` -> Win32 `RECT`.
 #[must_use]
 fn wr(rc: Rect) -> windows_sys::Win32::Foundation::RECT {
     windows_sys::Win32::Foundation::RECT {
@@ -11995,36 +10308,21 @@ fn wr(rc: Rect) -> windows_sys::Win32::Foundation::RECT {
     }
 }
 
-/// The app's one font factory: the brand UI face (Inter, `design\fonts\
-/// Inter-Variable.ttf`, embedded and installed by `brand::install_fonts`) at a
-/// negative pixel height, `OUT_TT_PRECIS` + `CLEARTYPE_QUALITY`.
-///
-/// The port originally asked for Segoe UI at `OUT_DEFAULT_PRECIS` +
-/// `DEFAULT_QUALITY` ("appearance of the font does not matter"). The identity
-/// pass ships the app's own face, so the client area now renders in it -- and
-/// the quality pair keeps subpixel antialiasing on the TrueType outline.
-/// (learn.microsoft.com/windows/win32/api/wingdi/nf-wingdi-createfontw,
-/// accessed 2026-10-14.)
 #[must_use]
 pub fn create_ui_font(height: i32, weight: i32) -> Gdi::HFONT {
     brand::ui(height.abs(), weight)
 }
 
 thread_local! {
-    /// The current frame's `GpGraphics*` as a raw address (0 = none).
     static PAINT_GRAPHICS: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
 }
 
-/// Start GDI+ once per process. `false` (no GDI+ available) is a supported
-/// state: every helper below falls back to plain GDI.
 pub(crate) fn gdiplus_start() -> bool {
     use std::sync::OnceLock;
     static STARTED: OnceLock<bool> = OnceLock::new();
     *STARTED.get_or_init(|| {
         let mut token: usize = 0;
         let input = crate::win32::GdiplusStartupInput::default();
-        // SAFETY: `input`/`token` outlive the call; GDI+ copies the input and
-        // writes only the token. The output struct is optional.
         let status = unsafe {
             crate::win32::GdiplusStartup(
                 std::ptr::from_mut(&mut token),
@@ -12036,34 +10334,28 @@ pub(crate) fn gdiplus_start() -> bool {
     })
 }
 
-/// Wrap `hdc` in a smoothing `Graphics` for the duration of `f`, then restore
-/// the previous context. Nested calls (there are none today) restore correctly.
 fn with_antialias<R>(hdc: Gdi::HDC, f: impl FnOnce() -> R) -> R {
     use windows_sys::Win32::Graphics::GdiPlus as gp;
     if !gdiplus_start() || hdc.is_null() {
         return f();
     }
     let mut g: *mut gp::GpGraphics = std::ptr::null_mut();
-    // SAFETY: `g` is written only by GDI+ on success and checked before use.
     let ok = unsafe { gp::GdipCreateFromHDC(hdc, std::ptr::from_mut(&mut g)) } == 0 && !g.is_null();
     if !ok {
         return f();
     }
-    // SAFETY: a live Graphics from the call above; the mode is a documented const.
     unsafe {
         gp::GdipSetSmoothingMode(g, gp::SmoothingModeAntiAlias);
     }
     let prev = PAINT_GRAPHICS.with(|c| c.replace(g as isize));
     let out = f();
     PAINT_GRAPHICS.with(|c| c.set(prev));
-    // SAFETY: the Graphics was created above and is released exactly once.
     unsafe {
         gp::GdipDeleteGraphics(g);
     }
     out
 }
 
-/// A `COLORREF` (`0x00BBGGRR`) as GDI+'s `ARGB` (`0xAARRGGBB`), fully opaque.
 fn argb(color: u32) -> u32 {
     let r = color & 0xFF;
     let g = (color >> 8) & 0xFF;
@@ -12071,11 +10363,6 @@ fn argb(color: u32) -> u32 {
     0xFF00_0000 | (r << 16) | (g << 8) | b
 }
 
-/// Paint the settings gear from [`brand::gear_vertices`]: an eight-tooth ring
-/// with a hub hole, filled through the frame's GDI+ path. `rc` is the hit rect;
-/// the ring is two thirds of it, so a 32px target keeps the hit floor while the
-/// icon stays at the 20px design size. Falls back to GDI when no GDI+ context
-/// is live, so no frame can fall back to a font glyph.
 fn paint_gear(hdc: Gdi::HDC, rc: Rect, color: u32, bg: u32) {
     use windows_sys::Win32::Graphics::GdiPlus as gp;
     let side = (rc.right - rc.left).min(rc.bottom - rc.top);
@@ -12095,8 +10382,6 @@ fn paint_gear(hdc: Gdi::HDC, rc: Rect, color: u32, bg: u32) {
     let (hx, hy) = (x0 + (glyph - hole) / 2, y0 + (glyph - hole) / 2);
     let g = PAINT_GRAPHICS.with(|c| c.get()) as *mut gp::GpGraphics;
     if !g.is_null() {
-        // SAFETY: path and brush are created and released inside this call;
-        // `g` is the frame's live Graphics, valid for the whole paint.
         unsafe {
             let mut path: *mut gp::GpPath = std::ptr::null_mut();
             if gp::GdipCreatePath(gp::FillModeAlternate, std::ptr::from_mut(&mut path)) != 0 {
@@ -12109,7 +10394,6 @@ fn paint_gear(hdc: Gdi::HDC, rc: Rect, color: u32, bg: u32) {
             let last = *pts.last().unwrap();
             gp::GdipAddPathLineI(path, last.0, last.1, first.0, first.1);
             gp::GdipClosePathFigure(path);
-            // A second, nested figure with alternate fill mode is the hub hole.
             gp::GdipAddPathEllipseI(path, hx, hy, hole, hole);
             gp::GdipClosePathFigure(path);
             let mut br: *mut gp::GpSolidFill = std::ptr::null_mut();
@@ -12123,7 +10407,6 @@ fn paint_gear(hdc: Gdi::HDC, rc: Rect, color: u32, bg: u32) {
         }
         return;
     }
-    // SAFETY: both brushes are created, selected and deleted within this call.
     unsafe {
         use windows_sys::Win32::Foundation::POINT;
         let gp_pts: Vec<POINT> = pts.iter().map(|(x, y)| POINT { x: *x, y: *y }).collect();
@@ -12140,15 +10423,13 @@ fn paint_gear(hdc: Gdi::HDC, rc: Rect, color: u32, bg: u32) {
     }
 }
 
-/// Fill a rounded rect through the current GDI+ context, if there is one.
-/// Returns `false` when the caller must fall back to GDI.
 fn gdip_fill_round_rect(rc: Rect, color: u32, radius: i32) -> bool {
     use windows_sys::Win32::Graphics::GdiPlus as gp;
     let g = PAINT_GRAPHICS.with(|c| c.get()) as *mut gp::GpGraphics;
     if g.is_null() {
         return false;
     }
-    let r = radius.clamp(0, (rc.right - rc.left).min(rc.bottom - rc.top) / 2); // SAFETY: every handle is created and released within this call, and `g` is
+    let r = radius.clamp(0, (rc.right - rc.left).min(rc.bottom - rc.top) / 2);
     unsafe {
         let mut path: *mut gp::GpPath = std::ptr::null_mut();
         if gp::GdipCreatePath(gp::FillModeAlternate, std::ptr::from_mut(&mut path)) != 0 {
@@ -12217,7 +10498,6 @@ fn gdip_fill_round_rect(rc: Rect, color: u32, radius: i32) -> bool {
     true
 }
 
-/// `fillRoundRect` (`go\window.go:3397`), antialiased when GDI+ is live.
 fn fill_round_rect(hdc: Gdi::HDC, rc: Rect, color: u32, radius: i32) {
     if rc.right <= rc.left || rc.bottom <= rc.top {
         return;
@@ -12226,7 +10506,6 @@ fn fill_round_rect(hdc: Gdi::HDC, rc: Rect, color: u32, radius: i32) {
     if gdip_fill_round_rect(rc, color, radius) {
         return;
     }
-    // SAFETY: brushes/pens created and deleted within the call.
     unsafe {
         let br = Gdi::CreateSolidBrush(color);
         let pen = Gdi::CreatePen(crate::win32::PS_SOLID, 1, color);
@@ -12240,12 +10519,10 @@ fn fill_round_rect(hdc: Gdi::HDC, rc: Rect, color: u32, radius: i32) {
     }
 }
 
-/// `strokeRoundRect` (`go\window.go:3410`) at the hairline width.
 fn stroke_round_rect(hdc: Gdi::HDC, rc: Rect, color: u32, radius: i32) {
     stroke_round_rect_w(hdc, rc, color, radius, STROKE_HAIR);
 }
 
-/// A rounded outline of `width` logical px, antialiased when GDI+ is live.
 fn stroke_round_rect_w(hdc: Gdi::HDC, rc: Rect, color: u32, radius: i32, width: i32) {
     use windows_sys::Win32::Graphics::GdiPlus as gp;
     if rc.right <= rc.left || rc.bottom <= rc.top || width <= 0 {
@@ -12255,7 +10532,6 @@ fn stroke_round_rect_w(hdc: Gdi::HDC, rc: Rect, color: u32, radius: i32, width: 
     let g = PAINT_GRAPHICS.with(|c| c.get()) as *mut gp::GpGraphics;
     if !g.is_null() {
         let r = radius.clamp(0, (rc.right - rc.left).min(rc.bottom - rc.top) / 2);
-        // SAFETY: path/pen created and released within the call.
         unsafe {
             let mut path: *mut gp::GpPath = std::ptr::null_mut();
             if gp::GdipCreatePath(gp::FillModeAlternate, std::ptr::from_mut(&mut path)) != 0 {
@@ -12321,7 +10597,6 @@ fn stroke_round_rect_w(hdc: Gdi::HDC, rc: Rect, color: u32, radius: i32, width: 
         }
         return;
     }
-    // SAFETY: pen created/deleted; NULL_BRUSH keeps the interior.
     unsafe {
         let pen = Gdi::CreatePen(crate::win32::PS_SOLID, width, color);
         let old_pen = Gdi::SelectObject(hdc, pen);
@@ -12335,9 +10610,6 @@ fn stroke_round_rect_w(hdc: Gdi::HDC, rc: Rect, color: u32, radius: i32, width: 
     }
 }
 
-/// The keyboard focus ring: a 2px accent rounded outline inset inside `rc` so it
-/// never collides with the control's own edge. Drawn for mouse focus too -- the
-/// ring is the app's single focus affordance.
 fn draw_focus_ring(hdc: Gdi::HDC, rc: Rect, dpi: i32) {
     let inset = scale_px(dpi, FOCUS_INSET);
     let ring = Rect {
@@ -12358,10 +10630,8 @@ fn draw_focus_ring(hdc: Gdi::HDC, rc: Rect, dpi: i32) {
     );
 }
 
-/// `drawUIText` (`go\window.go:3429`).
 fn draw_ui_text(hdc: Gdi::HDC, s: &str, rc: Rect, format: u32, font: Gdi::HFONT, color: u32) {
     let color = themed(color);
-    // SAFETY: font/color selected then restored; `u` outlives the call.
     unsafe {
         Gdi::SetTextColor(hdc, color);
         Gdi::SetBkMode(hdc, crate::win32::TRANSPARENT);
@@ -12373,10 +10643,8 @@ fn draw_ui_text(hdc: Gdi::HDC, s: &str, rc: Rect, format: u32, font: Gdi::HFONT,
     }
 }
 
-/// `drawUITextWrapped` (`go\window.go:3302`).
 fn draw_ui_text_wrapped(hdc: Gdi::HDC, s: &str, rc: Rect, font: Gdi::HFONT, color: u32) {
     let color = themed(color);
-    // SAFETY: font/color selected then restored; `u` outlives the call.
     unsafe {
         Gdi::SetTextColor(hdc, color);
         Gdi::SetBkMode(hdc, crate::win32::TRANSPARENT);
@@ -12397,9 +10665,6 @@ fn draw_ui_text_wrapped(hdc: Gdi::HDC, s: &str, rc: Rect, font: Gdi::HFONT, colo
     }
 }
 
-/// The rect the Activity surface draws its media title into. The paint and the
-/// wide-viewport proof read this one function, so a proof cannot disagree with
-/// the pixels about where the title was allowed to go.
 fn activity_title_band(rc: Rect, dpi: i32, art: bool) -> Rect {
     let sc = |v: i32| scale_px(dpi, v);
     let pad = sc(SP_4);
@@ -12412,8 +10677,6 @@ fn activity_title_band(rc: Rect, dpi: i32, art: bool) -> Rect {
     }
 }
 
-/// The left edge of the Activity surface's text column: past the cover when
-/// there is one, at the panel pad when there is not.
 fn activity_text_left(rc: Rect, dpi: i32, art: bool) -> i32 {
     let sc = |v: i32| scale_px(dpi, v);
     let pad = sc(SP_4);
@@ -12431,18 +10694,11 @@ pub(crate) fn picked_row_key(cand: &Candidate) -> String {
     )
 }
 
-/// The Fix-match dialog's explicit-pick key: the provider identity of one
-/// listed candidate. A new batch that still carries the key keeps the user's
-/// row instead of reselecting index 0.
 #[must_use]
 pub(crate) fn fix_pick_key(cand: &Candidate) -> String {
     format!("{}\u{1}{}", cand.provider, cand.provider_id)
 }
 
-/// Paint a media title so every character of it is readable inside `rc`: the
-/// display face when the text fits, else the body face, else one ellipsized
-/// line in the smallest face. A title that loses an edge glyph reads as a
-/// corrupt string, so the face gives way before the text does.
 fn paint_media_title(
     hdc: Gdi::HDC,
     s: &str,
@@ -12466,7 +10722,6 @@ fn paint_media_title(
         | crate::win32::DT_V_CENTER;
     let room = height - sc(3);
     for font in [display, body, hint] {
-        // SAFETY: measurement only; the previous font is restored.
         let fits = unsafe {
             let old = Gdi::SelectObject(hdc, font);
             let fits = if wrap {
@@ -12497,12 +10752,8 @@ fn paint_media_title(
     );
 }
 
-/// `drawUITextWrapped`, centered: the empty panel's hint/body under its
-/// centered title. Same wrap/ellipsis/no-prefix behavior, centered so the
-/// panel reads as one block.
 fn draw_ui_text_wrapped_centered(hdc: Gdi::HDC, s: &str, rc: Rect, font: Gdi::HFONT, color: u32) {
     let color = themed(color);
-    // SAFETY: font/color selected then restored; `u` outlives the call.
     unsafe {
         Gdi::SetTextColor(hdc, color);
         Gdi::SetBkMode(hdc, crate::win32::TRANSPARENT);
@@ -12523,14 +10774,12 @@ fn draw_ui_text_wrapped_centered(hdc: Gdi::HDC, s: &str, rc: Rect, font: Gdi::HF
     }
 }
 
-/// `singleLineFits` (`go\window.go:3153`).
 #[must_use]
 pub fn single_line_fits(hdc: Gdi::HDC, s: &str, w: i32) -> bool {
     use windows_sys::Win32::Foundation::SIZE;
     if s.is_empty() {
         return true;
     }
-    // SAFETY: extents read only.
     unsafe {
         let u: Vec<u16> = s.encode_utf16().collect();
         let mut sz = SIZE { cx: 0, cy: 0 };
@@ -12542,10 +10791,8 @@ pub fn single_line_fits(hdc: Gdi::HDC, s: &str, w: i32) -> bool {
     }
 }
 
-/// `wrappedNeed` (`go\window.go:3177`).
 #[must_use]
 pub fn wrapped_need(hdc: Gdi::HDC, s: &str, w: i32) -> i32 {
-    // SAFETY: DT_CALCRECT writes only into `box`.
     unsafe {
         let u = utf16_z(s);
         let mut bx = windows_sys::Win32::Foundation::RECT {
@@ -12569,7 +10816,6 @@ pub fn wrapped_need(hdc: Gdi::HDC, s: &str, w: i32) -> i32 {
     }
 }
 
-/// `breakRow` (`go\window.go:3191`): display-only wrap with hard breaks.
 #[must_use]
 pub fn break_row(hdc: Gdi::HDC, s: &str, w: i32) -> String {
     if single_line_fits(hdc, s, w) {
@@ -12610,15 +10856,11 @@ pub fn break_row(hdc: Gdi::HDC, s: &str, w: i32) -> String {
     lines.join("\n")
 }
 
-/// `paintButton` (`go\window.go:3319`).
-/// A solid rectangular fill, no rounding (the chrome band, the panel).
 fn fill_rect_solid(hdc: Gdi::HDC, rc: Rect, color: u32) {
     if rc.right <= rc.left || rc.bottom <= rc.top {
         return;
     }
     let color = themed(color);
-    // SAFETY: brush created and released within the call; FillRect takes it as a
-    // borrowed handle.
     unsafe {
         let br = Gdi::CreateSolidBrush(color);
         let r = wr(rc);
@@ -12627,11 +10869,6 @@ fn fill_rect_solid(hdc: Gdi::HDC, rc: Rect, color: u32) {
     }
 }
 
-/// `DrawTextW` with GDI's own inter-character spacing (`SetTextCharacterExtra`),
-/// then the previous spacing restored. The brand's wordmark and micro-labels are
-/// letter-spaced (`design\make_logo.py` tracks the lockup at 0.08em); this is the
-/// only letter-spacing control GDI offers, and it is uniform, which is exactly
-/// what the brand uses.
 fn draw_ui_text_tracked(
     hdc: Gdi::HDC,
     s: &str,
@@ -12641,30 +10878,21 @@ fn draw_ui_text_tracked(
     color: u32,
     extra_px: i32,
 ) {
-    // SAFETY: the spacing value is restored before returning.
     let old = unsafe { crate::win32::SetTextCharacterExtra(hdc, extra_px) };
     unsafe {
         Gdi::SetBkMode(hdc, crate::win32::TRANSPARENT);
     }
     draw_ui_text(hdc, s, rc, format, font, color);
-    // SAFETY: restores the caller's spacing.
     unsafe {
         crate::win32::SetTextCharacterExtra(hdc, old);
     }
 }
 
-/// Tracking in logical px for a face of `size_px` at `em` em.
 #[must_use]
 fn tracked_px(size_px: i32, em: f32) -> i32 {
     (size_px as f32 * em).round() as i32
 }
 
-/// The chrome header band: the Ribbon-P mark on its tile, the Archivo Black
-/// wordmark, and the Inter subtitle.
-///
-/// The mark is drawn from the SAME `HICON` the window applies to its class and
-/// `WM_SETICON` slots (`brand::mark_icon`), so the mark in the header, in the
-/// titlebar and in the taskbar is one asset, not three approximations.
 fn paint_header(hdc: Gdi::HDC, rc: Rect, dpi: i32) {
     let sc = |v: i32| scale_px(dpi, v);
     let (left, content_w) = content_span(rc.right - rc.left, dpi);
@@ -12689,7 +10917,6 @@ fn paint_header(hdc: Gdi::HDC, rc: Rect, dpi: i32) {
     };
     let icon = brand::mark_icon();
     if !icon.is_null() {
-        // SAFETY: `icon` is the process's live mark handle; DrawIconEx reads it.
         unsafe {
             crate::win32::DrawIconEx(
                 hdc,
@@ -12740,24 +10967,12 @@ fn paint_header(hdc: Gdi::HDC, rc: Rect, dpi: i32) {
         COL_MUTED,
     );
 
-    // SAFETY: fonts created above are deleted here.
     unsafe {
         Gdi::DeleteObject(word_font);
         Gdi::DeleteObject(sub_font);
     }
 }
 
-/// A section micro-label -- tiny, uppercase, letter-spaced, in **Archivo
-/// Black** (the brand's display face, and the brief's own instruction that it
-/// drives the wordmark and section headings) -- with the count badge V1 at the
-/// line's right end.
-///
-/// The badge is the brand's own disc system (`design\preview\badges-variants.png`
-/// V1: black disc + red ring): a black disc with a 2px red ring and the count
-/// centred in it. The numeral is `COL_TEXT` rather than V1's red glyph, because
-/// red on the disc measures `4.11:1` and a NUMERAL is text, which the gate holds
-/// at `4.5:1`; the ring keeps the red, so V1's structure survives and the gate
-/// passes. Both numbers are in `brand_contrast_gate`.
 fn paint_section_label(hdc: Gdi::HDC, rc: Rect, dpi: i32, label: &str, count: i32) {
     let sc = |v: i32| scale_px(dpi, v);
     let label_font = brand::display(sc(FS_LABEL));
@@ -12810,20 +11025,16 @@ fn paint_section_label(hdc: Gdi::HDC, rc: Rect, dpi: i32, label: &str, count: i3
             num_font,
             COL_TEXT,
         );
-        // SAFETY: font created above.
         unsafe {
             Gdi::DeleteObject(num_font);
         }
     }
 
-    // SAFETY: font created above.
     unsafe {
         Gdi::DeleteObject(label_font);
     }
 }
 
-/// The folder panel: a `CHROME` well holding one `CARD`-surface chip per folder,
-/// the `+N more` line, and the proportional scrollbar in its right gutter.
 fn paint_panel(hdc: Gdi::HDC, l: &UiLayout, dpi: i32, st: &UiState) {
     let sc = |v: i32| scale_px(dpi, v);
     let body_font = brand::ui(sc(FS_BODY), brand::UI_WEIGHT);
@@ -12911,15 +11122,12 @@ fn paint_panel(hdc: Gdi::HDC, l: &UiLayout, dpi: i32, st: &UiState) {
         }
     }
 
-    // SAFETY: fonts created above.
     unsafe {
         Gdi::DeleteObject(body_font);
         Gdi::DeleteObject(hint_font);
     }
 }
 
-/// The scan progress bar over the status line: an unfilled `TRACK` well with the
-/// brand red as the fill, both rounded by the house squircle.
 #[allow(clippy::too_many_arguments)]
 fn paint_button_face(
     hdc: Gdi::HDC,
@@ -12987,7 +11195,6 @@ fn paint_button_face(
             }
         }
         BTN_TAB | BTN_TAB_SEL => {
-            // A segment of a segmented control: one anatomy for the tab strip,
             let lit = b.style == BTN_TAB_SEL;
             if lit || (hovered && !disabled) {
                 fill_round_rect(hdc, b.rc, COL_ROW, r);
@@ -13076,7 +11283,6 @@ fn paint_button(hdc: Gdi::HDC, b: &UiButton, dpi: i32, button_font: Gdi::HFONT, 
     paint_button_face(hdc, b, dpi, button_font, hovered, pressed, disabled, dim);
 }
 
-/// `paintScanBar` (`go\window.go:2517`).
 fn paint_scan_bar(hdc: Gdi::HDC, status: Rect, dpi: i32, st: &UiState) {
     if !st.scan_active {
         return;
@@ -13138,12 +11344,6 @@ fn paint_scan_bar(hdc: Gdi::HDC, status: Rect, dpi: i32, st: &UiState) {
     );
 }
 
-/// The status bar's right-aligned version (`v<major>.<minor>.<patch>` from
-/// [`crate::settings::APP_VERSION`]): 12px muted, vertically centred in the
-/// 24px bar, inset 16px from the window's right edge. Pure text, no control.
-///
-/// The version's draw rect: the status bar with the 16px right inset applied.
-/// Pure so the paint and its tests agree on the exact rect.
 #[must_use]
 pub fn status_version_rect(status: Rect, dpi: i32) -> Rect {
     let inset = scale_px(dpi, STATUS_VERSION_INSET_L);
@@ -13155,14 +11355,10 @@ pub fn status_version_rect(status: Rect, dpi: i32) -> Rect {
     }
 }
 
-/// The status version's font: the ONE source both the fit measurement and the
-/// paint read, so the measured version label is the rendered version label.
 fn version_font(dpi: i32) -> Gdi::HFONT {
     brand::ui(scale_px(dpi, 12), brand::UI_WEIGHT)
 }
 
-/// `GetTextExtent` width of the version label in the painted font: the proof
-/// the brief demands. `None` when no DC/font is available.
 #[must_use]
 pub fn measure_version_width(dpi: i32) -> Option<i32> {
     use windows_sys::Win32::Foundation::SIZE;
@@ -13173,8 +11369,6 @@ pub fn measure_version_width(dpi: i32) -> Option<i32> {
     if s.is_empty() {
         return Some(0);
     }
-    // SAFETY: a screen DC + a font, both released below; extents do not depend
-    // on the target surface.
     unsafe {
         let hdc = GetDC(std::ptr::null_mut());
         if hdc.is_null() {
@@ -13220,16 +11414,11 @@ fn paint_status_version(hdc: Gdi::HDC, status: Rect, dpi: i32) {
         ver_font,
         COL_MUTED,
     );
-    // SAFETY: font created above.
     unsafe {
         Gdi::DeleteObject(ver_font);
     }
 }
 
-/// The status bar's one painter: the left status line, the right-aligned
-/// version, and the scan strip. Every view paints its bar through this, so a
-/// view cannot ship a bar that forgets the version -- the wide Card workspace
-/// drew its own bar and dropped it, and so did the Main view.
 fn paint_status_bar(
     hdc: Gdi::HDC,
     status: Rect,
@@ -13243,7 +11432,6 @@ fn paint_status_bar(
     paint_scan_bar(hdc, status, dpi, st);
 }
 
-/// `auditSingleLineVerdict` (`go\window.go:3582`).
 #[must_use]
 pub fn audit_single_line_verdict(
     need_w: i32,
@@ -13258,21 +11446,17 @@ pub fn audit_single_line_verdict(
     if ellipsis { "trimmed" } else { "overflow" }
 }
 
-/// `uiAuditEnabled` (`go\window.go:3536`).
 #[must_use]
 pub fn ui_audit_enabled() -> bool {
     std::env::var("POTFLIX_UI_AUDIT").is_ok_and(|v| v == "1")
 }
 
-/// `paintMainWindow` (`go\window.go:2812`): double-buffered, paints the visible
-/// view.
 pub fn paint_main_window(hwnd: HWND) {
     use windows_sys::Win32::Graphics::Gdi::{
         BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject,
         EndPaint, SelectObject,
     };
     let mut ps: Gdi::PAINTSTRUCT = unsafe { std::mem::zeroed() };
-    // SAFETY: BeginPaint/EndPaint bracket the paint.
     let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
     if hdc.is_null() {
         return;
@@ -13281,7 +11465,6 @@ pub fn paint_main_window(hwnd: HWND) {
     let (w, h) = (rc.right - rc.left, rc.bottom - rc.top);
     let dpi = window_dpi(hwnd);
     let st = ui();
-    // SAFETY: a memory DC + bitmap created and released within the call.
     unsafe {
         let mem = CreateCompatibleDC(hdc);
         let bmp = CreateCompatibleBitmap(hdc, w, h);
@@ -13305,10 +11488,6 @@ pub fn paint_main_window(hwnd: HWND) {
     }
 }
 
-/// Paint the current view into any memory DC at any DPI: the offscreen twin of
-/// [`paint_main_window`] minus `BeginPaint`/`EndPaint`, for captures and
-/// high-DPI proof renders. Holds `UI` only across GDI blits (never across a
-/// dispatching call), exactly like `paint_main_window`: NOT a re-entrant site.
 pub fn paint_to_hdc(hdc: Gdi::HDC, rc: Rect, dpi: i32) {
     if hdc.is_null() {
         return;
@@ -13326,7 +11505,6 @@ fn paint_view(hdc: Gdi::HDC, rc: Rect, dpi: i32, st: &UiState) {
 }
 
 fn fill_background(hdc: Gdi::HDC, rc: Rect) {
-    // SAFETY: brush created/deleted within the call.
     unsafe {
         let bg = Gdi::CreateSolidBrush(themed(COL_BG));
         let fill = wr(rc);
@@ -13336,7 +11514,6 @@ fn fill_background(hdc: Gdi::HDC, rc: Rect) {
     }
 }
 
-/// `paintMainCard` (`go\window.go:2849`).
 fn paint_main_card(hdc: Gdi::HDC, rc: Rect, dpi: i32, st: &UiState) {
     let sc = |v: i32| scale_px(dpi, v);
     let (cw, ch) = (rc.right - rc.left, rc.bottom - rc.top);
@@ -13382,19 +11559,12 @@ fn paint_main_card(hdc: Gdi::HDC, rc: Rect, dpi: i32, st: &UiState) {
     }
     paint_status_bar(hdc, l.status, dpi, st, fmt_left, status_font);
 
-    // SAFETY: fonts created above are deleted here.
     unsafe {
         Gdi::DeleteObject(button_font);
         Gdi::DeleteObject(status_font);
     }
 }
 
-/// The narrow bar's chip text: the one status the app shows, and it tells the
-/// truth. A healthy link shows nothing (no chrome for a healthy default); a
-/// down link names the reason in one short muted label. The link half reads
-/// the same live mirror the publisher writes
-/// ([`app_support::config::live_discord_up`]), never a constant -- so a build
-/// with no Discord running cannot claim one.
 #[must_use]
 pub fn discord_bar_text(st: &UiState) -> String {
     if !st.discord_enabled {
@@ -13406,9 +11576,6 @@ pub fn discord_bar_text(st: &UiState) -> String {
     "Discord not running".to_string()
 }
 
-/// `paintSettingsCard` (`go\window.go:2998`).
-/// The narrow bar's one caller: both narrow views route their 48px chrome
-/// through here so `narrow::bar` has exactly one caller.
 fn paint_narrow_bar(
     hdc: Gdi::HDC,
     bar_rc: Rect,
@@ -13427,10 +11594,6 @@ fn paint_narrow_bar(
     );
 }
 
-/// Narrow Card: bar, hero, search, results panel to the 24px
-/// status bar. No wordmark band, no tab strip, no scope row, no Presets
-/// disclosure: the field toggles and line-2 presets live in the WIDE Card's
-/// Advanced disclosure and never in Settings or this narrow view.
 fn paint_narrow_card(hdc: Gdi::HDC, rc: Rect, dpi: i32, st: &UiState, l: &CardLayout) {
     let sc = |v: i32| scale_px(dpi, v);
     let button_font = brand::ui(sc(FS_CONTROL), brand::UI_WEIGHT);
@@ -13627,7 +11790,6 @@ fn paint_narrow_card(hdc: Gdi::HDC, rc: Rect, dpi: i32, st: &UiState, l: &CardLa
     }
     paint_status_bar(hdc, l.status, dpi, st, fmt_left, status_font);
 
-    // SAFETY: fonts created above.
     unsafe {
         Gdi::DeleteObject(button_font);
         Gdi::DeleteObject(body_font);
@@ -13636,9 +11798,6 @@ fn paint_narrow_card(hdc: Gdi::HDC, rc: Rect, dpi: i32, st: &UiState, l: &CardLa
     }
 }
 
-/// Narrow Settings: bar, pinned title, scrollable 48px body rows. The last row
-/// never paints under the status bar: any row at/below `status_top` is
-/// skipped (scroll-reached, not overlapped).
 fn paint_narrow_settings(hdc: Gdi::HDC, rc: Rect, dpi: i32, st: &UiState, l: &SettingsLayout) {
     let sc = |v: i32| scale_px(dpi, v);
     let (cw, _ch) = (rc.right - rc.left, rc.bottom - rc.top);
@@ -13834,8 +11993,6 @@ fn paint_narrow_settings(hdc: Gdi::HDC, rc: Rect, dpi: i32, st: &UiState, l: &Se
         }
         let _ = theme_done;
     }
-    // CARD PRESETS: the same toggles and State segments the wide Card panel
-    // paints, reusing their ids and styles so clicks and saved choices match.
     for b in &l.btns {
         if designer_field_for_button(b.id).is_none() && card_preset_for_button(b.id).is_none() {
             continue;
@@ -13873,7 +12030,6 @@ fn paint_narrow_settings(hdc: Gdi::HDC, rc: Rect, dpi: i32, st: &UiState, l: &Se
     }
     paint_status_bar(hdc, l.status, dpi, st, fmt_left, status_font);
 
-    // SAFETY: fonts created above.
     unsafe {
         Gdi::DeleteObject(button_font);
         Gdi::DeleteObject(cap_font);
@@ -13899,12 +12055,6 @@ fn paint_settings_card(hdc: Gdi::HDC, rc: Rect, dpi: i32, st: &UiState) {
     paint_narrow_settings(hdc, rc, dpi, st, &l);
 }
 
-/// `paintCardView` (`go\window.go:3078`). The media composition: brand art,
-/// the exact body lines Discord receives, and a focusable synopsis affordance
-/// whose hover/focus tooltip carries the complete stored note. The compact
-/// composition drops the chrome band and labels; the wide composition centres
-/// the content and enlarges the art/title.
-/// Wall-clock milliseconds for the preview time strip.
 fn preview_now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -13912,9 +12062,6 @@ fn preview_now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-/// The shared preview model for the current Card view: the composed (and
-/// designer-filtered) activity, the complete local synopsis when the synopsis
-/// field is on, and the resolved runtime for the time strip.
 fn card_preview_model(st: &UiState) -> (SurfacePreview, bool) {
     let (act, have) = st.preview_activity();
     let synopsis = if st.designer.synopsis {
@@ -13928,9 +12075,6 @@ fn card_preview_model(st: &UiState) -> (SurfacePreview, bool) {
     (model, have)
 }
 
-/// One clean cover tile: the decoded artwork plus its hairline, never a branded
-/// mark, badge or status glyph (owner decision 2026-10-28). The caller only
-/// reaches this with a decoded image; a missing cover collapses the slot.
 fn paint_cover(hdc: Gdi::HDC, rc: Rect, dpi: i32, cover: Option<&crate::artwork::Cover>) {
     use windows_sys::Win32::Graphics::GdiPlus as gp;
     let sc = |v: i32| scale_px(dpi, v);
@@ -13944,11 +12088,6 @@ fn paint_cover(hdc: Gdi::HDC, rc: Rect, dpi: i32, cover: Option<&crate::artwork:
     stroke_round_rect_w(hdc, rc, COL_BORDER, sc(R_TILE), sc(STROKE_HAIR));
 }
 
-/// How many result rows the picker viewport can show: the visible fraction of
-/// the list, so the scroll offset has something to clamp against. Pure, so the
-/// paint, the hit test and the wheel share one capacity. `dpi` scales the
-/// geometry; the hit test and the paint pass the same dpi, so pixels and
-/// targets share one table.
 fn picker_capacity(l: &CardLayout, dpi: i32) -> usize {
     let sc = |v: i32| scale_px(dpi, v);
     if l.picker_results.bottom <= l.picker_results.top {
@@ -13965,8 +12104,6 @@ fn picker_capacity(l: &CardLayout, dpi: i32) -> usize {
     (((l.picker_results.bottom - top - reserve) / row_h).max(0) as usize).min(4)
 }
 
-/// The last scroll offset that still shows a full viewport. Pure, so the wheel
-/// and the tests clamp against the same range the paint reads.
 fn picker_max_top(count: usize, capacity: usize) -> usize {
     if capacity == 0 {
         return 0;
@@ -13974,12 +12111,6 @@ fn picker_max_top(count: usize, capacity: usize) -> usize {
     count.saturating_sub(capacity.min(count.max(1)))
 }
 
-/// The visible result rows of the picker overlay. The paint and the hit test
-/// read this one table, so a painted row and a clickable row cannot drift.
-/// `top` is the scrolled viewport offset; only the visible band is returned so
-/// a row can never paint underneath the list's own actions, and every row
-/// stays reachable by scrolling `top` through `0..=picker_max_top`. `dpi`
-/// must be the same dpi the layout and the paint use.
 fn picker_row_rects(l: &CardLayout, count: usize, top: usize, dpi: i32) -> Vec<Rect> {
     let sc = |v: i32| scale_px(dpi, v);
     if count == 0 || l.picker_results.bottom <= l.picker_results.top {
@@ -14005,10 +12136,6 @@ fn picker_row_rects(l: &CardLayout, count: usize, top: usize, dpi: i32) -> Vec<R
         .collect()
 }
 
-/// The result row under `(x, y)`, or `None`. Returns the absolute candidate
-/// index (`top` + viewport position), so a scrolled row still resolves to the
-/// record it shows. Reads only `picker_row_rects` with the same `dpi` the
-/// layout and the paint use.
 fn picker_result_at(
     l: &CardLayout,
     picker: &crate::search::MediaPicker,
@@ -14029,9 +12156,6 @@ fn picker_result_at(
         .map(|pos| top + pos)
 }
 
-/// The one-field editor. It paints the query left-aligned with a caret at the
-/// end, and the placeholder when empty. It is not a stock edit control, so the
-/// main window's custom paint path still owns every visible pixel.
 fn paint_picker_field(
     hdc: Gdi::HDC,
     rc: Rect,
@@ -14128,10 +12252,6 @@ fn paint_picker_field(
     }
 }
 
-/// The result overlay: a raised panel with one clean row per candidate, the
-/// selected row lit, and a one-line instruction. It never paints over the
-/// picker band, so the field and the explicit Movie/TV choice stay live while
-/// results are open.
 fn paint_picker_results(
     hdc: Gdi::HDC,
     l: &CardLayout,
@@ -14249,8 +12369,6 @@ fn paint_picker_results(
     }
 }
 
-/// The narrow time strip: a 4px track, the elapsed fraction in white, and the
-/// two labels under it. Used by the profile and Activity surfaces.
 fn paint_preview_timer(
     hdc: Gdi::HDC,
     rect: Rect,
@@ -14309,9 +12427,6 @@ fn paint_preview_timer(
     );
 }
 
-/// The member-list surface: the documented `Watching <title>` line under the
-/// member name, the details/state echo, and a progress line. The placement is
-/// the inferred mock, not a Discord pixel contract.
 #[allow(clippy::too_many_arguments)]
 fn paint_member_surface(
     hdc: Gdi::HDC,
@@ -14434,8 +12549,6 @@ fn paint_member_surface(
     }
 }
 
-/// The profile/expanded-card surface: banner, identity, then the activity block
-/// with the cover, `Watching <title>`, the two body lines and the time strip.
 #[allow(clippy::too_many_arguments)]
 fn paint_profile_surface(
     hdc: Gdi::HDC,
@@ -14568,9 +12681,6 @@ fn paint_profile_surface(
     }
 }
 
-/// The Activity-tab surface: the hero (cover + lines + time) and the complete
-/// local synopsis body. Discord has no synopsis field; this body never leaves
-/// Potflix.
 #[allow(clippy::too_many_arguments)]
 fn paint_activity_surface(
     hdc: Gdi::HDC,
@@ -15074,7 +13184,6 @@ fn paint_card_view(hdc: Gdi::HDC, rc: Rect, dpi: i32, st: &UiState) {
         );
     }
 
-    // SAFETY: fonts created above are deleted here.
     unsafe {
         Gdi::DeleteObject(button_font);
         Gdi::DeleteObject(body_font);
@@ -15085,49 +13194,28 @@ fn paint_card_view(hdc: Gdi::HDC, rc: Rect, dpi: i32, st: &UiState) {
     }
 }
 
-/// `mainClassName` (`go\window.go:35`).
 pub const MAIN_CLASS_NAME: &str = "PotflixMainWnd";
 
 static UI: std::sync::LazyLock<Mutex<UiState>> =
     std::sync::LazyLock::new(|| Mutex::new(UiState::default()));
 
-/// The process-wide UI state the wndproc drives.
 pub fn ui() -> MutexGuard<'static, UiState> {
     UI.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// The app's poll-loop entry: prefetch whatever is playing now, so the "Fix
-/// match" list is already populated when the card opens. A repeated call for
-/// the same title|year|scope returns before any network.
 pub fn prefetch_now_playing() {
     ui().prefetch_now_playing();
 }
 
-/// Test-only seam: when armed, [`run_blocking_ui`] hands the action to this
-/// callback instead of opening the real modal (`SHBrowseForFolderW` /
-/// `MessageBoxW`) or shelling out. The callback runs at exactly the point the
-/// real blocking call would, so it can observe whether the process-wide `UI`
-/// mutex is free there.
 #[cfg(test)]
 static TEST_BLOCKING_PROBE: Mutex<Option<fn(BlockingUi)>> = Mutex::new(None);
 
-/// Test-only seam for the one blocking action NOT routed through
-/// [`run_blocking_ui`]: [`show_main_window`]'s `center_window`/`ShowWindow`
-/// step. When armed, the callback runs at that exact blocking point instead of
-/// making the Win32 calls, so a test can observe whether `UI` is free there.
 #[cfg(test)]
 static TEST_SHOW_PROBE: Mutex<Option<fn()>> = Mutex::new(None);
 
-/// Serializes the tests that drive the process-wide `UI` global through the
-/// real wndproc: they set `scan_active` and the shared snapshot on `ui()`,
-/// which any concurrent global-state test would observe mid-flight.
 #[cfg(test)]
 static UI_GLOBAL_SERIAL: Mutex<()> = Mutex::new(());
 
-/// Runs a [`BlockingUi`] action with `UI` RELEASED. Every arm either opens a
-/// modal dialog or makes a Win32 call that can pump/dispatch a message and
-/// re-enter `main_wnd_proc`; the guard must be dropped (never `ui()`) across
-/// that call, then re-taken only for the short, non-blocking apply step.
 fn run_blocking_ui(hwnd: HWND, action: BlockingUi) {
     #[cfg(test)]
     if let Some(probe) = *TEST_BLOCKING_PROBE
@@ -15189,27 +13277,18 @@ fn run_blocking_ui(hwnd: HWND, action: BlockingUi) {
                 let _ = open_external_url(&dir);
             }
         }
-        BlockingUi::HideWindow => {
-            // SAFETY: ShowWindow only hides the window.
-            unsafe {
-                crate::win32::ShowWindow(hwnd, crate::win32::SW_HIDE);
-            }
-        }
+        BlockingUi::HideWindow => unsafe {
+            crate::win32::ShowWindow(hwnd, crate::win32::SW_HIDE);
+        },
         BlockingUi::FixMatch => open_fix_match(),
     }
 }
 
-/// Pre-22000 fallback for the immersive dark caption: attribute 19 was
-/// `DWMWA_USE_IMMERSIVE_DARK_MODE` before it became 20 on Windows 11 build
-/// 22000. Best-effort like [`crate::win32::apply_dark_caption`]: returns the
-/// `DwmSetWindowAttribute` HRESULT for the proof, discarded by the caller.
 pub const DWMWA_DARK_MODE_FALLBACK_19: i32 = 19;
 
-/// Best-effort pre-22000 immersive-dark flag; returns the HRESULT.
 #[must_use]
 pub fn apply_dark_mode_fallback_19(hwnd: HWND) -> i32 {
     let value: u32 = 1;
-    // SAFETY: DWM copies the 4-byte value; the HRESULT needs no cleanup.
     unsafe {
         windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute(
             hwnd,
@@ -15220,10 +13299,6 @@ pub fn apply_dark_mode_fallback_19(hwnd: HWND) -> i32 {
     }
 }
 
-/// The one window style: a normal resizable caption window. `WS_THICKFRAME`
-/// and `WS_MAXIMIZEBOX` let the owner size the media card from its compact
-/// minimum to a maximized desktop; `WM_GETMINMAXINFO` below enforces the
-/// view-aware minimum.
 fn main_window_style() -> u32 {
     use windows_sys::Win32::UI::WindowsAndMessaging::{WS_MAXIMIZEBOX, WS_THICKFRAME};
     crate::win32::WS_CAPTION
@@ -15233,8 +13308,6 @@ fn main_window_style() -> u32 {
         | WS_MAXIMIZEBOX
 }
 
-/// The outer track minimum for the current view at `dpi`: the Card view can
-/// shrink to the compact media row; Main/Settings keep their full stack.
 fn min_track_size(view: View, dpi: i32) -> (i32, i32) {
     let (cw, ch) = if view == View::Card {
         (CARD_MIN_W, CARD_MIN_H)
@@ -15247,7 +13320,6 @@ fn min_track_size(view: View, dpi: i32) -> (i32, i32) {
         right: scale_px(dpi, cw),
         bottom: scale_px(dpi, ch),
     });
-    // SAFETY: AdjustWindowRectEx only writes the rect.
     unsafe {
         windows_sys::Win32::UI::WindowsAndMessaging::AdjustWindowRectEx(
             &mut r,
@@ -15259,13 +13331,11 @@ fn min_track_size(view: View, dpi: i32) -> (i32, i32) {
     (r.right - r.left, r.bottom - r.top)
 }
 
-/// `createMainWindow` (`go\window.go:284`).
 pub fn create_main_window() -> Result<(), String> {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         AdjustWindowRectEx, CreateWindowExW, RegisterClassExW, WNDCLASSEXW,
     };
     set_live_theme(app_support::config::load_config().effective_theme());
-    // SAFETY: COM init for the folder picker; a failure is non-fatal.
     unsafe {
         crate::win32::OleInitialize(std::ptr::null());
     }
@@ -15358,7 +13428,6 @@ pub fn create_main_window() -> Result<(), String> {
     Ok(())
 }
 
-/// `showMainWindow` (`go\window.go:346`).
 pub fn show_main_window() {
     let (hwnd, needs_center) = {
         let mut st = ui();
@@ -15383,7 +13452,6 @@ pub fn show_main_window() {
     if needs_center {
         center_window(hwnd);
     }
-    // SAFETY: ShowWindow/UpdateWindow/SetForegroundWindow only affect `hwnd`.
     unsafe {
         crate::win32::ShowWindow(hwnd, crate::win32::SW_SHOW);
         crate::win32::UpdateWindow(hwnd);
@@ -15391,7 +13459,6 @@ pub fn show_main_window() {
     }
 }
 
-/// `centerWindow` (`go\window.go:360`).
 pub fn center_window(hwnd: HWND) {
     use windows_sys::Win32::Foundation::RECT;
     let mut rc = RECT {
@@ -15400,7 +13467,6 @@ pub fn center_window(hwnd: HWND) {
         right: 0,
         bottom: 0,
     };
-    // SAFETY: read-only geometry queries + a MoveWindow.
     unsafe {
         if crate::win32::GetWindowRect(hwnd, &mut rc) == 0 {
             return;
@@ -15421,7 +13487,6 @@ pub fn center_window(hwnd: HWND) {
     }
 }
 
-/// `mouseXY` (`go\window.go:3442`).
 #[must_use]
 pub fn mouse_xy(lparam: usize) -> (i32, i32) {
     let x = (lparam & 0xFFFF) as u16 as i16;
@@ -15429,17 +13494,11 @@ pub fn mouse_xy(lparam: usize) -> (i32, i32) {
     (i32::from(x), i32::from(y))
 }
 
-/// Whether WM_CLOSE hides to the tray instead of closing for real.
 #[must_use]
 pub fn wm_close_hides_to_tray(close_to_tray: bool, tray_added: bool) -> bool {
     close_to_tray && tray_added
 }
 
-/// `mainWndProc` (`go\window.go:380`).
-///
-/// # Safety
-/// Called by the OS as the window procedure for `MAIN_CLASS_NAME`; `hwnd` must be
-/// the live main window handle passed at class registration.
 pub unsafe extern "system" fn main_wnd_proc(
     hwnd: HWND,
     msg: u32,
@@ -15624,7 +13683,6 @@ pub unsafe extern "system" fn main_wnd_proc(
     unsafe { crate::win32::DefWindowProcW(hwnd, msg, wparam, lparam) }
 }
 
-/// `trackMouseLeave` (`go\window.go:1735`).
 fn track_mouse_leave(hwnd: HWND) {
     let mut tm = crate::win32::TrackMouseEventMirror {
         cb_size: std::mem::size_of::<crate::win32::TrackMouseEventMirror>() as u32,
@@ -15632,7 +13690,6 @@ fn track_mouse_leave(hwnd: HWND) {
         hwnd_track: hwnd as usize,
         dw_hover_time: 0,
     };
-    // SAFETY: struct is live for the call (same ABI as TRACKMOUSEEVENT).
     unsafe {
         crate::win32::TrackMouseEvent(
             std::ptr::from_mut(&mut tm)
@@ -15649,8 +13706,6 @@ mod tests {
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
     use std::time::Duration;
 
-    /// Reduced motion stops the stripe without hiding the busy state: the
-    /// phase helper is pure so the timer and this test read the same rule.
     #[test]
     fn reduced_motion_holds_the_progress_stripe() {
         assert_eq!(progress_phase_after_tick(3, true), 4);
@@ -15659,11 +13714,6 @@ mod tests {
         assert_eq!(progress_phase_after_tick(0, false), 0);
     }
 
-    /// The control boundary is `brand::EDGE_CONTROL`, not the decorative
-    /// hairline and not the retained `EDGE` value (2.86:1 on the narrow card):
-    /// it clears the 3:1 non-text gate on all six surfaces, including that
-    /// card. Borders are not in `themed`'s surface remap, so both themes read
-    /// identically. Every measured ratio is printed below.
     #[test]
     fn control_border_clears_the_nontext_gate() {
         assert_eq!(crate::brand::EDGE_CONTROL, rgb(0x75, 0x79, 0x83));
@@ -15863,8 +13913,6 @@ mod tests {
         }
     }
 
-    /// The action grid is ONE grid: equal columns, one column gap, one row gap,
-    /// all six actions on it, and exactly one primary control.
     #[test]
     fn action_grid_is_one_grid() {
         for dpi in [96, 120, 144, 192] {
@@ -15898,9 +13946,6 @@ mod tests {
         }
     }
 
-    /// The tab strip is a segmented control: two equal segments spanning the
-    /// content width, contiguous, in the strip band -- not the incumbent's two
-    /// bare right-aligned text links.
     #[test]
     fn tab_strip_is_a_segmented_control() {
         for dpi in [96, 120, 144, 192] {
@@ -16284,10 +14329,6 @@ mod tests {
         assert!(!st.on_settings_key_down(NULL, VK_ESCAPE));
     }
 
-    /// Approved narrow: no scope row and no artwork toggle. The Card is one
-    /// query field, one Search, one result list, hero Fix, pinned Apply and
-    /// Change filters; fields/presets moved to Settings CARD and never
-    /// appear on the Card.
     #[test]
     fn card_list_actions_are_tab_stops_with_advanced_closed() {
         let closed = card_focus_order_for(false, true, true);
@@ -16361,17 +14402,11 @@ mod tests {
         );
         let want = card_focus_order_for(state.advanced, state.has_selection, state.can_apply);
         let hwnd = std::ptr::null_mut();
-        // Tab direction is stated, never sniffed: the plain `on_settings_key_down`
-        // wrapper takes it from `shift_held()`, which reads the live OS key state
-        // through `GetKeyState` (this crate's test threads own no message queue),
-        // so one stray Shift turns every step into a reverse cycle.
         let mut walk = vec![0];
         for _ in 0..want.len() {
             st.on_settings_key_down_ex(hwnd, VK_TAB, false);
             walk.push(st.focus_id);
         }
-        // The reverse cycle that stray Shift produced, deterministically: from
-        // the unfocused ring the walk enters at the tail and runs backwards.
         let mut backwards = want.clone();
         backwards.reverse();
         let mut rev_walk = vec![0];
@@ -16415,9 +14450,6 @@ mod tests {
         for id in [BTN_REPORT, BTN_CLOSE, BTN_SETTINGS, BTN_CARD] {
             assert!(main_focus_order().contains(&id), "missing {id}");
         }
-        // The narrow Card still carries no preset row. Settings now offers the
-        // Card Presets section at every size, so its static order includes the
-        // State segments; runtime order filters them by availability.
         assert!(
             !card_focus_order().contains(&card_state_button(0)),
             "narrow Card carries no preset row"
@@ -16434,16 +14466,12 @@ mod tests {
             !card_focus_order().contains(&BTN_ADVANCED),
             "narrow Card carries no Change-filters control"
         );
-        // Settings lays out exactly the five surviving rows.
         for id in [BTN_DISCORD, BTN_CLOSE, BTN_STARTUP, BTN_CLEAR_CACHE] {
             assert!(
                 settings_focus_order().contains(&id),
                 "surviving Settings row {id} is a Tab stop"
             );
         }
-        // The focus order IS the visible rect table: hidden wiring rects
-        // (empty) are keyboard/Esc-only and never Tab stops. The Card pair is
-        // the playing shape (hero Fix present); the idle shape omits it.
         for (order, ids) in [
             (
                 main_focus_order(),
@@ -16454,9 +14482,6 @@ mod tests {
                     .collect::<Vec<i32>>(),
             ),
             (
-                // Folder buttons are Settings Tab stops with no narrow-layout
-                // rect (the MEDIA FOLDERS layout removal stands), so the
-                // rect-table equality covers the laid-out stops only.
                 settings_focus_order()
                     .into_iter()
                     .filter(|id| ![BTN_ADD, BTN_REMOVE, BTN_SCAN, BTN_REFRESH].contains(id))
@@ -16498,7 +14523,6 @@ mod tests {
             b.sort_unstable();
             assert_eq!(a, b, "focus order and rect table disagree");
         }
-        // Idle: no Fix, so the visible table is the static order minus Fix.
         {
             let idle = compute_card_layout(
                 MAIN_CLIENT_W,
@@ -16565,12 +14589,10 @@ mod tests {
         assert_eq!(move_focus(0, 1, &[]), 0);
     }
 
-    /// `Rect` has no `PartialEq` (it is a byte-exact ABI mirror); compare fields.
     fn rect_same(a: Rect, b: Rect) -> bool {
         a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom
     }
 
-    /// sRGB channel (0-255) to linear light (WCAG 2.1 relative luminance).
     fn lin(c: u32) -> f64 {
         let s = c as f64 / 255.0;
         if s <= 0.04045 {
@@ -16580,7 +14602,6 @@ mod tests {
         }
     }
 
-    /// WCAG 2.1 contrast ratio of two `rgb()` COLORREFs, darkest-first.
     fn contrast(a: u32, b: u32) -> f64 {
         let lum = |c: u32| {
             0.2126 * lin(c & 0xFF) + 0.7152 * lin((c >> 8) & 0xFF) + 0.0722 * lin((c >> 16) & 0xFF)
@@ -16593,12 +14614,6 @@ mod tests {
         (hi + 0.05) / (lo + 0.05)
     }
 
-    /// Every text-on-background pair in the palette, computed from the actual
-    /// `rgb()` constants (WCAG 2.1; AA body text needs 4.5:1, large/disabled
-    /// 3:1). Prints the ratios so the proof carries the numbers, not just the
-    /// verdict. Approved accent `#E5343F` measures ~4.29:1 white-on-red: the
-    /// Search/Apply 13px semibold controls clear the 4.0 UI-control floor and
-    /// the 3:1 non-text gate, not the old 4.5 body gate.
     #[test]
     fn palette_contrast() {
         let pairs = [
@@ -16616,23 +14631,16 @@ mod tests {
             println!("contrast {name} = {r:.2}:1 (floor {floor})");
             assert!(r >= floor, "{name} = {r:.2}:1, below {floor}:1");
         }
-        // The contrast fix the palette comment records: pure white beats
-        // `COL_TEXT` on the brand red.
         assert!(contrast(COL_ON_ACCENT, COL_ACCENT) > contrast(COL_TEXT, COL_ACCENT));
     }
 
-    /// The scroll clamp is exact: `list_top` never exceeds the last full
-    /// viewport, the card keeps full height while scrolled, and the thumb is
-    /// empty exactly when the list fits.
     #[test]
     fn scroll_clamp_and_thumb() {
         for dpi in [96, 144] {
-            // Fits: no scrollbar, no offset.
             let l = compute_layout_total(2, MAIN_CLIENT_W, MAIN_CLIENT_H, dpi, 0);
             assert!(!l.scrolled(), "dpi {dpi}: 2 rows must not scroll");
             assert_eq!(l.list_top, 0);
             assert!(rect_same(l.thumb, Rect::default()));
-            // Overflow: clamped to the last viewport, thumb present.
             let full = compute_layout_total(40, MAIN_CLIENT_W, MAIN_CLIENT_H, dpi, 0);
             assert!(full.scrolled(), "dpi {dpi}: 40 rows must scroll");
             assert!(full.list_capacity >= 1);
@@ -16655,9 +14663,6 @@ mod tests {
         }
     }
 
-    /// `scroll_list` is a no-op outside the Main list and on a null window;
-    /// hover clears when the viewport moves (needs a live window, so only the
-    /// no-op halves are pinned here -- movement is proved by the captures).
     #[test]
     fn scroll_list_noops() {
         let mut st = UiState::default();
@@ -16668,30 +14673,20 @@ mod tests {
         assert_eq!(st.scroll_top, 0);
     }
 
-    /// The Main list's keyboard selection core: clamped at both ends, nothing
-    /// selected lands on row 0, an empty list stays unselected, a list shorter
-    /// than the viewport never steps past its own last row, and a shrunk list
-    /// clamps the stale selection to the surviving rows.
     #[test]
     fn folder_list_selection_core() {
-        // Both ends clamp.
         assert_eq!(step_sel_row(0, 3, -1), 0);
         assert_eq!(step_sel_row(2, 3, 1), 2);
         assert_eq!(step_sel_row(1, 3, 1), 2);
         assert_eq!(step_sel_row(1, 3, -1), 0);
-        // Nothing selected: the first step lands on row 0.
         assert_eq!(step_sel_row(-1, 3, -1), 0);
         assert_eq!(step_sel_row(-1, 3, 1), 0);
-        // Home/End.
         assert_eq!(edge_sel_row(3, false), 0);
         assert_eq!(edge_sel_row(3, true), 2);
-        // Empty list: no row to select.
         assert_eq!(step_sel_row(-1, 0, 1), -1);
         assert_eq!(step_sel_row(0, 0, -1), -1);
         assert_eq!(edge_sel_row(0, false), -1);
         assert_eq!(edge_sel_row(0, true), -1);
-        // A list shorter than the visible rows: the viewport could show more,
-        // but the selection ends are the LIST's ends.
         let l = compute_layout(&dirs(2), MAIN_CLIENT_W, MAIN_CLIENT_H, 96);
         assert!(
             l.list_capacity > 2,
@@ -16701,16 +14696,12 @@ mod tests {
         assert_eq!(step_sel_row(1, 2, 1), 1);
         assert_eq!(step_sel_row(0, 2, -1), 0);
         assert_eq!(edge_sel_row(2, true), 1);
-        // A shrunk list clamps the selection (the refreshDirList guard).
         assert_eq!(clamp_sel_row(2, 1), 0);
         assert_eq!(clamp_sel_row(2, 0), -1);
         assert_eq!(clamp_sel_row(-1, 3), -1);
         assert_eq!(clamp_sel_row(1, 3), 1);
     }
 
-    /// The handler wiring: Up/Down/Home/End drive the Main selection and take
-    /// the button focus with them; Settings/Card never touch it; a shrunk list
-    /// clamps it through the same guard `refresh_dir_list` runs.
     #[test]
     fn folder_list_keyboard_navigation() {
         let mut st = UiState::default();
@@ -16729,23 +14720,17 @@ mod tests {
         assert_eq!(st.sel_row, 2);
         assert!(st.on_settings_key_down_ex(NULL, VK_HOME, false));
         assert_eq!(st.sel_row, 0);
-        // The Settings and Card views ignore the Main selection.
         for view in [View::Settings, View::Card] {
             st.cur_view = view;
             assert!(st.on_settings_key_down_ex(NULL, VK_DOWN, false));
             assert_eq!(st.sel_row, 0, "{view:?} must not move the Main selection");
         }
-        // A shrunk list clamps the stale selection.
         st.cur_view = View::Main;
         st.sel_row = 2;
         st.sel_row = clamp_sel_row(st.sel_row, 1);
         assert_eq!(st.sel_row, 0);
     }
 
-    /// Enter on the list opens the selected folder through the same shell path
-    /// the pointer uses (`BlockingUi::OpenFolder`, stashed so the wndproc runs
-    /// `ShellExecuteW` with `UI` released) and never a Remove; with no
-    /// selection, or with a button focused, Enter keeps its old meaning.
     #[test]
     fn enter_opens_selected_folder() {
         let mut st = UiState::default();
@@ -16755,13 +14740,10 @@ mod tests {
         assert_eq!(st.pending_blocking, Some(BlockingUi::OpenFolder));
         assert_eq!(st.sel_row, 1);
         assert_eq!(st.ui_dirs.len(), 3, "open is read-only");
-        // No selection: Enter stays the focused-control key, and with nothing
-        // focused it is inert.
         st.pending_blocking = None;
         st.sel_row = -1;
         assert!(!st.on_settings_key_down_ex(NULL, VK_RETURN, false));
         assert_eq!(st.pending_blocking, None);
-        // A focused button keeps Enter, so Add/Scan/Remove stay reachable.
         st.focus_id = BTN_ADD;
         assert!(st.on_settings_key_down_ex(NULL, VK_RETURN, false));
         assert_eq!(st.pending_blocking, Some(BlockingUi::AddDir));
@@ -16796,16 +14778,10 @@ mod tests {
         assert!(st.scan_active);
     }
 
-    /// Recorded from INSIDE the substituted blocking call.
     static BLOCKING_PROBE_RAN: AtomicBool = AtomicBool::new(false);
     static BLOCKING_PROBE_UI_UNLOCKED: AtomicBool = AtomicBool::new(false);
     static BLOCKING_PROBE_ACTION: Mutex<Option<BlockingUi>> = Mutex::new(None);
 
-    /// Stands in for whatever real modal / Win32 blocking call an action would
-    /// make (`SHBrowseForFolderW`, `MessageBoxW`, `GetOpen/SaveFileNameW`,
-    /// `ShellExecuteW`, `ShowWindow`). Runs at the exact point the real call
-    /// would pump the queue and re-enter `main_wnd_proc`: if a `UI` guard is
-    /// held there, `try_lock` fails (non-blocking, so no hang).
     fn blocking_probe(action: BlockingUi) {
         BLOCKING_PROBE_UI_UNLOCKED.store(UI.try_lock().is_ok(), Ordering::SeqCst);
         *BLOCKING_PROBE_ACTION
@@ -16814,7 +14790,6 @@ mod tests {
         BLOCKING_PROBE_RAN.store(true, Ordering::SeqCst);
     }
 
-    /// `show_main_window`'s substituted `center_window`/`ShowWindow` step.
     static SHOW_PROBE_RAN: AtomicBool = AtomicBool::new(false);
     static SHOW_PROBE_UI_UNLOCKED: AtomicBool = AtomicBool::new(false);
 
@@ -16823,19 +14798,11 @@ mod tests {
         SHOW_PROBE_RAN.store(true, Ordering::SeqCst);
     }
 
-    /// How a route reaches its action through the REAL dispatcher.
     #[derive(Clone, Copy)]
     enum Drive {
-        /// A mouse click: `WM_L_BUTTON_DOWN`+`WM_L_BUTTON_UP` on a button.
         Btn { view: View, btn: i32 },
     }
 
-    /// Every fixed blocking action, with the real route that reaches it.
-    /// The folder actions (AddDir/OpenFolder) left with the folder feature on
-    /// 2026-11-03; their routes are gone with the controls. The unrouted
-    /// library actions (Clear index, Export, Import, Open log) left Settings
-    /// the same day: their rows are gone, so no click can reach them, and the
-    /// guard release they relied on is still proven by the surviving routes.
     const ROUTES: &[(&str, Drive, BlockingUi)] = &[
         (
             "HideWindow ('Close to tray' button)",
@@ -16863,34 +14830,18 @@ mod tests {
         ),
     ];
 
-    /// One route's observation, recorded from inside its blocking call.
     struct Obs {
         ran: bool,
         unlocked: bool,
         action: Option<BlockingUi>,
     }
 
-    /// Pack a client `(x, y)` pair as a mouse `lParam`.
     fn mouse_lparam(x: i32, y: i32) -> isize {
         (((y as u32) & 0xFFFF) << 16 | ((x as u32) & 0xFFFF)) as isize
     }
 
     #[test]
     fn blocking_actions_run_outside_ui_guard_all_routes() {
-        // FALSIFIABLE regression test for the re-entrant `UI` deadlock. It
-        // drives the REAL dispatcher end to end for EVERY fixed blocking
-        // action: it creates the actual main window so the real `main_wnd_proc`
-        // is installed, then routes each action through `SendMessageW` into that
-        // wndproc - mouse `WM_L_BUTTON_UP` -> `release_at` ->
-        // `do_button_action`/`do_settings_action` -> `run_blocking_ui`, and the
-        // keyboard route via `WM_KEYDOWN`/`VK_RETURN`. `show_main_window` (the
-        // one action with no dispatcher route) is driven directly. Every modal
-        // / Win32 blocking call is substituted by `TEST_BLOCKING_PROBE` (or
-        // `TEST_SHOW_PROBE`), whose callback records whether `UI.try_lock()`
-        // SUCCEEDS *from inside the blocking call*. Re-introducing the bug
-        // (holding the guard across `run_blocking_ui`) makes `try_lock` fail ->
-        // this test fails. A per-route watchdog (bounded `recv_timeout`) turns a
-        // pre-fix HANG into a failure.
         let _ui_serial = UI_GLOBAL_SERIAL
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -16917,18 +14868,11 @@ mod tests {
                         st.pressed_x = -1;
                         st.ui_dirs.clear();
                         st.sel_row = -1;
-                        // The picker route needs a live item: without it the
-                        // Card action refuses with the idle reason and the
-                        // blocking path is never exercised.
                         app_support::config::set_live_now_playing(None);
                         match drive {
                             Drive::Btn { view, btn } => {
                                 st.cur_view = view;
                                 if view == View::Card && btn == BTN_FIX_MATCH {
-                                    // The repair row exists only while a result
-                                    // is selected, so the route seeds one: the
-                                    // affordance is a row in the list, not a peer
-                                    // of the query field.
                                     st.picker.candidates = vec![metadata::Candidate {
                                         kind: metadata_core::types::Kind::SERIES,
                                         title: "Show".to_string(),
@@ -16954,19 +14898,13 @@ mod tests {
                                         },
                                     ));
                                 }
-                                if view == View::Settings {
-                                    // Rows below the fold are reachable by
-                                    // scrolling: bring the driven row into the
-                                    // viewport through the shared offset, or
-                                    // the press/release lands on chrome and the
-                                    // blocking path is never exercised.
-                                    if let Some(l) = st.layout_settings(hwnd)
-                                        && let Some(rc) = l.settings_btn(btn)
-                                    {
-                                        let need = (rc.bottom - l.status.top).max(0);
-                                        if need > 0 {
-                                            st.scroll_settings(hwnd, need);
-                                        }
+                                if view == View::Settings
+                                    && let Some(l) = st.layout_settings(hwnd)
+                                    && let Some(rc) = l.settings_btn(btn)
+                                {
+                                    let need = (rc.bottom - l.status.top).max(0);
+                                    if need > 0 {
+                                        st.scroll_settings(hwnd, need);
                                     }
                                 }
                             }
@@ -16988,7 +14926,6 @@ mod tests {
                                         (b.rc.left + b.rc.right) / 2,
                                         (b.rc.top + b.rc.bottom) / 2,
                                     );
-                                    // SAFETY: same thread -> synchronous WNDPROC.
                                     unsafe {
                                         crate::win32::SendMessageW(
                                             hwnd,
@@ -17016,7 +14953,6 @@ mod tests {
                     });
                     let _ = tx.send(obs);
                 }
-                // show/center: no dispatcher route, driven directly.
                 SHOW_PROBE_RAN.store(false, Ordering::SeqCst);
                 SHOW_PROBE_UI_UNLOCKED.store(false, Ordering::SeqCst);
                 show_main_window();
@@ -17025,7 +14961,6 @@ mod tests {
                     unlocked: SHOW_PROBE_UI_UNLOCKED.load(Ordering::SeqCst),
                     action: None,
                 }));
-                // SAFETY: same thread created the window.
                 unsafe {
                     crate::win32::DestroyWindow(hwnd);
                 }
@@ -17057,7 +14992,6 @@ mod tests {
             );
         }
         {
-            // Leave no route state on the process-wide UI for the next test.
             let mut st = ui();
             st.ui_dirs.clear();
             st.sel_row = -1;
@@ -17834,7 +15768,7 @@ mod tests {
                 for (p, elapsed, resolve, base) in &cases {
                     let text = scan_live_status_text(p, *elapsed, *resolve, *base, dpi, budget);
                     let Some(need) = measure_scan_status_width(dpi, &text) else {
-                        return; // no GDI DC: skip (the one native exception)
+                        return;
                     };
                     assert!(
                         need <= budget,
@@ -17879,16 +15813,11 @@ mod tests {
         );
     }
 
-    /// The status line is measured for fitting in exactly the font it paints:
-    /// both the measure path and the painter build from `status_font`, counted
-    /// per test thread. If either path grows its own face/size again (the old
-    /// "Segoe UI" measure drift), its build count for that path drops and this
-    /// fails.
     #[test]
     fn status_fit_measures_the_painted_font() {
         let before = STATUS_FONT_BUILDS.with(std::cell::Cell::get);
         let Some(_) = measure_scan_status_width(96, "fit me") else {
-            return; // no GDI DC: skip (the one native exception)
+            return;
         };
         assert!(
             STATUS_FONT_BUILDS.with(std::cell::Cell::get) > before,
@@ -17902,7 +15831,6 @@ mod tests {
             right: MAIN_CLIENT_W,
             bottom: MAIN_CLIENT_H,
         };
-        // SAFETY: a screen-compatible DC for the paint, deleted after.
         let dc = unsafe { Gdi::CreateCompatibleDC(std::ptr::null_mut()) };
         if dc.is_null() {
             return;
@@ -18114,9 +16042,6 @@ mod tests {
         assert!(st.status_text.contains(WANT));
     }
 
-    /// A failing filing is visible twice: the log line carries the cause (not
-    /// just the window-level message), and the status strip names the reason
-    /// while the prefilled URL is still offered to the open path.
     #[test]
     fn report_failure_logs_cause_and_names_reason_in_status() {
         const CAUSE: &str = "could not add label: 'needs-repair' not found";
@@ -18194,9 +16119,6 @@ mod tests {
         );
     }
 
-    /// The status strip: a filed issue shows its URL (also when a labelled
-    /// retry filed it), and a failed filing names the reason with the prefilled
-    /// URL still handed to the open path.
     #[test]
     fn report_status_shows_filed_url_or_failure_reason() {
         const FILED: &str = "https://github.com/nathwn12/potflix/issues/12";
@@ -18686,9 +16608,6 @@ mod tests {
         assert_eq!(preview_rows(&empty, true)[2], "State: ");
     }
 
-    /// The local tooltip keeps the full stored note while the Discord hover
-    /// slot stays empty on every lane; hover, focus and pin each reveal the
-    /// local tooltip.
     #[test]
     fn synopsis_tooltip_keeps_full_note_and_tracks_focus() {
         let mut st = UiState::default();
@@ -18806,8 +16725,6 @@ mod tests {
         assert_eq!(got_movie, want_movie);
     }
 
-    /// Picking a line under SERIES changes the composed preview immediately
-    /// while the MOVIE spec is untouched (and the reverse).
     #[test]
     fn card_per_kind_line_changes_preview() {
         let raw = "Show.S01E02.Pilot.1080p.mkv - PotPlayer".to_string();
@@ -18875,9 +16792,6 @@ mod tests {
         );
     }
 
-    /// Each live push re-derives the displayed kind: the recorded item for
-    /// that kind is previewed, and the layout lits the displayed kind's
-    /// preset spec.
     #[test]
     fn card_live_kind_drives_preview_and_lit() {
         let series_raw = "Show.S01E02.Pilot.1080p.mkv - PotPlayer".to_string();
@@ -18986,15 +16900,6 @@ mod tests {
         }
     }
 
-    /// Probe-compat for the removed manual toggle: `set_card_kind` drives the
-    /// derived kind directly (the app-crate preview probes still sweep both
-    /// slots through it) and never touches the stored config.
-    ///
-    /// NOTE: the no-persist proof below is the weaker one -- it compares the
-    /// loaded effective specs before and after, so a save that round-trips
-    /// byte-identical would pass unseen. It proves the shim performs no
-    /// observable persist through the config paths the view owns, not that it
-    /// performs no write at all.
     #[test]
     fn card_kind_probe_shim_is_view_only() {
         crate::test_env::EnvGuard::with_scratch("card-kind-probe", |_dir| {
@@ -19015,9 +16920,6 @@ mod tests {
         });
     }
 
-    /// Before the first live push there is no preview: `have == false` with
-    /// the exact placeholder rows (never a sample card). The first push
-    /// derives the displayed kind and the preview appears.
     #[test]
     fn card_missing_kind_has_no_preview() {
         let mut st = UiState::default();
@@ -19053,10 +16955,6 @@ mod tests {
         );
     }
 
-    /// The retired kind-toggle ids (50/51) dispatch to nothing through the
-    /// real card action and map to no preset. The reachable control (a State
-    /// preset still maps) proves the ids are inert because they are retired,
-    /// not because the whole action is a no-op.
     #[test]
     fn card_freed_kind_ids_are_inert() {
         let mut st = UiState::default();
@@ -19078,12 +16976,6 @@ mod tests {
         assert!(!st.preview_activity().1);
     }
 
-    /// The retired Details ids (30..33) dispatch to nothing through the real
-    /// card action: no Details button is laid out, focused, or hit-tested, so
-    /// no no-op control remains on the Card view. The reachable control (a
-    /// State preset still maps and is still laid out) proves the ids are
-    /// inert because the Details row is gone, not because the whole action is
-    /// a no-op.
     #[test]
     fn card_retired_details_ids_are_inert() {
         let mut st = UiState::default();
@@ -19167,12 +17059,6 @@ mod tests {
         );
     }
 
-    /// D4, red-capable: a matched series must never render as a movie.
-    /// The pre-fix predicate is reproduced inline -- the shipped v1 layout lit
-    /// the segments from `picker.movie` (user state) and the match path never
-    /// wrote the matched kind back -- so the first arm below fails against the
-    /// old rule and the second arm is the shipped rule: the SELECTED RECORD owns
-    /// the preview's kind; there is no scope control left to say otherwise.
     #[test]
     fn card_kind_never_renders_movie_for_a_series_match() {
         let cand = metadata::Candidate {
@@ -19194,7 +17080,7 @@ mod tests {
         );
         let mut st = UiState::default();
         st.cur_view = View::Card;
-        st.picker.filter = crate::search::KindFilter::Movies; // the user's filter
+        st.picker.filter = crate::search::KindFilter::Movies;
         st.picker.candidates = vec![cand];
         st.picker.open = true;
         assert!(st.select_candidate(0));
@@ -19232,10 +17118,6 @@ mod tests {
         }
     }
 
-    /// D5/D2, red-capable: at rest the window carries three payload controls or
-    /// fewer, exactly one search-like verb, and no repair affordance outside a
-    /// result list. The v1 composition is measured in the same test so the
-    /// threshold is shown discriminating, not merely asserted.
     #[test]
     fn advanced_disclosure_keeps_the_rest_state_at_three_controls() {
         for (cw, ch) in [(1180, 700), (463, 703)] {
@@ -19372,8 +17254,6 @@ mod tests {
         }
     }
 
-    /// Owner order: no dead-cache line under Clear metadata. The Settings
-    /// layout carries no such rect, no text id, and Clear metadata stays.
     #[test]
     fn no_dead_cache_line_in_settings() {
         let l = compute_settings_layout(MAIN_CLIENT_W, MAIN_CLIENT_H, 96, false, "turbo", "amoled");
@@ -19492,7 +17372,6 @@ mod tests {
         );
         assert!(got.contains("folders") && got.contains('/'));
         assert!(got.len() <= MAX_SCAN_STATUS_LEN, "len {}", got.len());
-        // Extreme int64-scale counts stay bounded and keep the suffix.
         let huge = Progress {
             keys_done: 1 << 60,
             keys_total: 1 << 60,
@@ -19740,9 +17619,6 @@ mod tests {
         assert!(scan_refresh_enabled(false));
     }
 
-    /// Owner order 2026-11-03: Scan speed has no Settings row. The layout
-    /// carries no scan segment and no SCAN caption; the profile still
-    /// persists through the settings core (covered in `settings::tests`).
     #[test]
     fn settings_scan_hit_test() {
         let l = compute_settings_layout(
@@ -19812,13 +17688,6 @@ mod tests {
         assert_eq!(mouse_xy(0x00C8_0064), (0x64, 0x00C8));
     }
 
-    /// The Scan/Refresh worker is real (`go\window.go:2661-2674`): with a fake
-    /// runner (no network) over a temp dir, `start_library_scan` invokes the
-    /// runner with options built from the configured dirs, the progress
-    /// callback publishes into the shared snapshot, and the UI-thread landing
-    /// clears `scan_active`/`scan_cancel` with a terminal line and honest
-    /// counters. Reverting the worker body to the stub leaves the runner
-    /// uninvoked and the snapshot empty, so this test goes red.
     #[test]
     fn library_scan_worker_runs_runner_and_lands_done() {
         let tmp = Scratch::new("libscan");
@@ -19912,14 +17781,6 @@ mod tests {
         assert_eq!(st.status_text, scan_done_text("Scan", &st.scan_stats));
     }
 
-    /// The `WM_APP_SCAN_PROGRESS` / `WM_APP_SCAN_DONE` arms publish the shared
-    /// snapshot before doing their existing work, driven through the REAL
-    /// `main_wnd_proc` against the process-wide `UI` global. This is the
-    /// real-path proof the headless `--selftest` cannot carry: a live scan
-    /// ends in `start_catch_up`, whose background thread performs live
-    /// provider lookups and writes the owner's real index/cache, so neither
-    /// `--selftest` nor `cargo test` may run the default runner. Assertions
-    /// cover the full terminal state, never the status line alone.
     #[test]
     fn scan_messages_land_through_real_wndproc() {
         let _ui_serial = UI_GLOBAL_SERIAL
@@ -19955,7 +17816,6 @@ mod tests {
             };
             st.status_text = "Scan starting...".into();
         }
-        // SAFETY: scan arms touch no controls; NULL posts are no-ops.
         unsafe {
             main_wnd_proc(NULL, WM_APP_SCAN_PROGRESS, 0, 0);
         }
@@ -19997,7 +17857,6 @@ mod tests {
                 err: None,
             };
         }
-        // SAFETY: scan arms touch no controls; NULL posts are no-ops.
         unsafe {
             main_wnd_proc(NULL, WM_APP_SCAN_DONE, 0, 0);
         }
@@ -20032,12 +17891,6 @@ mod tests {
         }
     }
 
-    /// Driving a State preset through the real UI path publishes the new
-    /// effective specs to the live mirror: the regression test for the
-    /// Card-view-preset-needs-restart defect. It runs under a scratch config
-    /// root -- never the owner's real config -- with the shared env/mirror/
-    /// config serial held throughout; the guard restores the root and the
-    /// mirror on drop, panic-safe.
     #[test]
     fn card_preset_save_publishes_live_specs() {
         crate::test_env::EnvGuard::with_scratch("card-save-publish", |_dir| {
@@ -20054,10 +17907,6 @@ mod tests {
         });
     }
 
-    /// A failed Card-view preset save publishes nothing: the mirror keeps the
-    /// last good specs. The save is driven through the real UI path with a
-    /// reachable State preset; the retired Details id migrates at the config
-    /// seam instead, asserted separately below.
     #[test]
     fn card_preset_failed_save_publishes_nothing() {
         let mut env = crate::test_env::EnvGuard::scratch("card-save-fail");
@@ -20162,9 +18011,6 @@ mod tests {
         );
     }
 
-    /// A dotted release name leaves its year and quality tags in the resolver's
-    /// parse: the tail after the release year is not part of the title, and a
-    /// name the resolver repeats collapses.
     #[test]
     fn fix_match_prefill_drops_the_release_junk_tail() {
         let junk = "A.Silent.Voice.2016.1080p.BluRay.Opus2.0.H.265-LYS1TH3A.mkv";
@@ -20187,9 +18033,6 @@ mod tests {
         );
     }
 
-    /// A series docker that adds only release junk to the resolver's own show
-    /// yields the show, never the junk; a folder that is the only place the
-    /// show is named still supplies it.
     #[test]
     fn fix_match_prefill_series_prefers_the_resolvers_show_over_junk() {
         let path = format!(
@@ -20201,12 +18044,6 @@ mod tests {
         assert_eq!(fix_match_prefill_name(raw, &path), "Severance");
     }
 
-    /// Defect (2026-11-13): the picker's prefill kept the media file extension
-    /// as a search token. With `Night of the Living Dead (1968).wav` playing,
-    /// the field seeded `Night of the Living Dead wav (1968)` -- 35 characters,
-    /// one of them a word no provider carries. A trailing media extension is
-    /// stripped before the query is built, so the field seeds the 31-character
-    /// title instead.
     #[test]
     fn fix_match_prefill_drops_the_media_extension() {
         let prefill = fix_match_prefill_name("Night of the Living Dead (1968).wav - PotPlayer", "");
@@ -20412,10 +18249,6 @@ mod tests {
         }
     }
 
-    /// A headless dialog state: null window handles only. Never spawns (no
-    /// worker) and never paints; `apply_screen` on null handles is a Win32
-    /// no-op, so the outcome arms below run exactly as the wndproc drives
-    /// them.
     fn fix_headless_state(path: String, is_movie: bool) -> FixMatchState {
         FixMatchState {
             owner: NULL,
@@ -20954,31 +18787,20 @@ mod tests {
 
     #[test]
     fn fix_match_close_posts_no_thread_quit() {
-        // Every dialog close -- Cancel, the titlebar X (WM_CLOSE), Esc, Match,
-        // Refresh metadata, Use-automatic: they all funnel through
-        // `DestroyWindow`, which is the `dialog_exists == false` row here --
-        // must exit ONLY the modal loop and post NO thread quit for the app's
-        // main loop (`tray::message_loop`).
         for dialog_exists in [true, false] {
             let (exit, repost) = fix_match_pump_step(dialog_exists, false, false);
             assert_eq!(exit, !dialog_exists, "dialog_exists={dialog_exists}");
             assert!(!repost, "a dialog close must never repost a quit");
         }
-        // A `GetMessageW` error still ends the loop, quietly.
         assert_eq!(fix_match_pump_step(true, false, true), (true, false));
         assert_eq!(fix_match_pump_step(false, false, true), (true, false));
     }
 
     #[test]
     fn fix_match_foreign_quit_is_reposted_for_app_exit() {
-        // A thread quit already in the queue (`GetMessageW` returning 0) is
-        // never the dialog's: the loop exits but hands the quit back, so the
-        // app's own Exit path still ends the process.
         assert_eq!(fix_match_pump_step(true, true, false), (true, true));
         assert_eq!(fix_match_pump_step(false, true, false), (true, true));
         assert_eq!(fix_match_pump_step(true, true, true), (true, true));
-        // A live dialog with a real message keeps pumping (all close routes
-        // exit via the dialog-gone row above, never here).
         assert_eq!(fix_match_pump_step(true, false, false), (false, false));
     }
 
@@ -21016,7 +18838,6 @@ mod tests {
         assert_eq!(fix_match_button_style(FM_ID_CANCEL), BTN_SUBTLE);
         assert_eq!(fix_match_button_style(FM_ID_USE_TEXT), BTN_TEXT);
         assert_eq!(fix_match_button_style(FM_ID_AUTO), BTN_TEXT);
-        // Match is the single accent primary.
         let accents = [
             FM_ID_SEARCH,
             FM_ID_MATCH,
@@ -21250,8 +19071,6 @@ mod tests {
         }
     }
 
-    /// Approved narrow (460x680) and wide (1180x700+) keep controls inside;
-    /// tiny 270px heights keep flags + horizontal fit, vertical may scroll.
     #[test]
     fn card_compact_and_wide_fit_inside_the_client() {
         for (cw, ch) in [(480, 270), (1440, 900), (360, 270)] {
@@ -21399,16 +19218,11 @@ mod tests {
         assert_eq!(sstyle_of(BTN_CARD), BTN_TEXT);
     }
 
-    /// One pixel of a top-down 32bpp BGRA buffer as a Windows `COLORREF`
-    /// (`0x00BBGGRR`), the byte order `brand`'s palette constants use.
     fn pixel_at(px: &[u8], w: i32, x: i32, y: i32) -> u32 {
         let i = ((y as usize) * (w as usize) + (x as usize)) * 4;
         u32::from(px[i]) << 16 | u32::from(px[i + 1]) << 8 | u32::from(px[i + 2])
     }
 
-    /// A deterministic 24bpp BMP fixture for the real paint-path test. It is a
-    /// solid non-background blue, not a placeholder glyph: the test proves the
-    /// decoder drew the supplied bytes, not that the app invented a tile.
     fn solid_bmp(width: i32, height: i32, b: u8, g: u8, r: u8) -> Vec<u8> {
         let stride = (width * 3 + 3) & !3;
         let pixel_bytes = (stride * height) as usize;
@@ -21438,16 +19252,11 @@ mod tests {
         out
     }
 
-    /// Paint the current view through the production paint path into a 32bpp
-    /// top-down DIB and return its BGRA pixels. No window, no global `UI` lock:
-    /// the caller passes the state, so the render is exactly `paint_view`.
     fn paint_offscreen(w: i32, h: i32, dpi: i32, st: &UiState) -> Vec<u8> {
         use windows_sys::Win32::Graphics::Gdi::{
             BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection,
             DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, ReleaseDC, SelectObject,
         };
-        // SAFETY: DC/bitmap created and released within this call; the pixels are
-        // copied out before the bitmap is deleted.
         unsafe {
             let screen = GetDC(std::ptr::null_mut());
             let mem = CreateCompatibleDC(screen);
@@ -21456,7 +19265,7 @@ mod tests {
             let mut info: BITMAPINFO = std::mem::zeroed();
             info.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
             info.bmiHeader.biWidth = w;
-            info.bmiHeader.biHeight = -h; // top-down: row 0 is the top.
+            info.bmiHeader.biHeight = -h;
             info.bmiHeader.biPlanes = 1;
             info.bmiHeader.biBitCount = 32;
             info.bmiHeader.biCompression = BI_RGB;
@@ -21494,10 +19303,6 @@ mod tests {
         }
     }
 
-    /// Owner regression (2026-10-28, tightened 2026-10-29): the preview's media
-    /// image is clean -- no Potflix `P` mark, no FILM/SERIES badge, no status
-    /// glyph over the art -- and absent artwork collapses instead of painting a
-    /// blank tile that the wire calls a poster.
     #[test]
     fn preview_media_tile_carries_no_icon_or_badge_ink() {
         let run = Action {
@@ -21569,11 +19374,6 @@ mod tests {
         }
     }
 
-    /// Owner direction 2026-10-29 (docs\history\WORKSPACE-PHASE.md): one title query field
-    /// carrying an optional year in the same field. The parse is the input
-    /// contract the picker's provider search receives; a trailing 19xx/20xx
-    /// token is the year, a bare year is a year-only query, everything else is
-    /// the title. Unicode titles pass through unchanged.
     #[test]
     fn unified_query_parses_title_and_optional_year() {
         for (input, title, year) in [
@@ -21611,11 +19411,6 @@ mod tests {
         );
     }
 
-    /// Owner visual-failure repair (2026-10-29): the unified title/year query
-    /// and the explicit Movie/TV choice live in the main Card workspace's
-    /// first viewport, not only inside the Fix match dialog. The same pure
-    /// parse contract stays the input: a title alone, or a title with a
-    /// trailing year.
     #[test]
     fn main_card_workspace_exposes_the_picker_in_its_first_viewport() {
         for (cw, ch) in [(1180, 700), (460, 680), (390, 844), (480, 270)] {
@@ -21672,9 +19467,6 @@ mod tests {
         );
     }
 
-    /// The picker worker publishes asynchronously; the real UI thread applies
-    /// it from `WM_APP_PICKER_DONE`. Tests drive that same production
-    /// completion entry point until the worker has published (bounded).
     fn drive_picker_job(st: &mut UiState) {
         for _ in 0..400 {
             st.on_picker_job_done();
@@ -21761,16 +19553,6 @@ mod tests {
         }
     }
 
-    /// Blocker 1, red-capable: a cold launch with no player opens the SEARCH
-    /// surface, not the library. The launch rule is the production one
-    /// (`cold_open_view` / `open_cold_view_with`); with a player the shipped
-    /// Main landing is unchanged. At rest the search surface carries exactly
-    /// one field, one Search and no apply/repair control.
-    /// Visual blocker (2026-10-29): at the 1180x700 workspace the Activity
-    /// surface's title must be whole. The old paint wrapped
-    /// `Watching Dune: Prophecy` at the display face inside a 40px band and cut
-    /// the second line, which reads as a corrupt title rather than a name.
-    /// Red when the title's ink reaches the band's clip edges.
     #[test]
     fn wide_activity_title_paints_whole_without_clipping() {
         let mut st = UiState::default();
@@ -21908,10 +19690,6 @@ mod tests {
         assert_eq!(st.cur_view, View::Main);
     }
 
-    /// The empty state's preview surfaces: no title means no synopsis body and
-    /// no "No synopsis for this title." boilerplate, and every surface says
-    /// `Nothing to preview` instead of painting a blank panel. A selected
-    /// record is the opposite state and must not be confused with it.
     #[test]
     fn empty_preview_surfaces_say_nothing_to_preview() {
         let mut st = UiState::default();
@@ -21962,10 +19740,6 @@ mod tests {
         );
     }
 
-    /// The pick arming rule, end to end through the production transitions: an
-    /// auto-highlight is not a choice, an explicit pick is, and the same record
-    /// arriving in a NEW result set is a highlight again -- it cannot arm Apply
-    /// without a fresh pick.
     #[test]
     fn a_pick_does_not_survive_a_query_edit_scope_change_or_new_search() {
         let cand = Candidate {
@@ -22030,10 +19804,6 @@ mod tests {
         );
     }
 
-    /// Blocker 1, red-capable, end to end through the production transitions:
-    /// cold open with NO player -> type -> Search -> select a row -> the object
-    /// card and the preview are composed from the SELECTED RESOLVED RECORD, and
-    /// the surface says in words that nothing was sent.
     #[test]
     fn no_player_search_select_previews_locally_and_never_claims_live() {
         let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -22101,9 +19871,6 @@ mod tests {
         assert!(!st.picker.busy);
     }
 
-    /// Approved pinning: Apply is always laid out at the panel bottom (disabled
-    /// until a row is picked); hero Fix is in the hero only while a title is
-    /// playing. Honesty is the enabled style, not presence.
     #[test]
     fn apply_to_playing_title_exists_only_with_a_player_and_a_selection() {
         let base = CardLayoutState {
@@ -22208,9 +19975,6 @@ mod tests {
         assert!(idle.card_btn(BTN_FIX_MATCH).is_none());
     }
 
-    /// The field cap: exactly 128 scalar values, a visible counter, a refused
-    /// 129th character that says why, and a paste that clips at the cap instead
-    /// of silently producing a different title.
     #[test]
     fn picker_query_is_capped_with_a_visible_counter() {
         let mut st = UiState::default();
@@ -22250,9 +20014,6 @@ mod tests {
         assert!(st.picker.query.is_empty());
     }
 
-    /// Empty, year-only and provider-failure are three distinct, explicit
-    /// states: none of them runs a search, none of them panics, and the failure
-    /// keeps the query so a retry needs no retyping.
     #[test]
     fn empty_year_only_and_provider_failure_states_are_explicit() {
         let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -22299,10 +20060,6 @@ mod tests {
         assert!(!st.preview_is_live() && st.preview_object().is_none());
     }
 
-    /// The stream is visible: a batch that lands while the job is still running
-    /// opens the list and reports the running count. The failure this pins: the
-    /// old one-shot finish left the overlay blank until the last provider
-    /// answered.
     #[test]
     fn streamed_search_shows_rows_before_the_job_finishes() {
         let go = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -22349,10 +20106,6 @@ mod tests {
         assert!(!st.picker.busy && st.picker.open);
     }
 
-    /// A pick is a target while the list still streams: `card_picker_match`
-    /// must pass the busy flag and stop only at the player check. The latch
-    /// then advances the generation, so every later batch of that search is
-    /// stale and cannot repopulate the list over it.
     #[test]
     fn a_pick_latches_mid_stream_and_late_batches_are_discarded() {
         let _env = crate::test_env::EnvGuard::scratch("picker-latch-window");
@@ -22402,10 +20155,6 @@ mod tests {
         assert!(!st.picker.open, "the latch closed the list");
     }
 
-    /// Universal search: no segment maps anywhere. The removed scope ids
-    /// (85/81/82/87/88) are not actionable and change no filter, and every
-    /// card search runs both chains (filter `All`) with no row filtered out
-    /// by scope — anime and regular rows share one list.
     #[test]
     fn no_scope_segment_selects_a_filter_and_every_search_runs_both_chains() {
         let mut st = UiState::default();
@@ -22457,10 +20206,6 @@ mod tests {
         );
     }
 
-    /// A season folder keeps the SEASON default even when the folder really
-    /// holds episode siblings: a season latch is still a series latch, and
-    /// latching the whole show would apply one season's record to every other
-    /// season folder.
     #[test]
     fn a_season_folder_keeps_the_season_default_even_with_episode_siblings() {
         crate::test_env::EnvGuard::with_scratch("scope-default", |dir| {
@@ -22489,8 +20234,6 @@ mod tests {
         });
     }
 
-    /// The chain: the painted result row carries title, year and kind, and the
-    /// mixed search's rows come back in the merge order the row index selects.
     #[test]
     fn mixed_result_rows_carry_title_year_and_kind() {
         let (title, sub) = fix_match_row_lines(&office_series());
@@ -22508,8 +20251,6 @@ mod tests {
         assert_eq!(fix_match_row_lines(&c).0, "Dune");
     }
 
-    /// The main-workspace query is a real editable field, not a painted label:
-    /// typed characters and backspace drive the one canonical picker model.
     #[test]
     fn picker_field_types_and_backspaces_in_the_main_workspace() {
         let mut st = UiState::default();
@@ -22525,9 +20266,6 @@ mod tests {
         assert!(!st.on_card_char('x' as u32), "only the field takes text");
     }
 
-    /// Owner visual-failure repair (2026-10-29): an absent poster URL must not
-    /// reserve and paint a blank `poster` tile. The cover slot is present only
-    /// when a real image can be drawn.
     #[test]
     fn absent_artwork_collapses_instead_of_a_blank_poster_tile() {
         let act = Activity {
@@ -22543,9 +20281,6 @@ mod tests {
         );
     }
 
-    /// The search result overlay is a real paint path, not just a model: a
-    /// candidate row must appear over the preview stage and its painted chip
-    /// must differ from the canvas behind it.
     #[test]
     fn picker_overlay_paints_a_candidate_row_in_the_main_workspace() {
         let mut st = UiState::default();
@@ -22586,11 +20321,6 @@ mod tests {
         );
     }
 
-    /// The result row must be tall enough for the cover thumb it paints. The
-    /// thumb is a fixed 32x48; a row shorter than that lets the NEXT row's
-    /// fill paint over the previous thumb's bottom edge, so the tile loses its
-    /// rounded bottom clip and its artwork is cut while the last row's tile is
-    /// whole -- one column, two shapes, which reads as a rendering bug.
     #[test]
     fn every_picker_row_contains_its_cover_thumb() {
         for dpi in [96, 120, 144, 192] {
@@ -22631,9 +20361,6 @@ mod tests {
         }
     }
 
-    /// With Advanced open the picker viewport holds one row at the default
-    /// 462x712 client, while the status says "3 matches": every candidate must
-    /// still resolve through the production hit test, scrolled into view.
     #[test]
     fn advanced_open_picker_list_keeps_three_rows_reachable_at_default_client() {
         let l = compute_card_layout_state(
@@ -22677,11 +20404,6 @@ mod tests {
         }
     }
 
-    /// A finished live stream and its cache replay paint identical rows: the
-    /// stored answer uses the same ranking the streamed batches merge through,
-    /// so provider and order agree whatever leg answered first -- and the
-    /// finish invalidates a late batch instead of reopening the list over the
-    /// final count.
     #[test]
     fn live_stream_and_cache_replay_agree_and_finish_invalidates_late_batches() {
         fn frieren(provider: &str, id: &str, title: &str) -> metadata::Candidate {
@@ -22768,9 +20490,6 @@ mod tests {
         cache_off();
     }
 
-    /// The Card paints a match as `Title (Year)`, so the one-field parse
-    /// inverts exactly that: parenthesized, comma and colon suffixes (with or
-    /// without the space) and full-width digits all yield the typed year.
     #[test]
     fn title_year_parses_card_rendered_forms() {
         for (input, title, year) in [
@@ -22797,11 +20516,6 @@ mod tests {
         }
     }
 
-    /// Settings scrolls: the below-fold tail is unreachable at offset 0 and
-    /// reachable after scrolling, and paint, hit test and focus share the one
-    /// `settings_scroll` offset (wheel/PgDn/End move it; focus reveal keeps it).
-    /// The slimmed Settings fits its five rows above the status bar at rest:
-    /// every surviving control hits inside the client with no scroll.
     #[test]
     fn settings_scroll_reaches_below_fold_controls() {
         let (cw, ch, dpi) = (MAIN_CLIENT_W, MAIN_CLIENT_H, 96);
@@ -22835,8 +20549,6 @@ mod tests {
         let _ = raw;
     }
 
-    /// A row straddling `status_top` paints and hits only above it: the
-    /// clipped band is returned, the status bar itself never hits.
     #[test]
     fn straddling_row_neither_paints_nor_hits_in_status() {
         let status_top = 600;
@@ -22878,8 +20590,6 @@ mod tests {
         );
     }
 
-    /// At the supported-minimum clients Apply stays inside the client above
-    /// the status bar instead of sliding below the fold.
     #[test]
     fn narrow_footer_stays_inside_small_clients() {
         for (cw, ch) in [(360, 270), (460, 360)] {
@@ -22918,8 +20628,6 @@ mod tests {
         }
     }
 
-    /// A button-up with no matching press activates nothing: the picker keeps
-    /// its selection, and an unrelated press never fires the release point.
     #[test]
     fn release_without_press_activates_nothing() {
         let mut st = UiState::default();
@@ -22956,9 +20664,6 @@ mod tests {
         assert_eq!(st.advanced_open, !was, "the paired click fires");
     }
 
-    /// The Fix-match dialog keeps the row the user clicked when a new batch
-    /// lands: the picked key survives a batch that still carries it (instead
-    /// of reselecting index 0) and drops only when the row is gone.
     #[test]
     fn fix_match_keeps_picked_row_across_batches() {
         fn cand(provider: &str, id: &str, title: &str) -> Candidate {
@@ -23015,8 +20720,6 @@ mod tests {
         );
     }
 
-    /// The Card's synopsis affordance is a real control (hoverable, clickable,
-    /// focusable) and a Settings body row is reachable and visibly hovered.
     #[test]
     fn synopsis_affordance_and_settings_hover_are_reachable() {
         let l = compute_card_narrow(
@@ -23084,16 +20787,9 @@ mod tests {
         );
     }
 
-    /// Owner visual-failure repair (2026-10-29): with real image bytes in the
-    /// cover cache, the production paint path must show those pixels in the
-    /// art rect. The supplied fixture is a solid blue BMP, so the centre pixel
-    /// is an independent oracle: a blank tile or an overlay glyph cannot match.
-    /// No network is touched; the bytes are seeded through the cache seam.
     #[test]
     fn preview_paints_supplied_cover_bytes_without_a_blank_tile() {
-        // Lock order: TEST_CACHE_SERIAL first, then ENV_SERIAL.
         let _cache_guard = arm_cache();
-        // ENV_SERIAL is second; never take it before the cache serial.
         crate::test_env::EnvGuard::with_scratch("cover-paint", |dir| {
             const URL: &str = "https://example.com/dune-cover.bmp";
             crate::artwork::put_cached(URL, &solid_bmp(64, 96, 0x32, 0x64, 0xC8)).unwrap();
@@ -23145,10 +20841,6 @@ mod tests {
                 "the decoded cover pixels did not reach the art rect: {got:#08x}"
             );
 
-            // Clear metadata while this preview is live. The blob must survive,
-            // and the post-clear hook must rebuild the picker rows from the
-            // playing title: no manual Search click may stand between the
-            // confirm and a painted poster.
             let now = app_support::config::NowPlaying {
                 raw_title: "Dune.Part.Two.2024.1080p.mkv - PotPlayer".to_string(),
                 path: dir
@@ -23196,8 +20888,6 @@ mod tests {
             );
             let (after, _) = card_preview_model(&st);
             assert!(after.art, "the live preview's cover survives the clear");
-            // The re-seeded result list now overlays the preview stage. Close
-            // it for this one frame so the card's own cover pixel is sampled.
             st.picker.open = false;
             let after_px = paint_offscreen(cw, ch, 96, &st);
             assert_eq!(
@@ -23210,9 +20900,6 @@ mod tests {
                 st.picker.candidates[0].provider, "tvmaze",
                 "the post-clear hook re-seeded rows without a manual Search"
             );
-            // Only the narrow card paints cover thumbs in result rows; the
-            // wide overlay is text-only. Sample that production narrow paint
-            // with the same presets-aware table the picker itself reads.
             let (pw, ph) = (462, 712);
             let state = st.card_layout_state();
             let presets = st.presets_context();
@@ -23244,10 +20931,6 @@ mod tests {
         });
     }
 
-    /// The picker's explicit Movie/TV choice (owner direction 2026-10-29)
-    /// replaces the filename/candidate derivation: it drives both the provider
-    /// search kind and the latch scope, and the layout carries the kind row
-    /// where the retired separate Year control used to sit.
     #[test]
     fn kind_choice_drives_search_and_latch_without_a_year_control() {
         let mut st = fix_headless_state(fix_series_path(), false);
@@ -23300,9 +20983,6 @@ mod tests {
         );
     }
 
-    /// Approved narrow + untouched wide: narrow keeps the hero/search/scope/
-    /// panel inside the client (tiny heights scroll the panel); wide keeps the
-    /// three disjoint surfaces.
     #[test]
     fn designer_layout_never_clips_at_workspace_and_phone_sizes() {
         for (cw, ch, want_wide) in [
@@ -23464,16 +21144,6 @@ mod tests {
         }
     }
 
-    /// QA wide item: the wide workspace at **1180x760** -- 60 px taller than the
-    /// 1180x700 floor every existing gate pins. No size above the floor was
-    /// asserted anywhere, so a regression that only shows above it (a band
-    /// pinned to a 700-derived coordinate, a surface that stops growing, a
-    /// control that leaves the client) would have shipped unseen.
-    ///
-    /// Red when the wide branch is not taken at this size, when a control
-    /// leaves the client or two controls/surfaces intersect, when the extra
-    /// height does not reach the stage and the lower band, or when a presence
-    /// surface paints no panel at all.
     #[test]
     fn wide_workspace_at_1180x760_holds_every_control_and_paints_three_surfaces() {
         let (cw, ch) = (1180, 760);
@@ -23584,15 +21254,6 @@ mod tests {
         }
     }
 
-    /// Defect (2026-11-13): the wide object card dropped the runtime. The
-    /// narrow card renders `2021 · Film · 2h 35m`; the wide card formatted
-    /// `"{year} · {kind}"` on its own and rendered `2021 · Film`. Both cards now
-    /// read the one [`hero_meta_for`] formatter, so the runtime reaches the wide
-    /// surface at the same size as the narrow one.
-    ///
-    /// Red when the wide meta ink stops at the bare year and kind: the same
-    /// record painted with its runtime and painted without it then draws the
-    /// same pixels, and the meta's rightmost ink column does not move.
     #[test]
     fn wide_object_card_paints_the_runtime_beside_the_year_and_kind() {
         let (cw, ch) = (1180, 760);
@@ -23661,9 +21322,6 @@ mod tests {
         );
     }
 
-    /// One payload, three surfaces: the header, details and state are the same
-    /// strings on every surface; the synopsis body is local to the Activity
-    /// tab; the designer's off-fields disappear everywhere at once.
     #[test]
     fn preview_model_keeps_all_three_surfaces_in_lockstep() {
         let run = Action {
@@ -23779,8 +21437,6 @@ mod tests {
         }
     }
 
-    /// Runtime parsing and the preview clock: `\d+ min`, `Hh Mm`, `Hh`, and
-    /// `H:MM[:SS]`; paused counts up and holds the bar; no anchor hides it.
     #[test]
     fn hero_meta_and_version_derive_from_the_record() {
         assert_eq!(
@@ -23814,9 +21470,6 @@ mod tests {
         assert!(st.picker.searched);
     }
 
-    /// The status version keeps its 16px right inset and its `GetTextExtent`
-    /// width fits inside the inset rect at every DPI (the shipped clip was a
-    /// version touching the window's right edge).
     #[test]
     fn status_version_keeps_16px_inset_and_fits_at_every_dpi() {
         for dpi in [96, 120, 144, 168, 192, 224, 240, 288] {
@@ -23837,7 +21490,7 @@ mod tests {
             );
             assert!(rc.right > rc.left, "dpi {dpi}: the inset rect is non-empty");
             let Some(need) = measure_version_width(dpi) else {
-                return; // no GDI DC: skip (the one native exception)
+                return;
             };
             assert!(
                 need <= rc.right - rc.left,
@@ -23847,17 +21500,10 @@ mod tests {
         }
     }
 
-    /// Defect (2026-11-13): the wide status bar never painted the version. The
-    /// narrow bar ends `Ready … v1.2.1`; the wide bar drew `Ready` and nothing on
-    /// the right, because only the narrow painter called [`paint_status_version`].
-    /// Every bar now paints through [`paint_status_bar`], so a view cannot ship a
-    /// bar that forgets the version.
-    ///
-    /// Red when the version's inset rect carries no ink on the wide surface.
     #[test]
     fn every_status_bar_paints_the_version_wide_included() {
         let Some(need) = measure_version_width(96) else {
-            return; // no GDI DC: skip (the one native exception)
+            return;
         };
         assert!(need > 0, "the short version has a width: {need}px");
         let mut st = UiState::default();
@@ -23917,10 +21563,6 @@ mod tests {
         );
     }
 
-    /// The dark caption covers both DWM attributes: 20
-    /// (`DWMWA_USE_IMMERSIVE_DARK_MODE`) via `apply_dark_caption`, and the
-    /// pre-22000 fallback 19. The fallback FFI round-trips (a null HWND must
-    /// return an HRESULT, never crash); the HRESULT is quoted, not asserted.
     #[test]
     fn dark_caption_covers_20_with_19_fallback() {
         assert_eq!(crate::win32::DWMWA_USE_IMMERSIVE_DARK_MODE, 20);
@@ -23966,10 +21608,6 @@ mod tests {
         assert!(!preview_clock(&Activity::default(), 1_000_000, 600_000).timer);
     }
 
-    /// Approved narrow drops the Discord timer strip from the hero (status is
-    /// "Playing in PotPlayer"); the countdown lives in the model and the wide
-    /// surfaces. Pinned both ways at the phone size through the model, and
-    /// through the wide paint path for ink.
     #[test]
     fn narrow_preview_keeps_the_countdown_when_a_runtime_exists() {
         let now = preview_now_ms();
@@ -24111,11 +21749,6 @@ mod tests {
         );
     }
 
-    /// A designer toggle publishes to the live mirror and the Card preview
-    /// recomposes immediately: details/synopsis/timers disappear from the
-    /// composed activity, not just from a paint flag. Covers are always on:
-    /// there is no artwork toggle, and the preview keeps the art while the
-    /// other fields flip.
     #[test]
     fn designer_toggles_publish_and_recompose_the_preview() {
         let _serial = UI_GLOBAL_SERIAL
@@ -24163,8 +21796,6 @@ mod tests {
         presence::set_live_designer(presence::designer::DesignerSpec::default());
     }
 
-    /// Arm the in-memory search cache for one test and keep the serial guard
-    /// for its lifetime, so no unit test reads or writes the owner's file.
     fn arm_cache() -> std::sync::MutexGuard<'static, ()> {
         let guard = TEST_CACHE_SERIAL
             .lock()
@@ -24191,8 +21822,6 @@ mod tests {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
 
-    /// Wait (bounded) for the preload thread to publish through the production
-    /// `on_preload_done` entry point.
     fn drive_preload(st: &mut UiState) {
         for _ in 0..400 {
             st.on_preload_done();
@@ -24204,8 +21833,6 @@ mod tests {
         panic!("the preload worker never published");
     }
 
-    /// A complete cache hit is the whole answer: no provider call, the cached
-    /// rows on screen, and the status says so.
     #[test]
     fn a_complete_cache_hit_answers_search_with_no_provider_call() {
         let _guard = arm_cache();
@@ -24233,8 +21860,6 @@ mod tests {
         cache_off();
     }
 
-    /// A partial entry shows its rows at once and retries ONLY the failed
-    /// providers, never one that already answered.
     #[test]
     fn a_partial_cache_hit_shows_rows_and_retries_only_the_failed_providers() {
         let _guard = arm_cache();
@@ -24283,8 +21908,6 @@ mod tests {
         cache_off();
     }
 
-    /// The poll's prefetch fills the preload, and opening the card paints it
-    /// with no network wait.
     #[test]
     fn prefetch_preloads_the_playing_title_and_the_card_opens_populated() {
         let _guard = arm_cache();
@@ -24332,8 +21955,6 @@ mod tests {
         cache_off();
     }
 
-    /// The same title|year|scope is a cache hit: the next episode of the same
-    /// show never searches again.
     #[test]
     fn prefetch_of_the_next_episode_is_a_cache_hit() {
         let _guard = arm_cache();
@@ -24374,8 +21995,6 @@ mod tests {
         cache_off();
     }
 
-    /// A disabled cache returns before marking the key: the first poll of a
-    /// launch must not stop the later enabled poll from prefetching.
     #[test]
     fn a_disabled_cache_never_marks_the_key_done() {
         let _guard = arm_cache();
@@ -24402,8 +22021,6 @@ mod tests {
         cache_off();
     }
 
-    /// An empty preload leaves the list closed and clears the cancel, so the
-    /// next poll retries instead of hanging on a dead key.
     #[test]
     fn an_empty_preload_leaves_the_list_closed_and_can_retry() {
         let _guard = arm_cache();
@@ -24440,8 +22057,6 @@ mod tests {
         cache_off();
     }
 
-    /// A changed work cancels the old preload and drops the stale query, so
-    /// priming seeds the new title.
     #[test]
     fn a_changed_work_clears_the_stale_query_and_preloads_the_new_title() {
         let _guard = arm_cache();
@@ -24490,9 +22105,6 @@ mod tests {
         cache_off();
     }
 
-    /// A path change is a re-latch even when the work is unchanged: the next
-    /// episode keeps the show identity (one preload key, one search) and
-    /// re-seeds the card from its own file instead of staying consumed.
     #[test]
     fn the_next_episode_keeps_the_show_and_re_latches_its_own_file() {
         let _guard = arm_cache();
@@ -24544,8 +22156,6 @@ mod tests {
         cache_off();
     }
 
-    /// The Fix match dialog seeds from the playing file when the card's query
-    /// belongs to a different one.
     #[test]
     fn fix_match_seeds_from_the_playing_file_on_a_switch() {
         let raw = "Severance.S01E02.1080p.WEBRip.DS4K.AV1.DDP.5.1-dAV1nci.mkv - PotPlayer";
@@ -24576,8 +22186,6 @@ mod tests {
         );
     }
 
-    /// F3: the latch memo is invalidated by a store stamp change. A `None`
-    /// memo for a path must not survive a Fix match save for that path.
     #[test]
     fn latch_memo_invalidates_on_store_stamp_change() {
         const PATH: &str = r"M:\2SERIES\Show\Season 2\05.mkv";
@@ -24602,14 +22210,6 @@ mod tests {
         );
     }
 
-    // -- One-table click proof (owner-reported dead Settings/Card rows). -----
-    //
-    // Every test below takes its rect from the same layout the wndproc
-    // hit-tests, dispatches DOWN+UP at that rect's centre through the window's
-    // own click entry point (`click_layout`/`click_card_layout` ->
-    // `activate_focused` -> `do_settings_action`/`do_card_action`), and
-    // asserts the effect. A control that paints but has no effect fails here.
-
     fn settings_click_state() -> UiState {
         let mut st = UiState::default();
         st.cur_view = View::Settings;
@@ -24628,8 +22228,6 @@ mod tests {
             rc.right > rc.left && rc.bottom > rc.top,
             "settings id {id} has no hit rect"
         );
-        // Scroll the target into view through the shared offset first: a row
-        // below the fold is reachable by scrolling, never dead on arrival.
         let need = (rc.bottom - l.status.top).max(0);
         if need > 0 {
             assert!(
@@ -24669,9 +22267,6 @@ mod tests {
 
     #[test]
     fn media_folder_controls_are_gone_from_settings() {
-        // Owner order 2026-11-03: Potflix never scans a library, so the whole
-        // MEDIA FOLDERS group (add/scan/refresh/remove/report) is absent from
-        // the layout table, not merely hidden.
         let st = settings_click_state();
         let l = st.layout_settings_for(MAIN_CLIENT_W, MAIN_CLIENT_H, 96);
         for id in [BTN_ADD, BTN_SCAN, BTN_REFRESH, BTN_REMOVE, BTN_REPORT] {
@@ -24704,9 +22299,6 @@ mod tests {
         assert_eq!(st.close_to_tray, !before);
     }
 
-    /// The old removed rows stay gone (Clear index, Export, Import, Open log,
-    /// Scan speed). The Card Presets surface is now visible in Settings at
-    /// every size, and its toggles and State segments are Tab stops.
     #[test]
     fn removed_settings_controls_are_gone_from_settings() {
         let st = settings_click_state();
@@ -24754,8 +22346,6 @@ mod tests {
             l.labels.iter().all(|t| t.id != "settings.scan"),
             "settings still paints the SCAN SPEED caption"
         );
-        // The static order includes the Card Presets controls. Runtime order
-        // filters them by the current item's availability.
         let full = compute_settings_layout(
             MAIN_CLIENT_W,
             MAIN_CLIENT_H,
@@ -24834,9 +22424,6 @@ mod tests {
         set_live_theme(app_support::config::THEME_AMOLED);
     }
 
-    /// Scan speed has no Settings control any more: the profile still persists
-    /// and applies live through the settings core, but Settings offers no row
-    /// that could rebuild the default.
     #[test]
     fn click_settings_scan_segments_are_gone() {
         let st = settings_click_state();
@@ -24960,8 +22547,6 @@ mod tests {
         );
     }
 
-    /// Covers are always on: the artwork toggle (70) is gone from Settings
-    /// and from the click table, while the rest of the field toggles stay.
     #[test]
     fn artwork_toggle_is_gone_from_settings() {
         let st = settings_click_state();
@@ -24981,10 +22566,6 @@ mod tests {
         presence::set_live_designer(presence::DesignerSpec::default());
     }
 
-    /// The Card Presets toggles are visible in Settings and wired to the same
-    /// live DesignerSpec the wide Card panel uses. With no current item the
-    /// runtime layout still hides unavailable fields; the static table shows
-    /// the full sane-default shape.
     #[test]
     fn click_settings_field_toggles_are_visible_and_wired() {
         let l = compute_settings_layout(
@@ -25028,9 +22609,6 @@ mod tests {
         );
     }
 
-    /// Owner order 2026-11-03: Clear index, Export, Import and Open log have
-    /// no Settings row any more. Clear metadata is the one surviving library
-    /// action.
     #[test]
     fn click_settings_library_extras_are_gone() {
         let st = settings_click_state();
@@ -25063,9 +22641,6 @@ mod tests {
         assert_eq!(st.cur_view, View::Card);
     }
 
-    /// Universal search: the removed scope ids (85/82/81/87/88) are absent
-    /// from the Card layout and change no filter — every query runs both
-    /// chains under `All`.
     #[test]
     fn click_card_scope_ids_are_gone_and_change_no_filter() {
         let mut st = UiState::default();
@@ -25120,10 +22695,6 @@ mod tests {
         assert!(st.picker.open, "refused Apply never latches");
     }
 
-    /// Owner order 2026-11-03: the narrow Card carries no Change-filters
-    /// control. `BTN_ADVANCED` toggles state the narrow layout never exposes,
-    /// so the button is gone from the narrow table (the wide workspace keeps
-    /// its own Advanced disclosure).
     #[test]
     fn click_card_change_filters_is_gone_from_narrow() {
         let mut st = UiState::default();
@@ -25148,10 +22719,6 @@ mod tests {
         assert_eq!(st.cur_view, View::Settings);
     }
 
-    /// The bar tells the truth: a disconnected link never renders the old
-    /// "Discord connected" literal; a down link names the reason in one short
-    /// muted label; a healthy link shows no chrome at all. The link half reads
-    /// the same live mirror the publisher writes, never a constant.
     #[test]
     fn pill_names_the_down_link_never_a_healthy_one() {
         app_support::config::set_live_discord_up(false);
@@ -25188,8 +22755,6 @@ mod tests {
         assert_ne!(STATE_FOCUS, COL_ACCENT, "focus is never accent red");
         assert_ne!(STATE_FOCUS, COL_ACCENT_HOV);
     }
-
-    // ---- The wide Card's lane-aware Presets panel ----
 
     fn presets_movie_resolved() -> Resolved {
         Resolved {
@@ -25360,8 +22925,6 @@ mod tests {
             "no lane means no defaults claim"
         );
 
-        // A movie with no work synopsis and no playback anchor must not offer
-        // controls that would paint an empty tooltip or a fake timer.
         let mut bare = dune_movie();
         bare.synopsis.clear();
         st.set_local_preview(&bare);
@@ -25379,8 +22942,6 @@ mod tests {
 
     #[test]
     fn presets_offer_real_fields_and_keep_the_saved_preset() {
-        // A movie has no details line now, so Details is unavailable while
-        // the runtime, note, timers and saved State choice still are.
         app_support::config::set_live_now_playing(None);
         let mut st = UiState::default();
         st.cur_view = View::Card;
@@ -25389,7 +22950,6 @@ mod tests {
         st.toggle_designer_field(DesignerField::Details);
         presets_record_movie(&mut st);
         st.preload.rows = vec![dune_movie()];
-        // The wide layout reads the published live mirror, as the sender does.
         presence::set_live_designer(st.designer);
 
         let ctx = st.presets_context();

@@ -14,15 +14,10 @@ use crate::{
     Cancel, Error, Progress, ProgressFn, dedupe_key, fetch_all, file_exists, new_resolver,
 };
 
-/// `maxRepairAttempts` is how many failed lookups an entry gets before it is
-/// parked as needs_repair.
 pub(crate) const REPAIR_COOLDOWN: Duration = Duration::from_secs(6 * 60 * 60);
-/// `catchUpConcurrency` bounds concurrent lookups in the background worker.
 pub(crate) const CATCH_UP_CONCURRENCY: usize = 3;
-/// `catchUpCommitInterval` bounds how long an applied verdict sits uncommitted.
 pub(crate) const CATCH_UP_COMMIT_INTERVAL: Duration = Duration::from_secs(15);
 
-/// `CatchUpConfig` is one catch-up request.
 #[derive(Clone, Default)]
 pub struct CatchUpConfig {
     pub dirs: Vec<String>,
@@ -33,7 +28,6 @@ pub struct CatchUpConfig {
     pub ctx: Option<Cancel>,
 }
 
-/// `CatchUpStats` reports the worker's cumulative work.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CatchUpStats {
     pub passes: i64,
@@ -61,7 +55,6 @@ struct CatchUpInner {
     applied: i64,
 }
 
-/// One store's catch-up worker.
 pub struct CatchUp {
     mu: Mutex<CatchUpInner>,
 }
@@ -74,7 +67,6 @@ fn catch_live() -> std::sync::MutexGuard<'static, Option<HashMap<String, Arc<Cat
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// `StartCatchUp` ensures the catch-up worker for `cfg.index_path` is running.
 pub fn start_catch_up(cfg: CatchUpConfig, progress_cb: Option<ProgressFn>) -> Option<Arc<CatchUp>> {
     if cfg.index_path.is_empty() {
         return None;
@@ -126,7 +118,6 @@ pub fn start_catch_up(cfg: CatchUpConfig, progress_cb: Option<ProgressFn>) -> Op
 }
 
 impl CatchUp {
-    /// Blocks until the worker's current pass finishes.
     pub fn wait(&self) {
         let handle = self.mu.lock().unwrap().done.take();
         if let Some(h) = handle {
@@ -134,7 +125,6 @@ impl CatchUp {
         }
     }
 
-    /// The worker's cumulative counters.
     pub fn stats(&self) -> CatchUpStats {
         let inner = self.mu.lock().unwrap();
         CatchUpStats {
@@ -155,7 +145,6 @@ impl CatchUp {
         }
     }
 
-    /// One catch-up run.
     fn pass(&self, cancel: &Cancel) {
         let cfg = self.mu.lock().unwrap().cfg.clone();
         let idx = match shared_index(&cfg.index_path) {
@@ -395,7 +384,6 @@ impl CatchUp {
     }
 }
 
-/// `StopCatchUp` cancels the running pass for `index_path` and waits for it.
 pub fn stop_catch_up(index_path: &str) {
     let targets: Vec<Arc<CatchUp>> = {
         let guard = catch_live();
@@ -422,18 +410,11 @@ pub fn stop_catch_up(index_path: &str) {
     }
 }
 
-/// Whether the parser classifies a file as an extra rather than a metadata
-/// gap: its path sits under an extras leaf ("Featurettes", "Deleted Scenes",
-/// ...) or its rebuilt query is UNKNOWN (themes, filename-level extras, bare
-/// names with no usable folder context). The live poll path never fetches
-/// UNKNOWN kinds (`app\src\main.rs`), and providers will never answer for an
-/// extras leaf, so the repair path must not park either as needs-repair.
 pub(crate) fn is_extra(rec: &FileRecord) -> bool {
     metadata_core::context::under_extras_folder(&rec.path)
         || rec.query().kind == metadata::Kind::UNKNOWN
 }
 
-/// One metadata key's files for a pass.
 struct KeyAgg {
     query: metadata::Query,
     paths: Vec<String>,
@@ -441,7 +422,6 @@ struct KeyAgg {
     next_try: i64,
 }
 
-/// One pass's counters.
 #[derive(Default)]
 struct PassTally {
     files: i64,
@@ -475,17 +455,6 @@ impl PassTally {
 }
 
 impl Index {
-    /// Writes the needs-repair report for this index into
-    /// `<dir of indexPath>\inventory` and returns both report paths.
-    ///
-    /// The file partition is exact and needs no scan: `files = indexed =
-    /// resolved + needs_repair + extras + pinned + pending`. `extras` are the
-    /// rows the parser classifies as extras (`is_extra`): they never become
-    /// needs-repair. `pinned` is counted from `overrides` HERE, at inventory
-    /// time, so a latched file is counted once as pinned -- whatever else its
-    /// record says -- and never listed as needs-repair. `pending` is every
-    /// remaining file (still awaiting a verdict), and `needs_repair` equals
-    /// `entries.len()`.
     pub(crate) fn write_inventory(
         &self,
         index_path: &str,
@@ -544,7 +513,6 @@ impl Index {
         ))
     }
 
-    /// Writes one key's verdict onto every file record carrying it.
     pub(crate) fn apply_verdict(
         &self,
         key: &str,
@@ -595,7 +563,6 @@ impl Index {
     }
 }
 
-/// `WriteInventory` writes the on-demand needs-repair report.
 pub fn write_inventory(index_path: &str, app_version: &str) -> Result<(String, String), Error> {
     let idx = match shared_index(index_path) {
         Ok(ix) => ix,
@@ -608,10 +575,6 @@ pub fn write_inventory(index_path: &str, app_version: &str) -> Result<(String, S
     idx.write_inventory(index_path, app_version, &overrides)
 }
 
-/// Loads the latch store a pass (and its report) honours: the launcher's
-/// `%LOCALAPPDATA%\Potflix\overrides.json` ([`metadata::overrides::load`]).
-/// A malformed store is reported and treated as empty -- the caller carries on
-/// -- exactly as the store documents; the file is never rewritten here.
 fn load_overrides() -> metadata::overrides::Store {
     let path = override_store_path();
     match metadata::overrides::load_from(&path) {
@@ -626,9 +589,6 @@ fn load_overrides() -> metadata::overrides::Store {
     }
 }
 
-/// The store path [`load_overrides`] reads. Production honours the store's own
-/// default location; a test reads its fixture path, or -- with no fixture -- a
-/// path that never exists, so no test ever reads the owner's store.
 fn override_store_path() -> PathBuf {
     #[cfg(test)]
     {
@@ -647,9 +607,6 @@ fn override_store_path() -> PathBuf {
 #[cfg(test)]
 static OVERRIDES_PATH_TEST: Mutex<Option<PathBuf>> = Mutex::new(None);
 
-/// Installs (or clears) the fixture store path the next pass reads; returns
-/// the previous fixture. Module tests hold the shared test lock, so a fixture
-/// never leaks into a concurrent test.
 #[cfg(test)]
 pub(crate) fn set_overrides_path_for_test(path: Option<PathBuf>) -> Option<PathBuf> {
     std::mem::replace(
@@ -660,9 +617,6 @@ pub(crate) fn set_overrides_path_for_test(path: Option<PathBuf>) -> Option<PathB
     )
 }
 
-/// Applies the latch's verdict to one record, resolved from the store alone:
-/// `resolved`, never an attempt, no error, no cooldown. Returns whether the
-/// record changed; an already-clean resolved record is left untouched.
 fn apply_latch_verdict(idx: &Index, rec: &FileRecord, now: i64) -> bool {
     if rec.state == STATE_RESOLVED
         && rec.attempts == 0
@@ -685,7 +639,6 @@ fn is_cancelled_err(e: &metadata::Error) -> bool {
     matches!(e, metadata::Error::Cancelled(_))
 }
 
-/// The stored reason a lookup produced nothing usable.
 fn verdict_error(lerr: Option<&metadata::Error>, res: &metadata::Resolution) -> String {
     if let Some(e) = lerr {
         return e.message().to_string();
@@ -696,7 +649,6 @@ fn verdict_error(lerr: Option<&metadata::Error>, res: &metadata::Resolution) -> 
     "metadata found but empty (no title, cover or synopsis)".to_string()
 }
 
-/// Whether a resolution carries anything worth keeping.
 fn resolved_usable(r: &metadata::Resolution) -> bool {
     r.found
         && (!r.series.is_empty()
@@ -705,7 +657,6 @@ fn resolved_usable(r: &metadata::Resolution) -> bool {
             || !r.synopsis.is_empty())
 }
 
-/// Whether `path` lies under one of the configured roots.
 fn under_roots(roots: &[String], path: &str) -> bool {
     if roots.is_empty() {
         return true;

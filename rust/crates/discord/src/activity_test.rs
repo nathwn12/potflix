@@ -29,7 +29,6 @@ fn as_map<'a>(v: &'a Value, where_: &str) -> &'a Map<String, Value> {
         .unwrap_or_else(|| panic!("{where_} = {v}, want object"))
 }
 
-/// `args.activity` of a decoded command frame.
 fn activity_of(top: &Map<String, Value>) -> &Map<String, Value> {
     let args = as_map(&top["args"], "args");
     as_map(&args["activity"], "activity")
@@ -81,11 +80,6 @@ fn test_set_activity_payload() {
     want_keys("timestamps", ts, &["start"]);
     assert_eq!(ts["start"].as_i64(), Some(12345), "timestamps.start");
 
-    // Empty text is OMITTED, not sent as "" (Discord rejects an empty large_text
-    // with code 4000). The caller set a small image and no resolvable artwork,
-    // so no asset field has a value: no `assets` key at all. A caller-set small
-    // icon must never reach the wire, and the branded `logo` is never a
-    // missing-art fallback.
     assert!(
         !a.contains_key("assets"),
         "a caller-set small icon or a branded fallback reached the wire: {a:?}"
@@ -95,9 +89,6 @@ fn test_set_activity_payload() {
 
 #[test]
 fn test_set_activity_text_present_when_non_empty() {
-    // The wire object omits empty large text but must still carry non-empty
-    // large text when a caller sets it. Small text is never carried, even when
-    // set: the pristine card has no status icon slot.
     let p = new_activity(&Activity {
         details: "Show".to_string(),
         state: "S1 E2".to_string(),
@@ -123,8 +114,6 @@ fn test_set_activity_text_present_when_non_empty() {
 
 #[test]
 fn test_large_image_https_honored_verbatim() {
-    // An https LargeImage is honored verbatim in the wire JSON. The caller also
-    // sets SmallImage, which must not appear: no icon keys on the wire.
     const ART: &str = "https://static.tvmaze.com/uploads/images/medium_portrait/1/2.jpg";
     let got = wire_json(&Activity {
         details: "Show".to_string(),
@@ -141,9 +130,6 @@ fn test_large_image_https_honored_verbatim() {
 
 #[test]
 fn test_large_image_missing_or_invalid_sends_no_image() {
-    // Empty or non-http(s) LargeImage sends NO image: the branded `logo` is
-    // never a missing-art fallback (owner decision 2026-10-28). The caller's
-    // small icon must not keep the assets object alive either.
     for img in [
         "",
         "logo",
@@ -177,7 +163,6 @@ fn test_large_image_missing_or_invalid_sends_no_image() {
         !bare.contains("logo"),
         "branded fallback on the wire: {bare}"
     );
-    // http (non-s) is also honored verbatim, and still with no small icon.
     const HTTP_ART: &str = "http://example.com/cover.jpg";
     let got = wire_json(&Activity {
         details: "Show".to_string(),
@@ -198,10 +183,6 @@ fn test_large_image_missing_or_invalid_sends_no_image() {
     );
 }
 
-/// Discord rejects `large_image` longer than 300 chars (`code=4000`), which a
-/// Kitsu-signed Backblaze URL can exceed. The wire composer must omit the
-/// over-budget image entirely (no branded fallback), never truncate it and
-/// never emit the oversized field.
 #[test]
 fn test_large_image_over_300_is_omitted() {
     let long_art = format!("https://example.com/{}", "x".repeat(400));
@@ -325,10 +306,6 @@ fn test_set_activity_paused_start_only_no_end() {
 
 #[test]
 fn test_wire_json_mapping() {
-    // The Netflix-style card on the exact wire object: header `name`, two body
-    // lines (`details`, `state`), brand text, and no buttons/party/secrets - and
-    // no small icon keys. Callers still set SmallImage/SmallText; the wire drops
-    // them.
     let cases: Vec<(&str, Activity, &str)> = vec![
         (
             "movie",
@@ -440,8 +417,6 @@ fn test_clear_activity_is_null() {
 
 #[test]
 fn test_wire_json_buttons_always_omitted() {
-    // Pristine card: even fully valid buttons never reach the wire - the field is
-    // omitted, not sent as null or [].
     let got = wire_json(&Activity {
         details: "Show".to_string(),
         state: "S1 E2".to_string(),
@@ -477,10 +452,6 @@ fn test_wire_json_buttons_always_omitted() {
     }
 }
 
-/// The clean-card proof: a full playing card with every legacy field set (icons,
-/// texts, buttons) serializes to exactly the pristine object - header, two body
-/// lines, time bar, brand text - with no buttons key and no small_image/small_text
-/// keys anywhere.
 #[test]
 fn test_wire_json_pristine_golden() {
     let got = wire_json(&Activity {
@@ -506,10 +477,6 @@ fn test_wire_json_pristine_golden() {
     }
 }
 
-/// Owner regression (2026-10-28): the payload header is the media title -- the
-/// client renders `Watching <title>` -- so it can never read `Watching Potflix`,
-/// and a card whose artwork did not resolve sends NO assets at all: no `logo`
-/// fallback standing in for the poster, and no status icon over the art.
 #[test]
 fn test_header_is_the_media_title_and_missing_art_sends_no_assets() {
     let movie = wire_json(&Activity {

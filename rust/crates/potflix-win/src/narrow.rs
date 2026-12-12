@@ -7,11 +7,6 @@ use super::{
 };
 use crate::win32;
 
-/// The narrow result meta, built from the record only: no provider names.
-///
-/// Series: `Anime series · 2022 · 10 episodes` (or `TV series · …`);
-/// movie: `Anime movie · 2022` / `Film · 2022`. Zero year dropped, zero
-/// episodes dropped, singular handled.
 #[must_use]
 pub fn result_meta(kind_is_movie: bool, anime: bool, year: i32, episodes: i32) -> String {
     let kind_word = if kind_is_movie {
@@ -32,10 +27,6 @@ pub fn result_meta(kind_is_movie: bool, anime: bool, year: i32, episodes: i32) -
     s
 }
 
-/// The narrow hero meta, built from the record only: the episode marker never
-/// appears for a movie. Movies show the runtime (`2024 · Film · 2h 46m`);
-/// series show the episode code (`2024 · Anime series · S02E01`,
-/// `2024 · Series · S02E01`). Zero year dropped, empty detail dropped.
 #[must_use]
 pub fn hero_meta(
     year: i32,
@@ -72,14 +63,12 @@ pub fn hero_meta(
     parts.join(" · ")
 }
 
-/// Measure `s` in `font` on `hdc`: the `GetTextExtent` proof the brief demands.
 #[must_use]
 pub fn text_width_px(hdc: Gdi::HDC, font: Gdi::HFONT, s: &str) -> i32 {
     use windows_sys::Win32::Foundation::SIZE;
     if s.is_empty() {
         return 0;
     }
-    // SAFETY: extents read only; previous font restored.
     unsafe {
         let old = Gdi::SelectObject(hdc, font);
         let u: Vec<u16> = s.encode_utf16().collect();
@@ -112,11 +101,6 @@ fn draw_center(hdc: Gdi::HDC, s: &str, rc: Rect, font: Gdi::HFONT, color: u32) {
     super::draw_ui_text(hdc, s, rc, fmt, font, color);
 }
 
-/// Paint the narrow top bar: 20px mark left (the OS caption already carries
-/// the wordmark, so no in-app text label), 12px hairline chip plus a drawn
-/// gear right (in a 32px hit rect). The gear is never the primary action: its
-/// ink is muted (`#A7ABB4`) at rest, body text (`#F2F3F5`) on hover/press,
-/// accent never -- see [`gear_color`]. No font glyph is involved.
 pub fn bar(
     hdc: Gdi::HDC,
     bar_rc: Rect,
@@ -149,7 +133,6 @@ pub fn bar(
     };
     let icon = crate::brand::mark_icon();
     if !icon.is_null() {
-        // SAFETY: process-owned mark handle; DrawIconEx reads it.
         unsafe {
             crate::win32::DrawIconEx(
                 hdc,
@@ -188,14 +171,11 @@ pub fn bar(
         }
     }
     super::paint_gear(hdc, gear_rc, gear_color(gear_hovered), COL_SURFACE);
-    // SAFETY: the font was created above.
     unsafe {
         Gdi::DeleteObject(chip_font);
     }
 }
 
-/// The gear glyph's colour: `#A7ABB4` at rest, `#F2F3F5` on hover/press,
-/// accent never. Pure so the paint and its test agree on the one rule.
 #[must_use]
 pub fn gear_color(hovered: bool) -> u32 {
     if hovered { COL_TEXT } else { COL_MUTED }
@@ -244,7 +224,6 @@ pub fn hero(
         stroke_round_rect_w(hdc, fix_rc, COL_CONTROL_BORDER, sc(R_CTRL), sc(STROKE_HAIR));
         draw_center(hdc, fix_label, fix_rc, ghost_font, COL_TEXT);
     }
-    // SAFETY: fonts created above.
     unsafe {
         Gdi::DeleteObject(title_font);
         Gdi::DeleteObject(meta_font);
@@ -252,8 +231,6 @@ pub fn hero(
     }
 }
 
-/// The 32x48 cover thumb of one result row. Pure, so the paint and the test
-/// that proves the thumb fits inside the row read the same rect.
 pub fn result_row_thumb(rc: Rect, dpi: i32) -> Rect {
     let sc = |v: i32| scale_px(dpi, v);
     Rect {
@@ -264,11 +241,6 @@ pub fn result_row_thumb(rc: Rect, dpi: i32) -> Rect {
     }
 }
 
-/// Paint one 56px result row: 32x48 cover thumb (the decoded poster when its
-/// bytes are cached, else the empty tile), 13 semibold title, 12 muted
-/// record-only meta. Selected gets the hover fill plus the accent left bar.
-/// The click/hit geometry still reads from the layout table: this paints
-/// inside the measured row rect only.
 pub fn result_row(
     hdc: Gdi::HDC,
     rc: Rect,
@@ -333,7 +305,6 @@ pub fn result_row(
         COL_MUTED,
         true,
     );
-    // SAFETY: fonts created above.
     unsafe {
         Gdi::DeleteObject(title_font);
         Gdi::DeleteObject(meta_font);
@@ -341,20 +312,13 @@ pub fn result_row(
     let _ = win32::SRCCOPY;
 }
 
-/// What the right-aligned 36px control of a settings row is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NarrowCtl {
-    /// 36x20 pill switch, on/off.
     Toggle(bool),
-    /// Chevron for action rows.
     Chevron,
-    /// No control (Theme row paints its two segments separately).
     None,
 }
 
-/// Paint one 48px settings row: 13 label left at 16, 12 muted description
-/// under it, right-aligned 36px control. Returns the control rect for
-/// hit-testing parity.
 pub fn settings_row(
     hdc: Gdi::HDC,
     rc: Rect,
@@ -449,7 +413,6 @@ pub fn settings_row(
         }
         NarrowCtl::None => {}
     }
-    // SAFETY: fonts created above.
     unsafe {
         Gdi::DeleteObject(label_font);
         Gdi::DeleteObject(desc_font);

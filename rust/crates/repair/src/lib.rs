@@ -8,12 +8,6 @@ pub(crate) mod test_support;
 
 use std::fmt;
 
-/// The crate error: a message plus, when there is one, the underlying cause's
-/// text.
-///
-/// Go wrote these as `fmt.Errorf("repair: ...: %w", err)`. [`Error::cause_text`]
-/// is the `%w` chain's reach, so a caller (and the tests) can assert the cause
-/// the way `errors.Is` did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Error {
     message: String,
@@ -21,7 +15,6 @@ pub struct Error {
 }
 
 impl Error {
-    /// A failure with no underlying cause.
     pub fn new(message: impl Into<String>) -> Error {
         Error {
             message: message.into(),
@@ -29,7 +22,6 @@ impl Error {
         }
     }
 
-    /// A failure wrapping another one, keeping the cause's text.
     pub fn caused_by(message: impl Into<String>, cause: impl fmt::Display) -> Error {
         Error {
             message: message.into(),
@@ -37,12 +29,10 @@ impl Error {
         }
     }
 
-    /// The message without the cause.
     pub fn message(&self) -> &str {
         &self.message
     }
 
-    /// The wrapped failure's text, if there was one.
     pub fn cause_text(&self) -> Option<&str> {
         self.cause.as_deref()
     }
@@ -65,5 +55,4 @@ impl From<std::io::Error> for Error {
     }
 }
 
-/// `Result` with this crate's [`Error`].
 pub type Result<T> = std::result::Result<T, Error>;

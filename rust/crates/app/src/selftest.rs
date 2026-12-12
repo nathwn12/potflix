@@ -11,42 +11,34 @@ use player::control::PlayStatus;
 use potflix_win::{tray, win32};
 use presence::Tracker;
 
-/// `eventConnected` (`events.go:19`): the SECRET RULE redacts the client id.
 pub fn event_connected(log: &Logger) {
     log.log("connected clientId=<redacted>");
 }
 
-/// Discord's clean reply to one SET_ACTIVITY, matched by nonce (`events.go:24`).
 pub fn event_push_ack(log: &Logger, nonce: &str) {
     log.log(&format!("push ack nonce={nonce}"));
 }
 
-/// Discord's own rejection of one SET_ACTIVITY (`events.go:31`).
 pub fn event_push_error(log: &Logger, nonce: &str, evt: &str, code: i32, message: &str) {
     log.log(&format!(
         "push error nonce={nonce} evt={evt} code={code} message={message}"
     ));
 }
 
-/// A pushed command that got no reply within the ack window (`events.go:37`).
 pub fn event_push_ack_timeout(log: &Logger, nonce: &str) {
     log.log(&format!("push ack timeout nonce={nonce}"));
 }
 
-/// A transport failure that would otherwise be swallowed (`events.go:43`).
 pub fn event_send_error(log: &Logger, err: &impl std::fmt::Display) {
     log.log(&format!("send error: {err}"));
 }
 
-/// The push line (`events.go:47`).
 pub fn event_push(log: &Logger, details: &str, state: &str, ct: i64, total: i64) {
     log.log(&format!(
         "push details=[{details}] state=[{state}] ct={ct} total={total}"
     ));
 }
 
-/// The observation boundary for the push (`events.go:59`): one line per poll
-/// that has a card, carrying the exact activity and the gate verdict.
 pub fn event_push_attempt(log: &Logger, a: &presence::Activity, v: &presence::gate::Verdict) {
     if v.clear {
         log.log("push attempt gate=clear activity=null");
@@ -87,8 +79,6 @@ pub fn event_push_attempt(log: &Logger, a: &presence::Activity, v: &presence::ga
     }
 }
 
-/// The decision line (`events.go:97`); the duplicated trailing `ct=` is
-/// contract-verbatim.
 #[allow(clippy::too_many_arguments)]
 pub fn event_decision(
     log: &Logger,
@@ -108,31 +98,22 @@ pub fn event_decision(
     ));
 }
 
-/// Cleared once when no player window is present (`events.go:102`).
 pub fn event_cleared_no_player(log: &Logger) {
     log.log("cleared (no PotPlayer)");
 }
 
-/// Cleared when the tracked window is gone (`events.go:106`).
 pub fn event_cleared_window_gone(log: &Logger) {
     log.log("cleared (player window gone)");
 }
 
-/// Cleared when the tracked window is still alive but its action has been Stop
-/// for the whole grace (`sustained_stop`): the window stays up while the card
-/// must not stay parked on the last movie. No Go original -- the Go/Java stop
-/// path kept the card -- so this line exists to make that clear observable.
 pub fn event_cleared_stopped(log: &Logger) {
     log.log("cleared (stopped player)");
 }
 
-/// The transport dropped; the supervisor will reconnect (`events.go:110`).
 pub fn event_session_dropped(log: &Logger, err: &impl std::fmt::Display) {
     log.log(&format!("session dropped: {err}"));
 }
 
-/// Keeps the `CONOUT$` handle open for the process life when the fallback path
-/// opened one (Go keeps the `*os.File` alive as `os.Stdout`).
 static CONSOLE_HANDLE: std::sync::OnceLock<isize> = std::sync::OnceLock::new();
 
 fn std_handle_valid(n: u32) -> bool {
@@ -140,22 +121,13 @@ fn std_handle_valid(n: u32) -> bool {
     !h.is_null() && h as isize != -1
 }
 
-/// `attachConsole`: bind the GUI-subsystem process to the launching console so
-/// `--selftest` output is visible. It only acts when the caller did NOT already
-/// provide a stdout handle: a pipe/file redirect (the normal evidence capture) is
-/// kept and left alone.
-///
-/// Rust's `std::io::stdout` resolves `GetStdHandle(STD_OUTPUT_HANDLE)` lazily, so
-/// calling this BEFORE the first write is enough for an attached console to be
-/// picked up. A `CONOUT$` fallback handle is held open but cannot be rebound into
-/// `std`; the transcript file is the guaranteed sink in that case.
 pub fn attach_console() {
     if std_handle_valid(win32::STD_OUTPUT_HANDLE) {
-        return; // stdout already redirected; do not steal it
+        return;
     }
     unsafe { win32::AttachConsole(win32::ATTACH_PARENT_PROCESS) };
     if std_handle_valid(win32::STD_OUTPUT_HANDLE) && std_handle_valid(win32::STD_ERROR_HANDLE) {
-        return; // AttachConsole wired handles 1/2 to the parent console
+        return;
     }
     let name = win32::utf16_z("CONOUT$");
     let handle = unsafe {
@@ -175,8 +147,6 @@ pub fn attach_console() {
     let _ = CONSOLE_HANDLE.set(handle as isize);
 }
 
-/// The transcript file mirrored with stdout. Created FIRST so a failing stdout
-/// write cannot stop it (`go\selftest.go:66-73`).
 struct Out {
     file: Option<std::fs::File>,
 }
@@ -225,8 +195,6 @@ fn named(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
-/// `accept` (`go\selftest.go:335-354`): wait (bounded) for the next client
-/// connection on the fake pipe.
 fn accept_bounded(srv: &discord::FakeServer, secs: u64) -> Result<discord::FakeConn, String> {
     std::thread::scope(|scope| {
         let (tx, rx) = mpsc::channel();
@@ -240,7 +208,6 @@ fn accept_bounded(srv: &discord::FakeServer, secs: u64) -> Result<discord::FakeC
     })
 }
 
-/// `runSelfTest` (`go\selftest.go:65`): the ordered stage list. It never returns.
 pub fn run_self_test(log: &Logger) -> ! {
     let transcript = debuglog::exe_dir_or_dot().join("m1-selftest.out");
     let mut out = Out::new(&transcript);
@@ -601,7 +568,6 @@ pub fn run_self_test(log: &Logger) -> ! {
         Err(err) => m3fail(&mut out, &format!("connect: {err}")),
     };
 
-    // (12a) handshake: first frame is opcode 0 carrying the client hello.
     let (op, hello_bytes) = match conn.read_frame() {
         Ok(frame) => frame,
         Err(err) => m3fail(&mut out, &format!("read handshake: {err}")),
@@ -665,7 +631,6 @@ pub fn run_self_test(log: &Logger) -> ! {
     ));
     log.log("selftest: m3 handshake + READY ok");
 
-    // (12b) SET_ACTIVITY: envelope + activity object + assets + timer.
     if let Err(err) = client.set_activity(discord::Activity {
         details: "Show".to_string(),
         state: r#"S1 E2 "Pilot""#.to_string(),
@@ -741,8 +706,6 @@ pub fn run_self_test(log: &Logger) -> ! {
         );
     }
     let assets = &activity["assets"];
-    // An unresolved large image is omitted entirely: the branded `logo` is
-    // never a missing-art fallback.
     if assets.get("large_image").is_some() {
         m3fail(
             &mut out,
@@ -752,9 +715,6 @@ pub fn run_self_test(log: &Logger) -> ! {
             ),
         );
     }
-    // The component was handed `small_image: "play"` above, but the wire
-    // boundary drops the small slot: it is caller-compat only and must never
-    // be serialized (no status icon over the artwork).
     if assets.get("small_image").is_some() {
         m3fail(
             &mut out,
@@ -844,7 +804,7 @@ pub fn run_self_test(log: &Logger) -> ! {
     log.log("selftest: m3 ping/pong ok");
 
     let gen_before = client.generation();
-    conn.close(); // drop the server side; the client must reconnect
+    conn.close();
     conn = match accept_bounded(&srv, 5) {
         Ok(conn) => conn,
         Err(err) => m3fail(&mut out, &format!("reconnect accept: {err}")),
@@ -923,12 +883,6 @@ pub fn run_self_test(log: &Logger) -> ! {
         "selftest: m3 reconnect ok generation={gen_before}->{gen_after}"
     ));
 
-    // (13) push-attempt recorder positive control: force one gate decision
-    // through the real event writer, then read the line back from the log.
-    // The card comes from the shipped composer (`compose_card` with the
-    // default spec, via `build_activity_resolved`) -- not the legacy
-    // filename-only `build_activity` mapping -- so the control exercises the
-    // same lines the send path ships.
     let mut gate = presence::gate::Gate::new();
     let card = presence::build_activity_resolved(
         "Show.S01E02.Pilot.1080p.mkv - PotPlayer",

@@ -8,13 +8,8 @@ use serde_json::value::RawValue;
 
 use super::*;
 
-/// The schema the tests seed and round-trip: the live cache schema, so a
-/// `CACHE_SCHEMA` bump keeps seeding live entries (a pinned old value would
-/// go stale by design and fail liveness asserts).
 const TEST_SCHEMA: i32 = metadata::cache::CACHE_SCHEMA;
 
-/// `t.TempDir()`: a fresh directory under the approved temp root, removed on
-/// drop -- including the store file that lives BESIDE it (`<dir>.idx`).
 struct TempDir {
     path: PathBuf,
 }
@@ -33,7 +28,6 @@ impl TempDir {
         TempDir { path }
     }
 
-    /// The directory as the path string the cache functions take.
     fn s(&self) -> String {
         self.path.to_string_lossy().into_owned()
     }
@@ -55,8 +49,6 @@ fn s(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
 
-/// `cacheNameFor` restates the 16-hex cache filename rule independently of the
-/// crate under test.
 fn cache_name_for(key: &str) -> String {
     let digest = sha256(key.as_bytes());
     let mut hex = String::with_capacity(32);
@@ -66,13 +58,10 @@ fn cache_name_for(key: &str) -> String {
     format!("{hex}.json")
 }
 
-/// A raw JSON value carrying `media` verbatim (Go's `json.RawMessage`).
 fn raw_value(media: &str) -> Option<Box<RawValue>> {
     Some(RawValue::from_string(media.to_string()).expect("valid raw media"))
 }
 
-/// Stores one live cache entry the way the resolver does: stamped fresh, so it
-/// holds a full positive-TTL window.
 fn seed_live_entry(dir: &str, key: &str, schema: i32, media: &str) {
     let rec = CacheRecord {
         key: key.to_string(),
@@ -84,7 +73,6 @@ fn seed_live_entry(dir: &str, key: &str, schema: i32, media: &str) {
     cache::cache_put_raw(dir, key, &payload).expect("seed live entry");
 }
 
-/// Writes one LEGACY loose per-key cache file and returns its name.
 fn seed_cache_file(dir: &str, key: &str, schema: i32, media: &str) -> String {
     let name = cache_name_for(key);
     let rec = CacheRecord {
@@ -98,7 +86,6 @@ fn seed_cache_file(dir: &str, key: &str, schema: i32, media: &str) -> String {
     name
 }
 
-/// A copy of the stored bytes for `key` in `dir`'s live cache.
 fn live_value(dir: &str, key: &str) -> Option<Vec<u8>> {
     let mut out = None;
     cache::cache_for_each(
@@ -115,7 +102,6 @@ fn live_value(dir: &str, key: &str) -> Option<Vec<u8>> {
     out
 }
 
-/// A minimal well-formed bundle payload for import tests (Go's `json.Marshal`).
 fn test_bundle_bytes(entries: &[Entry]) -> Vec<u8> {
     let b = Bundle {
         header: Header {
@@ -231,7 +217,6 @@ fn TestBundleRoundTrip() {
         let db = live_value(&b.s(), key).expect("imported missing");
         assert_eq!(da, db, "entry {key} differs after round-trip");
     }
-    // Visible to the resolver's own probe path immediately afterwards.
     let res = metadata::Resolver::new(metadata::Options {
         dir: b.s(),
         offline: true,
@@ -243,7 +228,6 @@ fn TestBundleRoundTrip() {
             "ProbeCache({key}) missed right after import"
         );
     }
-    // Neither directory gained a loose cache file.
     for dir in [&a, &b] {
         for n in dir_child_names(&dir.s()) {
             assert!(
@@ -337,7 +321,6 @@ fn TestBundleLegacyBundleFileStillImports() {
             key: key.to_string(),
             schema: TEST_SCHEMA,
             media: raw_value(media),
-            // Deliberately undated: proves a pre-TTL bundle still imports.
             checked_at: String::new(),
         }],
     };
@@ -361,9 +344,6 @@ fn TestBundleLegacyBundleFileStillImports() {
         (1, 1, 0, 0, 0),
         "Import stats = {st:?}"
     );
-    // A pre-TTL bundle carries no freshness stamp, so the imported record is
-    // stored byte-identical but STALE: the next lookup re-fetches it rather
-    // than serving undated data indefinitely.
     assert!(!cache::cache_live(&dst.s(), key));
     let got = live_value(&dst.s(), key).expect("legacy-bundle entry missing");
     let rec: CacheRecord = serde_json::from_slice(&got).unwrap();
@@ -710,7 +690,7 @@ fn TestBundleReparsePointDirRefused() {
     );
     let link = parent.path.join("link");
     if make_dir_link(&real, &link).is_err() {
-        return; // os.Symlink refused (no privilege/Developer Mode?)
+        return;
     }
 
     let mut buf = Vec::new();
@@ -737,7 +717,6 @@ fn TestBundleReparsePointDirRefused() {
         err.to_string().contains("reparse-point"),
         "Import error = {err}"
     );
-    // The real directory behind the link must be untouched.
     assert_eq!(count(&s(&real)).unwrap(), 1);
     assert!(cache::cache_has(&s(&real), "movie|behind-link|2001"));
 }
@@ -755,7 +734,7 @@ fn TestBundleClearKeepsReparsePointEntries() {
     let link_name = cache_name_for("movie|secret|2001");
     let link_path = dir.path.join(&link_name);
     if make_file_link(&secret, &link_path).is_err() {
-        return; // os.Symlink refused (no privilege/Developer Mode?)
+        return;
     }
     let good = seed_cache_file(
         &dir.s(),
@@ -807,8 +786,6 @@ fn TestBundleMissingDirIsEmpty() {
     let est = export(&dir, &mut buf, TEST_SCHEMA, "test").unwrap();
     assert_eq!(est.entries, 0);
 }
-
-// --- sha256 (restates metadata::cache's private rule independently) ---------
 
 #[allow(clippy::needless_range_loop)]
 fn sha256(data: &[u8]) -> [u8; 32] {
@@ -899,7 +876,6 @@ fn sha256(data: &[u8]) -> [u8; 32] {
 
 #[test]
 fn TestSha256Sanity() {
-    // "abc" digest, checkable by hand against the published vector.
     let digest = sha256(b"abc");
     let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
     assert_eq!(

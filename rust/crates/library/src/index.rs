@@ -7,7 +7,6 @@ use crate::pathutil::{dir as path_dir, join as path_join, normalize_scan_dir};
 use crate::scanindex::{FolderRecord, LegacyCounts, read_legacy_scan_index, same_scan_record};
 use crate::{Error, file_exists};
 
-/// The store file lives beside the legacy index path.
 pub(crate) const INDEX_STORE_NAME: &str = "library.idx";
 pub(crate) const LEGACY_BAK_SUFFIX: &str = ".bak";
 
@@ -18,11 +17,8 @@ pub(crate) const REC_KEY_META: &str = "m|index";
 pub(crate) const ENC_FILE_VERSION: u8 = 1;
 pub(crate) const ENC_FOLDER_VERSION: u8 = 1;
 
-/// `maxRepairAttempts` is how many failed lookups an entry gets before it is
-/// parked as needs_repair.
 pub(crate) const MAX_REPAIR_ATTEMPTS: i64 = 3;
 
-/// Per-file metadata state, exactly the strings the store records use.
 pub const STATE_RESOLVED: &str = "resolved";
 pub const STATE_PENDING: &str = "pending";
 pub const STATE_NEEDS_REPAIR: &str = "needs_repair";
@@ -31,8 +27,6 @@ pub(crate) const FILE_KIND_UNKNOWN: &str = "unknown";
 pub(crate) const FILE_KIND_SERIES: &str = "series";
 pub(crate) const FILE_KIND_MOVIE: &str = "movie";
 
-/// The store options: no per-write fsync, an 8 MiB delta budget before a
-/// self-compacting rewrite, and a generous value cap.
 pub(crate) fn store_options() -> store::Options {
     store::Options {
         sync_on_commit: false,
@@ -41,7 +35,6 @@ pub(crate) fn store_options() -> store::Options {
     }
 }
 
-/// One indexed video file.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct FileRecord {
@@ -52,8 +45,6 @@ pub struct FileRecord {
     pub mtime: i64,
     pub kind: String,
     pub title: String,
-    /// Go `Season int` (`go\internal\library\index.go:127`): 64-bit, so a store
-    /// record written by Go with a value above `i32::MAX` decodes unchanged.
     pub season: i64,
     pub episode: i64,
     pub year: i64,
@@ -67,15 +58,6 @@ pub struct FileRecord {
 }
 
 impl FileRecord {
-    /// Rebuilds the query this record was written from, exactly as the live
-    /// path builds it: [`metadata_core::context::resolve_query`] over the stored
-    /// filename plus the stored full path, so a folder-only show/season is
-    /// recovered at repair time and the current parser replaces stale stored
-    /// columns (a scan leaves unchanged files' columns untouched, so an index
-    /// written by an older parser would otherwise never repair).
-    ///
-    /// The stored columns are the fallback only when the path is unusable
-    /// (empty); no schema is changed and no rescan is needed.
     pub fn query(&self) -> metadata::Query {
         if !self.path.trim().is_empty() {
             return metadata_core::context::resolve_query(&self.name, &self.path);
@@ -83,8 +65,6 @@ impl FileRecord {
         self.stored_query()
     }
 
-    /// The query from the stored columns alone: the fallback for a record whose
-    /// path is unusable (see [`FileRecord::query`]).
     fn stored_query(&self) -> metadata::Query {
         let kind = match self.kind.as_str() {
             FILE_KIND_SERIES => metadata::Kind::SERIES,
@@ -102,7 +82,6 @@ impl FileRecord {
     }
 }
 
-/// The index-level record.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct IndexMeta {
     pub schema: i32,
@@ -110,7 +89,6 @@ pub(crate) struct IndexMeta {
     pub migrated_folders: i64,
 }
 
-/// A point-in-time tally over the index's records.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct IndexState {
     pub folders: i64,
@@ -144,8 +122,6 @@ impl IndexInner {
     }
 }
 
-/// The store-backed index. Records live in memory; the store file is opened
-/// only for a commit.
 pub struct Index {
     pub(crate) path: String,
     pub(crate) legacy: String,
@@ -153,7 +129,6 @@ pub struct Index {
     pub(crate) open_err: Mutex<Option<Error>>,
 }
 
-/// `IndexStorePath` maps a legacy index path to the store file replacing it.
 pub fn index_store_path(index_path: &str) -> String {
     if index_path.is_empty() {
         return String::new();
@@ -169,7 +144,6 @@ fn live() -> std::sync::MutexGuard<'static, Option<HashMap<String, Arc<Index>>>>
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// The process-wide index for `index_path`, opened on first use.
 pub(crate) fn shared_index(index_path: &str) -> Result<Arc<Index>, Error> {
     let sp = index_store_path(index_path);
     if sp.is_empty() {
@@ -185,7 +159,6 @@ pub(crate) fn shared_index(index_path: &str) -> Result<Arc<Index>, Error> {
     Ok(ix)
 }
 
-/// Drops the index for `index_path`, so the next use reopens and re-reads it.
 pub fn close_index(index_path: &str) -> Result<(), Error> {
     let sp = index_store_path(index_path);
     if sp.is_empty() {
@@ -195,8 +168,6 @@ pub fn close_index(index_path: &str) -> Result<(), Error> {
     Ok(())
 }
 
-/// Forgets and deletes the store-backed index for `index_path`, returning the
-/// folder-record count it held.
 pub fn clear_store_index(index_path: &str) -> Result<i64, Error> {
     let sp = index_store_path(index_path);
     if sp.is_empty() {
@@ -273,8 +244,6 @@ fn open_index(index_path: &str) -> Index {
 }
 
 impl Index {
-    /// Rebuilds the in-memory maps from an open store. A value that fails to decode
-    /// is dropped and counted to stderr.
     fn decode_all(&self, db: &store::Db) {
         let mut bad = 0;
         let mut inner = self.inner.lock().unwrap();
@@ -312,8 +281,6 @@ impl Index {
         }
     }
 
-    /// Imports the legacy JSON index once, when the store is empty and the JSON
-    /// exists, then renames the JSON to `<name>.bak` - never deletes it.
     fn import_legacy(&self) {
         if self.legacy.is_empty() {
             return;
@@ -337,7 +304,7 @@ impl Index {
             for (dir, rec) in raw {
                 let key = normalize_scan_dir(&dir);
                 let mut rec = rec;
-                rec.per_file = false; // the legacy file has no per-file records
+                rec.per_file = false;
                 inner.folders.insert(key.clone(), rec);
                 inner.dirty_folders.insert(key, true);
             }
@@ -374,7 +341,6 @@ impl Index {
         );
     }
 
-    /// Flushes staged records and fsyncs them.
     pub(crate) fn commit(&self) -> Result<(), Error> {
         let mut inner = self.inner.lock().unwrap();
         self.commit_locked(&mut inner)
@@ -484,9 +450,6 @@ fn store_err(e: store::Error) -> Error {
 }
 
 impl Index {
-    /// Persists the index into the store derived from `legacy_path`. When that is
-    /// the index's own store, only staged records are written; otherwise every
-    /// record is written there with a dedicated handle.
     pub(crate) fn flush_to(&self, legacy_path: &str) -> Result<(), Error> {
         let sp = index_store_path(legacy_path);
         if sp.is_empty() {
@@ -593,7 +556,6 @@ impl Index {
         self.inner.lock().unwrap().folders.len() as i64
     }
 
-    /// Drops rollups whose directory no longer exists; one stat per folder.
     pub(crate) fn prune_folders(&self) -> i64 {
         let mut inner = self.inner.lock().unwrap();
         let mut n = 0;
@@ -646,7 +608,6 @@ impl Index {
         true
     }
 
-    /// Copies every file record, ordered by path.
     pub(crate) fn files_snapshot(&self) -> Vec<FileRecord> {
         let inner = self.inner.lock().unwrap();
         let mut out: Vec<FileRecord> = inner.files.values().cloned().collect();
@@ -654,8 +615,6 @@ impl Index {
         out
     }
 
-    /// Deletes every record whose parent was visited but whose path was not
-    /// enumerated in that visit.
     pub(crate) fn prune_files(
         &self,
         visited_dirs: &HashMap<String, bool>,
@@ -778,8 +737,6 @@ pub(crate) fn encode_file_record(dst: &mut Vec<u8>, r: &FileRecord) {
     dst.push(if r.absolute { 1 } else { 0 });
 }
 
-/// Decodes one file record; `None` for a truncated or wrong-version payload or
-/// a trailing byte.
 pub(crate) fn decode_file_record(b: &[u8]) -> Option<FileRecord> {
     if b.is_empty() || b[0] != ENC_FILE_VERSION {
         return None;
@@ -935,7 +892,6 @@ fn decode_index_meta(b: &[u8]) -> Option<IndexMeta> {
     })
 }
 
-/// The current wall clock in unix nanoseconds, like Go's `time.Now().UnixNano()`.
 pub(crate) fn now_unix_nanos() -> i64 {
     match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
         Ok(d) => d.as_nanos() as i64,

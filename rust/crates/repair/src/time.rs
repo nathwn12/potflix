@@ -1,7 +1,6 @@
 use std::fmt;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// An instant, UTC, second + nanosecond resolution.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct Time {
     secs: i64,
@@ -9,13 +8,11 @@ pub struct Time {
 }
 
 impl Time {
-    /// Go's `time.Time{}`: 0001-01-01T00:00:00Z.
     pub const ZERO: Time = Time {
         secs: -62_135_596_800,
         nanos: 0,
     };
 
-    /// An instant from Unix seconds and sub-second nanoseconds (normalized).
     pub fn from_unix(secs: i64, nanos: u32) -> Time {
         let carry = (nanos / 1_000_000_000) as i64;
         Time {
@@ -24,22 +21,18 @@ impl Time {
         }
     }
 
-    /// Unix seconds (may be negative).
     pub fn unix_seconds(&self) -> i64 {
         self.secs
     }
 
-    /// Sub-second nanoseconds, `0..1_000_000_000`.
     pub fn subsec_nanos(&self) -> u32 {
         self.nanos
     }
 
-    /// Go's `t.IsZero()`.
     pub fn is_zero(&self) -> bool {
         *self == Time::ZERO
     }
 
-    /// The current wall-clock instant.
     pub fn now() -> Time {
         match SystemTime::now().duration_since(UNIX_EPOCH) {
             Ok(d) => Time::from_unix(d.as_secs() as i64, d.subsec_nanos()),
@@ -47,18 +40,14 @@ impl Time {
         }
     }
 
-    /// Go's `t.UTC().Format(time.RFC3339)` -- never a fractional second.
     pub fn rfc3339(&self) -> String {
         self.format(false)
     }
 
-    /// Go's `time.Time` JSON form (`RFC3339Nano`, trailing zeros trimmed).
     pub fn rfc3339_nanos(&self) -> String {
         self.format(true)
     }
 
-    /// Reads the RFC3339 form Go's `time.Time` writes (`Z` or `+HH:MM` offset,
-    /// optional fraction). `None` for anything else.
     pub fn parse_rfc3339(s: &str) -> Option<Time> {
         let b = s.as_bytes();
         if b.len() < 20 {
@@ -189,8 +178,6 @@ fn digits(b: &[u8], at: usize, len: usize) -> Option<i64> {
     Some(v)
 }
 
-/// Days from 1970-01-01 to y-m-d, proleptic Gregorian (Hinnant's
-/// `days_from_civil`).
 fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = if y >= 0 { y } else { y - 399 } / 400;
@@ -201,8 +188,6 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
-/// The inverse: (year, month, day) for a day count from 1970-01-01 (Hinnant's
-/// `civil_from_days`).
 fn civil_from_days(z: i64) -> (i64, i64, i64) {
     let z = z + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;

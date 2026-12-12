@@ -17,7 +17,6 @@ use crate::resolver::NEGATIVE_BACKOFF;
 use crate::testsupport::{FakeSource, TempDir, resolver_with};
 use crate::timefmt::format_rfc3339;
 
-/// `storeRawRecord`: writes one encoded record straight into `dir`'s store.
 pub(crate) fn store_raw_record(dir: &str, key: &str, data: &[u8]) {
     with_cache_write(dir, |db| {
         db.put(key, data)?;
@@ -35,7 +34,6 @@ fn series_query(title: &str, season: i64) -> Query {
     }
 }
 
-/// `TestCacheKeyShapes`.
 #[test]
 fn cache_key_shapes() {
     assert_eq!(
@@ -69,7 +67,6 @@ fn cache_key_shapes() {
     );
 }
 
-/// `TestCacheRoundTrip`.
 #[test]
 fn cache_round_trip() {
     let dir = TempDir::new();
@@ -101,8 +98,6 @@ fn cache_round_trip() {
     assert_eq!(got, media, "round-trip mismatch");
 }
 
-/// `TestCacheCorruptIgnored`: a corrupt legacy file imports nothing (it is not a
-/// record) and a key with no record is a miss.
 #[test]
 fn cache_corrupt_ignored() {
     let dir = TempDir::new();
@@ -116,8 +111,6 @@ fn cache_corrupt_ignored() {
     assert!(cache_load(&dir.path(), "series|missing|0|0").is_none());
 }
 
-/// `TestCacheSchema2IsMiss`: schema-2 entries (pre-enrichment) are a miss under
-/// the current schema while fresh stores hit.
 #[test]
 fn cache_schema2_is_miss() {
     let dir = TempDir::new();
@@ -150,10 +143,6 @@ fn cache_schema2_is_miss() {
     assert!(cache_load(&d, &key).is_some());
 }
 
-/// `TestCachePreviousSchemaIsMiss`: a positive written under the PREVIOUS
-/// schema (a matching/display change like the alias-aware anime fix must bump
-/// `CACHE_SCHEMA`) is never served after the bump -- not via load, live probe
-/// or entry decode -- and a fresh store under the current schema replaces it.
 #[test]
 fn cache_previous_schema_is_miss() {
     let dir = TempDir::new();
@@ -199,8 +188,6 @@ fn cache_previous_schema_is_miss() {
     assert_eq!(got.source, "kitsu");
 }
 
-/// `TestCacheHasIsPresenceOnly`: a presence check that never parses a stored
-/// body. A corrupt legacy file imports nothing, so nothing is present.
 #[test]
 fn cache_has_is_presence_only() {
     let dir = TempDir::new();
@@ -243,7 +230,6 @@ fn cache_has_is_presence_only() {
     assert!(cache_has(&d, &key2));
 }
 
-/// `TestCacheNegativeRoundTrip`.
 #[test]
 fn cache_negative_round_trip() {
     let dir = TempDir::new();
@@ -265,7 +251,6 @@ fn cache_negative_round_trip() {
     assert!(cache_has(&d, &key));
 }
 
-/// `TestCacheNegativeExpiredIsAbsent`.
 #[test]
 fn cache_negative_expired_is_absent() {
     let dir = TempDir::new();
@@ -287,7 +272,6 @@ fn cache_negative_expired_is_absent() {
     );
 }
 
-/// `TestCacheLivePositive`.
 #[test]
 fn cache_live_positive() {
     let dir = TempDir::new();
@@ -319,7 +303,6 @@ fn cache_live_positive() {
     assert!(cache_live(&d, &key));
 }
 
-/// `TestCacheLiveFreshNegative`.
 #[test]
 fn cache_live_fresh_negative() {
     let dir = TempDir::new();
@@ -329,7 +312,6 @@ fn cache_live_fresh_negative() {
     assert!(cache_live(&d, &key));
 }
 
-/// `TestCacheLiveExpiredNegative`.
 #[test]
 fn cache_live_expired_negative() {
     let dir = TempDir::new();
@@ -348,8 +330,6 @@ fn cache_live_expired_negative() {
     assert!(!cache_live(&d, &key));
 }
 
-/// `TestCacheLiveCorrupt`: corrupt / truncated / wrong-schema / oversize /
-/// missing records report not-live (unlike the presence-only `CacheHas`).
 #[test]
 fn cache_live_corrupt() {
     let dir = TempDir::new();
@@ -371,8 +351,6 @@ fn cache_live_corrupt() {
     assert!(!cache_live(&d, &key));
 }
 
-/// `TestCacheLiveFutureCheckedAt`: a far-future `CheckedAt` (clock jump) reports
-/// not-live, while a near-future one within the skew window stays live.
 #[test]
 fn cache_live_future_checked_at() {
     let key = cache_key(&series_query("Future Miss", 1));
@@ -412,10 +390,6 @@ fn cache_live_future_checked_at() {
     );
 }
 
-/// `TestCacheLegacyPositiveNoNewFields`: a pre-existing positive file with no
-/// `notFound`/`checkedAt` fields is now STALE under the positive TTL (a record
-/// with no timestamp cannot prove freshness), while the same record carrying a
-/// fresh `checkedAt` still loads as a positive hit.
 #[test]
 fn cache_legacy_positive_no_new_fields() {
     let dir = TempDir::new();
@@ -452,9 +426,6 @@ fn cache_legacy_positive_no_new_fields() {
     assert!(!entry.not_found && entry.media.is_some());
 }
 
-/// `TestPositiveTTLGovernsRefetch`: a positive entry inside its TTL serves the
-/// hit with zero provider calls from a cold resolver; a positive backdated
-/// past the TTL is stale and is re-fetched.
 #[test]
 fn positive_ttl_governs_refetch() {
     let dir = TempDir::new();
@@ -545,8 +516,6 @@ fn positive_ttl_governs_refetch() {
     );
 }
 
-/// `TestCacheLargeEntryRoundTrip`: the retired 64 KiB read cap is gone -- a
-/// 256 KiB entry is stored, reports live, reads back and round-trips exactly.
 #[test]
 fn cache_large_entry_round_trip() {
     let dir = TempDir::new();
@@ -593,8 +562,6 @@ fn cache_large_entry_round_trip() {
     assert_eq!(got, media);
 }
 
-/// `TestProbeMatchesCacheLiveLarge`: `ProbeCache` and `CacheLive` agree case by
-/// case without a size gate.
 #[test]
 fn probe_matches_cache_live_large() {
     let dir = TempDir::new();
@@ -649,9 +616,6 @@ fn probe_matches_cache_live_large() {
     assert!(!resolver2.probe_cache(&key2));
 }
 
-/// `TestNegativeTTLGovernsRefetch`: a not-found entry inside its 30-day TTL
-/// serves the miss with zero provider calls from a cold resolver, and one
-/// backdated past the TTL is re-attempted.
 #[test]
 fn negative_ttl_governs_refetch() {
     let dir = TempDir::new();
@@ -718,9 +682,6 @@ fn negative_ttl_governs_refetch() {
     );
 }
 
-/// `TestClearCacheEmptiesStoreAndLegacyDir`: `ClearCache` drops every stored
-/// entry, removes the legacy directory, stays idempotent, and leaves the store
-/// usable for the next write.
 #[test]
 fn clear_cache_empties_store_and_legacy_dir() {
     let root = TempDir::new();
@@ -754,10 +715,6 @@ fn clear_cache_empties_store_and_legacy_dir() {
     clear_cache(&dir).expect("final ClearCache");
 }
 
-/// `TestCacheMigrationParityOnRealDir`: copies the machine's legacy cache
-/// directory into a temp dir (the live directory is only read) and proves the
-/// first open imports exactly one record per legacy `.json` file and that every
-/// key resolves to the same answer it had as a file.
 #[test]
 fn cache_migration_parity_on_real_dir() {
     let live = default_cache_dir();
@@ -831,7 +788,6 @@ fn cache_migration_parity_on_real_dir() {
     );
 }
 
-/// `dirSnapshot`: a comparable (name, size, mtime) snapshot of a directory.
 fn dir_snapshot(dir: &str) -> Vec<String> {
     let entries = std::fs::read_dir(dir).expect("read dir");
     let mut out: Vec<String> = Vec::new();
@@ -854,8 +810,6 @@ fn dir_snapshot(dir: &str) -> Vec<String> {
     out
 }
 
-/// `TestCacheConcurrentAccess`: concurrent readers and writers on one cache
-/// directory are safe -- the store and the handle registry both serialize.
 #[test]
 fn cache_concurrent_access() {
     let dir = TempDir::new();
@@ -920,9 +874,6 @@ fn cache_concurrent_access() {
     );
 }
 
-/// `TestCacheForEachEnumeratesLiveStore`: the exported enumeration reads the
-/// store's live records with each value the record's stored bytes, imports a
-/// legacy-only directory first, can stop early, and never creates a cache.
 #[test]
 fn cache_for_each_enumerates_live_store() {
     let dir = TempDir::new();
@@ -1045,8 +996,6 @@ fn cache_for_each_enumerates_live_store() {
     cache_for_each(&empty_dir, None::<fn(&str, &[u8]) -> bool>).expect("nil callback");
 }
 
-/// `TestCacheForEachUsesTheHeldHandle`: the enumeration runs against the
-/// process's ONE held store handle rather than opening a new one.
 #[test]
 fn cache_for_each_uses_the_held_handle() {
     let dir = TempDir::new();
@@ -1092,9 +1041,6 @@ fn cache_for_each_uses_the_held_handle() {
     );
 }
 
-/// `TestClearCacheEntriesClearsEntriesOnly`: the entry-level clear drops every
-/// stored record, reports how many titles it cleared, and leaves the store file,
-/// the directory and every non-entry file exactly where they were.
 #[test]
 fn clear_cache_entries_clears_entries_only() {
     let dir = TempDir::new();
@@ -1148,8 +1094,6 @@ fn clear_cache_entries_clears_entries_only() {
     );
 }
 
-/// `TestClearCacheEntriesCountsImportedLegacyTitles`: the clear counts the
-/// titles a legacy directory still holds, and leaves the legacy files alone.
 #[test]
 fn clear_cache_entries_counts_imported_legacy_titles() {
     let dir = TempDir::new();
@@ -1195,9 +1139,6 @@ fn clear_cache_entries_counts_imported_legacy_titles() {
     }
 }
 
-/// `TestCachePutRawStoresBytesVerbatim`: the bulk-write seam stores what it is
-/// given, the record is immediately live, and it refuses what the store cannot
-/// hold.
 #[test]
 fn cache_put_raw_stores_bytes_verbatim() {
     let dir = TempDir::new();
@@ -1240,14 +1181,12 @@ fn cache_put_raw_stores_bytes_verbatim() {
     );
 }
 
-/// A `resolveCacheDir` spot check: the blank dir resolves to the default.
 #[test]
 fn resolve_cache_dir_blank_is_default() {
     assert_eq!(resolve_cache_dir("   "), default_cache_dir());
     assert_eq!(resolve_cache_dir("X:/tmp/meta"), "X:/tmp/meta");
 }
 
-/// `checkedAt` text round-trips through the crate's own formatter.
 #[test]
 fn checked_at_instant_round_trips() {
     let now = SystemTime::now();

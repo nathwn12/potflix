@@ -17,8 +17,6 @@ fn utf16(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-/// Seed a deterministic gradient cover for one fixture URL so previews show
-/// decoded pixels without any network fetch.
 fn seed_cover(url: &str) -> Result<(), String> {
     const W: i32 = 240;
     const H: i32 = 360;
@@ -54,10 +52,6 @@ fn seed_cover(url: &str) -> Result<(), String> {
         .map_err(|e| format!("seed cover: {e}"))
 }
 
-/// Whether the snapshot run wants real covers: `--art real` resolves the
-/// fixture titles through the real metadata + artwork path so the card frame
-/// shows the actual posters. Anything else (including absent) keeps the
-/// deterministic seeded gradient, byte-identical and offline.
 #[must_use]
 pub fn want_real_art(args: &[String]) -> bool {
     args.iter().any(|a| a == "--art real")
@@ -68,11 +62,6 @@ pub fn want_real_art(args: &[String]) -> bool {
             .is_some_and(|v| v == "real")
 }
 
-/// Probe the real Discord IPC namespace (`\\.\pipe\discord-ipc-0..9`): an
-/// openable pipe means the link is really reachable. Opening (never
-/// handshaking) is the whole probe — a snapshot process never connects, so
-/// this is what keeps the frame's chip silent when Discord is up and naming
-/// the reason only when it is not.
 fn probe_discord_up() -> bool {
     for i in 0..10 {
         let name = format!(r"\\.\pipe\discord-ipc-{i}");
@@ -83,39 +72,23 @@ fn probe_discord_up() -> bool {
     false
 }
 
-/// Mirror the probe into the same live state the publisher writes, before any
-/// paint reads it. Snapshot mode never connects, so without this the bar
-/// would always claim `Discord not running` — even while it is.
 fn mirror_discord_probe() {
     app_support::config::set_live_discord_up(probe_discord_up());
 }
 
-/// What `--art real` produced: `real` only when every fixture cover landed
-/// through the real metadata + artwork path; `seeded` keeps the deterministic
-/// gradient default. `distinct` counts the real posters by hash, and `posters`
-/// names each one (`short name`, `sha256 hex`) so a caller can match them
-/// against the cache files on disk.
 #[derive(Debug, Clone, Default)]
 pub struct ArtSummary {
-    /// True only when every fixture cover is a real poster.
     pub real: bool,
-    /// How many distinct real posters landed, by SHA-256.
     pub distinct: usize,
-    /// One `(short name, sha256 hex)` per real poster, in fixture order.
     pub posters: Vec<(String, String)>,
 }
 
 impl ArtSummary {
-    /// The no-real-art outcome (flag absent, or any fetch falling back).
     fn seeded() -> Self {
         Self::default()
     }
 }
 
-/// SHA-256 over `bytes`, lowercase hex. Hand-rolled on purpose: the workspace
-/// pins every dependency and hashing three posters does not earn a new crate.
-/// Pinned by `sha256_known_vectors` below, and every real run is cross-checked
-/// against the OS hash of the cache file it wrote.
 fn sha256_hex(data: &[u8]) -> String {
     const K: [u32; 64] = [
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
@@ -192,7 +165,6 @@ fn sha256_hex(data: &[u8]) -> String {
     h.iter().map(|x| format!("{x:08x}")).collect()
 }
 
-/// Download one poster's bytes through the real artwork transport.
 fn fetch_poster_bytes(url: &str) -> Result<Vec<u8>, String> {
     let cancel = metadata_http::Cancel::with_deadline(std::time::Duration::from_secs(10));
     let client = metadata_http::HttpClient::new(std::time::Duration::from_secs(8));
@@ -217,10 +189,6 @@ fn fetch_poster_bytes(url: &str) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-/// Pick the poster URL for one fixture from a finished search: the first row
-/// carrying the fixture's own year wins, so a bare title like `Dune` resolves
-/// to its own year's record and can never borrow a same-named newer film's
-/// poster. Falls back to the first row carrying any poster.
 fn pick_poster(rows: Vec<metadata::Candidate>, year: i32) -> Option<String> {
     if let Some(hit) = rows.iter().find(|c| c.year == year && !c.poster.is_empty()) {
         return Some(hit.poster.clone());
@@ -230,23 +198,12 @@ fn pick_poster(rows: Vec<metadata::Candidate>, year: i32) -> Option<String> {
         .map(|c| c.poster)
 }
 
-/// The real poster URL for one fixture title, through the real metadata path.
 fn real_poster_for(title: &str, year: i32, kind: metadata::Kind) -> Option<String> {
     let cancel = metadata_http::Cancel::with_deadline(std::time::Duration::from_secs(15));
     pick_poster(metadata::search(&cancel, title, year, kind), year)
 }
 
-/// Seed the card frame's fixture covers. Without the flag this is the
-/// deterministic gradient, byte-identical and offline. With the flag each
-/// fixture title resolves with its OWN year through the real metadata +
-/// artwork path; a fetch failure falls back to that row's gradient (and the
-/// outcome reports seeded, never half-real). Two fixtures resolving to the
-/// same poster bytes is an `Err("art-duplicate: ...")`: the colliding row
-/// keeps its gradient so no duplicate is ever shipped, and the run fails
-/// loudly instead of printing a passing frame.
 fn prepare_card_covers(art_real: bool) -> Result<ArtSummary, String> {
-    // (short name, fixture URL the paint reads, query title, query year, kind).
-    // Each row carries its own year: `Dune` must resolve to the 1984 film.
     let jobs = [
         (
             "dune-part-two",
@@ -283,7 +240,6 @@ fn prepare_card_covers(art_real: bool) -> Result<ArtSummary, String> {
             .and_then(|url| fetch_poster_bytes(&url).ok())
         {
             Some(b) => b,
-            // Genuinely unresolvable: that row keeps its gradient.
             None => {
                 seed_cover(fixture)?;
                 all_real = false;
@@ -292,7 +248,6 @@ fn prepare_card_covers(art_real: bool) -> Result<ArtSummary, String> {
         };
         let hex = sha256_hex(&bytes);
         if summary.posters.iter().any(|(_, h)| *h == hex) {
-            // Same bytes as an earlier row: gradient stays, fail loudly.
             seed_cover(fixture)?;
             return Err(format!(
                 "art-duplicate: {title} ({year}) resolved to an already-used poster {hex}"
@@ -310,12 +265,10 @@ fn prepare_card_covers(art_real: bool) -> Result<ArtSummary, String> {
         summary.real = true;
         Ok(summary)
     } else {
-        // Half-real is not real: the caller reports seeded.
         Ok(ArtSummary::seeded())
     }
 }
 
-/// Pump this thread's queue for `ms` milliseconds.
 fn pump(ms: u64) {
     let end = std::time::Instant::now() + std::time::Duration::from_millis(ms);
     while std::time::Instant::now() < end {
@@ -330,13 +283,9 @@ fn pump(ms: u64) {
     }
 }
 
-/// Create a private desktop and move this thread onto it. Returns
-/// `(new, previous)` as address-sized values; the caller restores `previous`
-/// and closes `new`.
 fn enter_hidden_desktop(tag: &str) -> Result<(usize, usize), String> {
     let name = utf16(&format!("potflix-snap-{tag}"));
     let prev = unsafe { GetThreadDesktop(GetCurrentThreadId()) } as usize;
-    // SAFETY: name is a live null-terminated desktop name; no security attrs.
     let desk = unsafe {
         CreateDesktopW(
             name.as_ptr(),
@@ -350,7 +299,6 @@ fn enter_hidden_desktop(tag: &str) -> Result<(usize, usize), String> {
     if desk.is_null() {
         return Err("CreateDesktopW failed".into());
     }
-    // SAFETY: this thread owns no windows yet, so the switch is legal.
     if unsafe { SetThreadDesktop(desk) } == 0 {
         unsafe { CloseDesktop(desk) };
         return Err("SetThreadDesktop failed (thread owns a window?)".into());
@@ -358,7 +306,6 @@ fn enter_hidden_desktop(tag: &str) -> Result<(usize, usize), String> {
     Ok((desk as usize, prev))
 }
 
-/// Leave the private desktop and destroy it.
 fn leave_hidden_desktop(desk: usize, prev: usize) {
     unsafe {
         SetThreadDesktop(prev as *mut c_void);
@@ -366,10 +313,6 @@ fn leave_hidden_desktop(desk: usize, prev: usize) {
     }
 }
 
-/// Append one line to the product debug log beside the executable, even when
-/// the process logger was never installed (the `--snapshot` entry runs before
-/// it) and even when stdout goes nowhere. Never fails the capture: logging
-/// must not mask the real reason.
 fn log_fail(frame: &str, msg: &str) {
     let line = format!("snapshot {frame} fail: {msg}");
     crate::window::app_logf(&line);
@@ -388,9 +331,6 @@ fn log_fail(frame: &str, msg: &str) {
     eprintln!("SNAPSHOT-FAIL: {line}");
 }
 
-/// RAII hidden-desktop lease: restoring the previous desktop and closing the
-/// private one happens on drop, so an early return -- or an unwind -- can
-/// never leak the desktop or strand the thread on it.
 struct DesktopGuard {
     desk: usize,
     prev: usize,
@@ -417,7 +357,6 @@ impl Drop for DesktopGuard {
     }
 }
 
-/// A realistic play anchor: twelve minutes into the runtime.
 fn preview_start_ms() -> i64 {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -426,7 +365,6 @@ fn preview_start_ms() -> i64 {
     now - 12 * 60_000
 }
 
-/// Mean/min/max/uniform of a BGRA buffer; `uniform == true` fails the proof.
 fn measure(px: &[u8]) -> (u8, u8, f64, bool) {
     let mut min = 255u8;
     let mut max = 0u8;
@@ -450,12 +388,10 @@ fn measure(px: &[u8]) -> (u8, u8, f64, bool) {
     (min, max, mean, uniform)
 }
 
-/// Create a 32bpp top-down DIB section; returns `(dc, bitmap, bits_ptr)`.
 fn create_dib(w: i32, h: i32) -> Result<(isize, isize, *const u8), String> {
     use windows_sys::Win32::Graphics::Gdi::{
         BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS,
     };
-    // SAFETY: DC/bitmap/DIB created here, released by the caller.
     unsafe {
         let screen = windows_sys::Win32::Graphics::Gdi::GetDC(std::ptr::null_mut());
         let mem = CreateCompatibleDC(screen);
@@ -466,7 +402,7 @@ fn create_dib(w: i32, h: i32) -> Result<(isize, isize, *const u8), String> {
         let mut info: BITMAPINFO = std::mem::zeroed();
         info.bmiHeader.biSize = core::mem::size_of::<BITMAPINFOHEADER>() as u32;
         info.bmiHeader.biWidth = w;
-        info.bmiHeader.biHeight = -h; // top-down: row 0 is the top.
+        info.bmiHeader.biHeight = -h;
         info.bmiHeader.biPlanes = 1;
         info.bmiHeader.biBitCount = 32;
         info.bmiHeader.biCompression = BI_RGB;
@@ -487,20 +423,17 @@ fn create_dib(w: i32, h: i32) -> Result<(isize, isize, *const u8), String> {
     }
 }
 
-/// Save an `HBITMAP` as PNG through the GDI+ image encoder (no new crate).
 fn save_png(hbm: isize, path: &str) -> Result<(), String> {
     use windows_sys::Win32::Graphics::GdiPlus::{
         GdipCreateBitmapFromHBITMAP, GdipDisposeImage, GdipSaveImageToFile, GdiplusShutdown,
         GdiplusStartup, GdiplusStartupInput, GpBitmap, GpImage,
     };
-    // PNG encoder CLSID {557CF406-1A04-11D3-9A73-0000F81EF32E}.
     let clsid = windows_sys::core::GUID {
         data1: 0x557C_F406,
         data2: 0x1A04,
         data3: 0x11D3,
         data4: [0x9A, 0x73, 0x00, 0x00, 0xF8, 0x1E, 0xF3, 0x2E],
     };
-    // SAFETY: flat GDI+ calls with live handles; everything released below.
     unsafe {
         let mut token: usize = 0;
         let input = GdiplusStartupInput {
@@ -532,11 +465,7 @@ fn save_png(hbm: isize, path: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Capture `hwnd`'s CLIENT area with `PrintWindow` (client-only first, then
-/// full-content fallbacks). Returns pixels plus the bitmap for the first
-/// non-blank capture.
 fn print_client(hwnd: HWND, w: i32, h: i32) -> Result<(Vec<u8>, isize), String> {
-    // SAFETY: DCs/bitmaps created and selected within this call.
     unsafe {
         let (mem, bmp, bits) = create_dib(w, h)?;
         let mem = mem as *mut c_void;
@@ -566,14 +495,10 @@ fn client_size(hwnd: HWND) -> (i32, i32) {
         right: 0,
         bottom: 0,
     };
-    // SAFETY: `rc` is a live RECT.
     unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetClientRect(hwnd, &mut rc) };
     (rc.right - rc.left, rc.bottom - rc.top)
 }
 
-/// Show the hidden-desktop window without ever foregrounding: `ShowWindow` +
-/// `UpdateWindow` only. The window lives on the private desktop, so it is
-/// never visible to the user.
 fn show_hidden_window() {
     let (hwnd, needs_center) = {
         let mut st = window::ui();
@@ -590,21 +515,18 @@ fn show_hidden_window() {
     if needs_center {
         window::center_window(hwnd);
     }
-    // SAFETY: ShowWindow/UpdateWindow only affect `hwnd` on this hidden desktop.
     unsafe {
         windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(hwnd, crate::win32::SW_SHOW);
         windows_sys::Win32::Graphics::Gdi::UpdateWindow(hwnd);
     }
 }
 
-/// Resize `hwnd` so its CLIENT area becomes `w` x `h`.
 fn resize_to_client(hwnd: HWND, w: i32, h: i32) {
     let mut wr: RECT = unsafe { std::mem::zeroed() };
     unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect(hwnd, &mut wr) };
     let (cw0, ch0) = client_size(hwnd);
     let dw = (wr.right - wr.left) - cw0;
     let dh = (wr.bottom - wr.top) - ch0;
-    // SAFETY: `hwnd` is our window on this thread.
     unsafe {
         windows_sys::Win32::UI::WindowsAndMessaging::MoveWindow(
             hwnd,
@@ -649,8 +571,6 @@ fn populated_movie() -> (
         length: "2h 46m".to_string(),
         synopsis: long_syn.to_string(),
         artwork: "https://example.com/dune-poster.jpg".to_string(),
-        // A Film never carries an episode marker: zero season/number/absolute
-        // so the hero derives `2024 · Film · 2h 46m`, never `S02E01`.
         season: 0,
         number: 0,
         absolute: 0,
@@ -718,8 +638,6 @@ fn capture_one(
     setup: impl FnOnce() -> Result<(), String>,
     wide: Option<(i32, i32)>,
 ) -> Result<(), String> {
-    // Fail fast on an unwritable destination: creating the parent dir here
-    // turns a GDI+ save error into a plain early reason with the path in it.
     if let Some(parent) = std::path::Path::new(out).parent()
         && !parent.as_os_str().is_empty()
     {
@@ -737,13 +655,7 @@ fn capture_one(
     })?;
     let r = (|| {
         window::create_main_window().map_err(|e| format!("create_main_window: {e}"))?;
-        // Snapshot mode never connects: mirror the real Discord IPC probe
-        // before any paint reads the link state, so the chip is silent when
-        // the link is really reachable and names the reason only when not.
         mirror_discord_probe();
-        // A setup panic must never strand the thread on the hidden desktop
-        // (the guard still drops) and must never surface as a silent crash:
-        // convert it to a plain reason and log it to the debug log.
         let setup_r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(setup))
             .map_err(|p| {
                 let msg = if let Some(s) = p.downcast_ref::<String>() {
@@ -766,11 +678,9 @@ fn capture_one(
         if let Some((w, h)) = wide {
             resize_to_client(hwnd, w, h);
             pump(500);
-            // SAFETY: `hwnd` is our window.
             unsafe { windows_sys::Win32::Graphics::Gdi::UpdateWindow(hwnd) };
             pump(300);
         } else {
-            // SAFETY: `hwnd` is our window.
             unsafe { windows_sys::Win32::Graphics::Gdi::UpdateWindow(hwnd) };
             pump(400);
         }
@@ -782,7 +692,6 @@ fn capture_one(
         let (px, hbm) = print_client(hwnd, cw, ch)?;
         let extra = format!("frame={tag} dpi={dpi} client={cw}x{ch}");
         let res = report_and_save(tag, &px, hbm, out, &extra);
-        // SAFETY: bitmap released after the save.
         unsafe {
             DeleteObject(hbm as *mut c_void);
         }
@@ -795,16 +704,12 @@ fn capture_one(
 }
 
 fn capture_card(out: &str, art_real: bool) -> Result<ArtSummary, String> {
-    // Covers resolve BEFORE the hidden desktop exists: network waits must
-    // never hold the desktop lease, and a duplicate aborts before any window
-    // is created, so no failing run can paint (or save) a duplicate.
     let art = prepare_card_covers(art_real)?;
     capture_one(
         "card",
         out,
         || {
             let (raw, res, action, kind) = populated_movie();
-            // A live title is playing, so the hero ghost exists in this frame.
             app_support::config::set_live_now_playing(Some(app_support::config::NowPlaying {
                 raw_title: raw.clone(),
                 path: r"C:\Media\Dune.Part.Two.2024.1080p.mkv".to_string(),
@@ -812,8 +717,6 @@ fn capture_card(out: &str, art_real: bool) -> Result<ArtSummary, String> {
             let mut st = window::ui();
             st.cur_view = View::Card;
             st.record_preview(kind, raw, Some(action), res);
-            // Same three rows the picker frame uses: the screen shows a
-            // populated list like the mock, not an empty panel.
             st.picker.set_query("Dune".to_string());
             st.picker.set_filter(crate::search::KindFilter::All);
             let generation = match st.picker.begin_search() {
@@ -852,7 +755,6 @@ fn capture_card_empty(out: &str) -> Result<(), String> {
         "card-empty",
         out,
         || {
-            // Nothing playing: the hero ghost must be absent, not disabled.
             app_support::config::set_live_now_playing(None);
             let mut st = window::ui();
             st.cur_view = View::Card;
@@ -900,10 +802,6 @@ fn capture_picker(out: &str) -> Result<(), String> {
                 let mut st = window::ui();
                 st.cur_view = View::Card;
                 st.record_preview(kind, raw, Some(action), res);
-                // Production search transition: query -> begin -> finished
-                // batch, so `open`/`searched`/`status`/`generation` agree the
-                // way the paint path expects. Direct field pokes can leave a
-                // stale generation that a later pump disagrees with.
                 st.picker.set_query("Dune".to_string());
                 st.picker.set_filter(crate::search::KindFilter::All);
                 let generation = match st.picker.begin_search() {
@@ -915,9 +813,6 @@ fn capture_picker(out: &str) -> Result<(), String> {
                 if !st.picker.finish_search(generation, picker_rows()) {
                     return Err("picker: finished batch rejected (stale generation)".into());
                 }
-                // Highlight the first row: the populated list with a selected
-                // row the frame promises. Clamped so paint never reads past
-                // the list.
                 let len = st.picker.candidates.len();
                 if len == 0 {
                     return Err("picker: production merge dropped all rows".into());
@@ -929,8 +824,6 @@ fn capture_picker(out: &str) -> Result<(), String> {
                 st.advanced_open = false;
                 st.preview_surface = window::PreviewSurface::Profile;
                 st.refresh_dir_list();
-                // `refresh_dir_list` only touches dirs + repaint; re-assert the
-                // overlay on the same guard so no second lock is taken.
                 st.picker.open = true;
                 if st.picker.candidates.is_empty() {
                     return Err("picker: overlay lost rows after dir refresh".into());
@@ -964,9 +857,6 @@ fn capture_picker_empty(out: &str) -> Result<(), String> {
                 let mut st = window::ui();
                 st.cur_view = View::Card;
                 st.record_preview(kind, raw, Some(action), res);
-                // Production empty transition: a finished search with zero
-                // rows owns the exact "No matches ..." status, `open=false`
-                // and `searched=true`. No manual status string to drift.
                 st.picker.set_query("zzzz-no-match".to_string());
                 st.picker.set_filter(crate::search::KindFilter::All);
                 let generation = match st.picker.begin_search() {
@@ -978,13 +868,10 @@ fn capture_picker_empty(out: &str) -> Result<(), String> {
                 if !st.picker.finish_search(generation, Vec::new()) {
                     return Err("picker-empty: empty finish rejected (stale generation)".into());
                 }
-                // Empty list: no highlight to paint, but keep the indices at
-                // zero so no paint path reads past the list.
                 st.picker.selected = 0;
                 st.picker.top = 0;
                 st.picker.open = false;
                 if st.picker.candidates.is_empty() {
-                    // Production already set the no-match status; keep it.
                 } else {
                     return Err("picker-empty: empty finish left rows".into());
                 }
@@ -1027,13 +914,6 @@ fn capture_wide(out: &str) -> Result<(), String> {
     )
 }
 
-/// Capture one named snapshot frame to `out`.
-///
-/// Frames: `card`, `card-empty`, `settings`, `picker`, `picker-empty`, `wide`.
-/// Unknown names fail with a plain reason. On success a non-blank PNG exists
-/// at `out`, and the return says what the card frame's covers are (`--art
-/// real` with every fetch landing distinct posters); every other frame
-/// reports seeded. A duplicate real poster is `Err("art-duplicate: ...")`.
 pub fn capture_snapshot_with_art(
     frame: &str,
     out: &str,
@@ -1061,11 +941,6 @@ pub fn capture_snapshot_with_art(
     r
 }
 
-/// Capture one named snapshot frame to `out`.
-///
-/// Frames: `card`, `card-empty`, `settings`, `picker`, `picker-empty`, `wide`.
-/// Unknown names fail with a plain reason. On success a non-blank PNG exists
-/// at `out`.
 pub fn capture_snapshot(frame: &str, out: &str) -> Result<(), String> {
     capture_snapshot_with_art(frame, out, false).map(|_| ())
 }
@@ -1147,9 +1022,6 @@ mod tests {
 
     #[test]
     fn pick_poster_prefers_the_fixture_year() {
-        // `Dune` with year 1984 must take the 1984 row's poster even when a
-        // same-named 2024 row ranks first: that mix-up shipped one poster for
-        // two rows in the card frame.
         let rows = vec![
             candidate("Dune: Part Two", 2024, "https://example.com/part-two.jpg"),
             candidate("Dune", 1984, "https://example.com/dune-1984.jpg"),
@@ -1172,8 +1044,6 @@ mod tests {
 
     #[test]
     fn picker_fixture_survives_the_production_merge() {
-        // The production merge (`merge_candidates` + `merge_same_work`) must
-        // keep all three rows: regressions here are the blank-picker class.
         let rows = picker_rows();
         assert_eq!(rows.len(), 3, "fixture holds three rows");
         let merged = crate::search::merge_candidates("Dune", vec![rows.clone()]);
@@ -1187,7 +1057,6 @@ mod tests {
 
     #[test]
     fn film_fixture_never_carries_an_episode_marker() {
-        // `2024 · Film · S02E01` is the defect: a Film never carries `SxxExx`.
         let (_, res, _, kind) = populated_movie();
         assert_eq!(kind, app_support::config::CardKind::Movie);
         assert!(res.is_movie, "the card fixture is a movie");

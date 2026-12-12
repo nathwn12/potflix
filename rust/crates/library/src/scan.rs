@@ -11,15 +11,12 @@ use crate::pathutil::{base as path_base, ext as path_ext, normalize_scan_dir};
 use crate::scanindex::ScanIndex;
 use crate::{Error, Options, Progress, Stats, collect_indexed, current_parse, record_index_keys};
 
-/// One walked file's filesystem identity for the diff.
 struct FileStamp {
     path: String,
     size: i64,
     mtime: i64,
 }
 
-/// The indexed scan: enumerate + diff, then hand the pending keys to the
-/// catch-up worker.
 pub(crate) fn scan_indexed(cancel: &crate::Cancel, opts: &Options) -> Result<Stats, Error> {
     let schema = metadata::cache::cache_schema();
     let idx = match shared_index(&opts.index_path) {
@@ -216,7 +213,6 @@ pub(crate) fn scan_indexed(cancel: &crate::Cancel, opts: &Options) -> Result<Sta
     Ok(st)
 }
 
-/// Normalizes a visited-directory list into a set.
 fn visited_set(visited: &[String]) -> HashMap<String, bool> {
     let mut set = HashMap::new();
     for v in visited {
@@ -225,7 +221,6 @@ fn visited_set(visited: &[String]) -> HashMap<String, bool> {
     set
 }
 
-/// Counts the distinct non-empty metadata keys of one walk's file-key map.
 fn distinct_keys(keys: &HashMap<String, String>) -> i64 {
     let mut seen: HashMap<&str, bool> = HashMap::new();
     for k in keys.values() {
@@ -236,7 +231,6 @@ fn distinct_keys(keys: &HashMap<String, String>) -> i64 {
     seen.len() as i64
 }
 
-/// Maps a parsed query kind onto the stored kind string.
 pub(crate) fn record_kind(kind: metadata::Kind) -> &'static str {
     if kind == metadata::Kind::MOVIE {
         FILE_KIND_MOVIE

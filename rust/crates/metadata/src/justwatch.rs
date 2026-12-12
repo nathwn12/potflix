@@ -11,23 +11,18 @@ use crate::Error;
 use crate::artwork::{cap_synopsis, strip_html};
 use crate::serdeutil::null_default;
 
-/// The provider's default host.
 pub const JUSTWATCH_DEFAULT_BASE: &str = "https://apis.justwatch.com";
 
-/// The image host backing `posterUrl` templates.
 pub const JW_IMAGE_BASE: &str = "https://images.justwatch.com";
 
-/// How many search candidates one lookup ranks.
 const JUSTWATCH_SEARCH_FIRST: u32 = 8;
 
-/// `justwatchSource`.
 pub struct JustWatchSource {
     base: String,
     client: HttpClient,
 }
 
 impl JustWatchSource {
-    /// A source pointed at `base` (`""` means [`JUSTWATCH_DEFAULT_BASE`]).
     pub fn new(base: impl Into<String>, client: HttpClient) -> JustWatchSource {
         JustWatchSource {
             base: base.into(),
@@ -104,7 +99,6 @@ struct JwResp {
     data: Option<JwData>,
 }
 
-/// The poster template with the verified profile/format filled in.
 fn jw_artwork(template: &str) -> String {
     let url = template
         .trim()
@@ -120,9 +114,6 @@ fn jw_artwork(template: &str) -> String {
 }
 
 impl JustWatchSource {
-    /// One validated search pick: the title-ranked best, with a known query
-    /// year preferring any challenger that both carries it and fully covers
-    /// the query title. `Ok(None)` is a definitive miss. Year never gates.
     fn pick(&self, cancel: &Cancel, q: &Query) -> Result<Option<(JwNode, JwContent)>, Error> {
         let mut filter = json!({
             "searchQuery": q.title,
@@ -205,12 +196,6 @@ impl crate::resolver::Source for JustWatchSource {
         "justwatch"
     }
 
-    /// `Find`: the movie leg only (a series key never reaches the wire). An
-    /// `UNKNOWN` query takes the node's own kind: a `MOVIE` node answers as a
-    /// movie, a `SHOW` node as a series record with no episode table (it can
-    /// only match when the query carries no episode number -- which never
-    /// number-matches, so it is effectively a miss downstream and never a
-    /// wrong answer).
     fn find(&self, cancel: &Cancel, q: &Query) -> Result<Option<Media>, Error> {
         if q.kind == Kind::SERIES || q.title.is_empty() {
             return Ok(None);
@@ -271,12 +256,6 @@ impl crate::resolver::Source for JustWatchSource {
     }
 }
 
-/// Numbered episode stubs for sources that carry an episode COUNT but no
-/// episode table (Bangumi, LiveChart.me, ANN, and JustWatch SHOW nodes).
-/// The stubs carry numbers only -- never fabricated titles or synopses -- so
-/// they can satisfy the resolver's number-exact match without ever producing
-/// a wrong title. `season` is the caller's convention (absolute anime tables
-/// use 0).
 pub(crate) fn episode_stubs(count: i32, season: i32) -> Vec<Episode> {
     if count <= 0 {
         return Vec::new();

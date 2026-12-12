@@ -19,42 +19,25 @@ mod gate_test;
 #[cfg(test)]
 mod presence_test;
 
-/// SeekJumpMS: a per-poll ct jump above this is a real seek (`presence.go:26`).
 pub const SEEK_JUMP_MS: i64 = 1500;
 
-/// SettleMoveMS: ct advance across the window that proves real movement
-/// (`presence.go:28`).
 pub const SETTLE_MOVE_MS: i64 = 50;
 
-/// MoveWindow is the number of ct samples kept to prove real movement
-/// (`presence.go:30`).
 pub const MOVE_WINDOW: usize = 3;
 
-/// RunDebounceMS is the fleet-decision-10 deviation: a repeated RUN push within
-/// this window, with an unchanged title, is suppressed (`presence.go:35`).
 pub const RUN_DEBOUNCE_MS: i64 = 1000;
 
-/// One emission decision (Java PresenceAction). `None` means "emit nothing".
-/// `ct` is the sample carried into the payload/log (`presence.go:39-46`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Action {
-    /// The player is playing.
     pub running: bool,
-    /// The player is paused.
     pub paused: bool,
-    /// Whether `start` is meaningful.
     pub has_start: bool,
-    /// Epoch ms, meaningful when `has_start`.
     pub start: i64,
-    /// Legacy position suffix; no longer populated (the paused card uses a
-    /// "Paused" marker).
     pub suffix: String,
-    /// The ct sample carried into the payload/log.
     pub ct: i64,
 }
 
 impl Action {
-    /// Java `describe()`'s leading token: RUN / PAUSE / STOP (`presence.go:49`).
     pub fn tag(&self) -> &'static str {
         if self.running {
             "RUN"
@@ -66,23 +49,16 @@ impl Action {
     }
 }
 
-/// Go's nil-receiver `(*Action).Tag()`: a missing action tags as `"null"`.
 pub fn action_tag(a: Option<&Action>) -> &'static str {
     a.map_or("null", Action::tag)
 }
 
-/// One PresenceTracker (`presence.go:64-93`). Its zero value is ready to use;
-/// the Java ctor state is reproduced by `have_prev = false` /
-/// `has_last_status = false`.
 #[derive(Debug, Clone)]
 pub struct Tracker {
     last_title: String,
     last_status: PlayStatus,
-    /// Java's `lastStatus != null`.
     has_last_status: bool,
-    /// Last VALID ct, used only as the seek baseline; -1 = none.
     prev_ct: i64,
-    /// Position held in the paused text; -1 = none.
     frozen_ct: i64,
     have_prev: bool,
 
@@ -125,8 +101,6 @@ impl Default for Tracker {
 }
 
 impl Tracker {
-    /// The zero value, spelled out: boot `have_prev = false` /
-    /// `has_last_status = false` (the Java ctor state).
     pub fn new() -> Tracker {
         Tracker::default()
     }
@@ -139,8 +113,6 @@ impl Tracker {
         }
     }
 
-    /// The minimum of the sampled window (`presence.go:105-113`); Java returns
-    /// `Long.MAX_VALUE` when empty, but `moving` already requires len >= 2.
     fn oldest_ct(&self) -> i64 {
         self.ct_window[..self.ct_window_len]
             .iter()
@@ -149,8 +121,6 @@ impl Tracker {
             .unwrap_or(0)
     }
 
-    /// Consumes one sample and returns the action to push, or `None`
-    /// (`presence.go:117`). `ps`/`ct` are the raw reads; `now` is epoch ms.
     pub fn poll(&mut self, raw_title: &str, ps: PlayStatus, ct: i64, now: i64) -> Option<Action> {
         let clk = self.clock.tick(now);
 
@@ -286,26 +256,19 @@ impl Tracker {
         action
     }
 
-    /// The most recent emitted action, or `None` before any emit
-    /// (`presence.go:234`). The send gate uses it to rebuild the card on every
-    /// poll, including polls where the tracker emits nothing.
     pub fn current(&self) -> Option<Action> {
         self.last_action.clone()
     }
 
-    /// Whether a RUN push was suppressed by the trailing-edge debounce and is
-    /// waiting for the window to expire (`presence.go:244`).
     pub fn pending_debounce(&self) -> bool {
         self.pending_run
     }
 }
 
-/// `abs64` (`presence.go:246`): shared with the send gate's divergence check.
 pub(crate) fn abs64(v: i64) -> i64 {
     if v < 0 { -v } else { v }
 }
 
-/// Mirrors Main.fmt (`presence.go:254`): MM:SS under an hour, else H:MM:SS.
 pub fn fmt_ms(ms: i64) -> String {
     let seconds = ms / 1000;
     let s = seconds % 60;
@@ -318,47 +281,22 @@ pub fn fmt_ms(ms: i64) -> String {
     }
 }
 
-/// The paused card's state suffix: episode context plus this reads e.g.
-/// `S1 E2 · Paused` (or just `Paused` with no context) (`presence.go:267`).
-/// One separator glyph everywhere: the middle dot, never the dash the old
-/// ` - Paused` marker mixed in.
 pub(crate) const PAUSED_MARKER: &str = " · Paused";
 
-/// The target budget (UTF-16 units) for synopsis-bearing State lines
-/// (`presence.go:275`).
 pub(crate) const STATE_SYNOPSIS_BUDGET: usize = 72;
 
-/// Slot budgets (UTF-16 units), named in one place: the header (`name`), the
-/// first body line (`details`) caps at 128; the second body line (`state`)
-/// caps at 128 plain and at [`STATE_SYNOPSIS_BUDGET`] when it carries an
-/// explicit synopsis preset. The hover tooltip is always empty on the wire.
 pub(crate) const NAME_BUDGET: usize = 128;
 pub(crate) const DETAILS_BUDGET: usize = 128;
 pub(crate) const STATE_BUDGET: usize = 128;
 
-/// Discord caps `large_image` at 300 chars (`code=4000` otherwise). A
-/// Kitsu-signed Backblaze URL can exceed it, so an over-budget URL is omitted
-/// whole rather than truncated (a cut signed URL is a broken link). No
-/// substitute is sent: the branded mark is never a missing-art fallback; no
-/// new network calls.
 pub(crate) const LARGE_IMAGE_BUDGET: usize = 300;
 
-/// The body-line joiner: U+00B7 MIDDLE DOT with single spaces.
 pub(crate) const JOINER: &str = " \u{b7} ";
 
-/// The `1<<28` "no cap" budget the sanitizers use before a real cap is applied.
 pub(crate) const HUGE: usize = 1 << 28;
 
-/// Java's `\s` class (`[ \t\n\x0B\f\r]`), the class `^\s*-\s*` matches on.
 const JAVA_WS: [char; 6] = [' ', '\t', '\n', '\u{0b}', '\u{0c}', '\r'];
 
-/// Java's `^\s*-\s*` (`presence.go:284`) applied by hand, extended to the
-/// middle-dot separator the paused marker now uses: a leading `-` or `·`
-/// (with surrounding whitespace) is stripped when there is no context. The
-/// workspace forbids a third-party regex crate here, and the pattern is a
-/// single anchored match, so the hand-rolled form is exact. A string without
-/// the separator does not match and is returned unchanged, exactly as
-/// `replaceAll` would leave it.
 fn strip_leading_dash(s: &str) -> &str {
     let after_ws = s.trim_start_matches(|c| JAVA_WS.contains(&c));
     let after_sep = after_ws
@@ -371,14 +309,6 @@ fn strip_leading_dash(s: &str) -> &str {
     after_sep.trim_start_matches(|c| JAVA_WS.contains(&c))
 }
 
-/// Mirrors Main.withStateTime (`presence.go:293`): context plus a suffix; a
-/// leading dash is stripped when there is no context. Used for the paused card's
-/// "Paused" marker ([`PAUSED_MARKER`]). Deviation from the Java reference: the
-/// Java code truncates context+suffix together, which let the 128-unit cap eat
-/// the tail of the marker (a 120-unit context + the 9-unit " - Paused" rendered
-/// "... - Paus..."). Here the context is budgeted to `limit - len(suffix)`
-/// first, so the suffix always survives whole and the result stays within the
-/// limit.
 pub fn with_state_time(context: &str, suffix: &str) -> String {
     if suffix.is_empty() {
         return context.to_string();
@@ -389,79 +319,29 @@ pub fn with_state_time(context: &str, suffix: &str) -> String {
     trunc(context, 128usize.saturating_sub(suffix.len())) + suffix
 }
 
-/// The Discord payload (contract section 5) (`presence.go:318-344`). `type_` is
-/// always "PLAYING"; the fields not listed are deliberately unset.
-///
-/// Netflix-style mapping: the header (`name`) is the media title -- the movie
-/// title, or the series title for an episode -- so the client renders
-/// `Watching <title>`, never `Watching Potflix`. The first body line
-/// (`details`) is EMPTY for a movie (year and genres are excluded from every
-/// card line) and for a series (whose title the header carries). The second
-/// body line (`state`) is the movie runtime alone or the episode
-/// `SxxEyy · Episode`. `large_text` is ALWAYS empty on the wire: the full
-/// synopsis stays in Potflix's own local hover/focus panel. `large_image` is
-/// the resolved artwork and nothing else. `paused` marks the parked pause
-/// card for the send gate.
-///
-/// `small_image`/`small_text`/`buttons` are retained only so existing callers
-/// keep compiling; the builders never populate them and the wire never
-/// serializes them, so the card carries no corner icon and no click-through
-/// links.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Activity {
-    /// The activity type; always "PLAYING" from the builders.
     pub type_: String,
-    /// The card header: the media title (movie title, or series title for an
-    /// episode). Empty only on the idle card.
     pub name: String,
-    /// The first body line. Always empty for a movie (no year, no genres).
     pub details: String,
-    /// The second body line. A movie carries runtime only, plus the paused
-    /// marker when paused; a series carries the episode code and title.
     pub state: String,
-    /// The resolved https artwork URL, or empty when none resolved. Never the
-    /// branded app mark.
     pub large_image: String,
-    /// Legacy compat: never populated by the composers (no hover slot on the
-    /// wire). The full synopsis stays in Potflix's own local hover panel.
     pub large_text: String,
-    /// True for the parked pause card. The gate keys its once-and-park behaviour
-    /// off this, not off `small_image`.
     pub paused: bool,
-    /// Legacy compat: never populated by the builders (no corner icon).
     pub small_image: String,
-    /// Legacy compat: never populated by the builders (no corner icon).
     pub small_text: String,
-    /// Whether `start` is meaningful.
     pub has_start: bool,
-    /// Epoch ms anchor.
     pub start: i64,
-    /// The projected end (epoch ms), set by the send gate while running and the
-    /// duration is known. Serialized as `timestamps.end` while playing so
-    /// Discord renders the remaining-time bar; zero (and omitted) while paused.
     pub end: i64,
-    /// Legacy: the builders never populate it.
     pub buttons: Vec<Button>,
 }
 
-/// One presence-local card link (`presence.go:416-419`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Button {
-    /// The button label.
     pub label: String,
-    /// The button URL.
     pub url: String,
 }
 
-/// Composes the payload for one action from the raw window title
-/// (`presence.go:349`, Java pushActivity :139-191). The idle card is used when
-/// the title carries no media name.
-///
-/// LEGACY filename-only mapping: the shipped send path composes through
-/// [`compose_card`] (per-kind specs, metadata-resolved lines), and the
-/// headless `--selftest` positive control goes through
-/// [`build_activity_resolved`] for the same reason. This stays as the
-/// no-metadata fallback the unit tests pin, not as a second shipped mapping.
 pub fn build_activity(raw_title: &str, a: Option<&Action>) -> Activity {
     let empty = Action::default();
     let a = a.unwrap_or(&empty);
@@ -507,58 +387,24 @@ pub fn build_activity(raw_title: &str, a: Option<&Action>) -> Activity {
     act
 }
 
-/// Canonical titles from a metadata lookup; a zero field is ignored
-/// (`presence.go:422-432`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Resolved {
-    /// Canonical series or movie title.
     pub series: String,
-    /// Canonical episode title.
     pub episode_name: String,
-    /// Cover/poster URL (https); zero value = absent.
     pub artwork: String,
-    /// One-line plain text; zero value = absent. Whether it may ride the
-    /// Discord artwork tooltip is decided by [`Resolved::synopsis_is_work`]:
-    /// episode-pinned prose never rides (it spoils the episode).
     pub synopsis: String,
-    /// Provenance of [`Resolved::synopsis`]: true when the note describes the
-    /// WORK (a movie synopsis, a series/show synopsis), false when it is
-    /// pinned to a single EPISODE (the series latch's episode pin). Default
-    /// is episode: episode prose must NEVER ride the tooltip, so `large_text`
-    /// is sent only when this is true and there is no episode-only prose to
-    /// protect. The 128-unit cap still applies.
     pub synopsis_is_work: bool,
-    /// Movie genres, e.g. "Action, Drama"; zero value = absent.
     pub genres: String,
-    /// Movie runtime, e.g. "2h 19m"; zero value = absent.
     pub length: String,
-    /// Movie release year; <=0 = absent.
     pub year: i32,
-    /// True: movie card lines; false: series card lines.
     pub is_movie: bool,
-    /// Season number of the playing episode; <=0 = unknown. Filled from the
-    /// latch pin or query ([`crate::episode_code`]'s `Sxx` half) and from the
-    /// resolver answer; never fabricated from an absolute number.
     pub season: i64,
-    /// Episode number within the season; <=0 = unknown. The `Exx` half.
     pub number: i32,
-    /// Absolute/anime episode number; <=0 = absent. Renders `E02` only when
-    /// `season`/`number` carry no code, so an absolute episode never grows a
-    /// season it was never given.
     pub absolute: i32,
-    /// Ignored: the pristine card carries no links.
     pub buttons: Vec<Button>,
-    /// Kind::UNKNOWN fallback: the title parsed but nothing resolved. The card
-    /// is the cleaned title plus the parsed code if any: no art, no prose, no
-    /// timestamps. A parsed-but-unmatched series/movie (provisional card) is
-    /// NOT unknown -- it keeps its progress bar.
     pub unknown: bool,
 }
 
-/// Sanitizes free text for the RPC card (`presence.go:438`): trim, collapse runs
-/// of whitespace/newlines/tabs to single spaces, strip C0 control chars, then
-/// truncate to `max` via [`titleclean::trunc`]. Internal underscores and other
-/// real title content are preserved.
 pub(crate) fn rp_text(s: &str, max: usize) -> String {
     let collapsed = s.split_whitespace().collect::<Vec<_>>().join(" ");
     let stripped: String = collapsed
@@ -568,28 +414,6 @@ pub(crate) fn rp_text(s: &str, max: usize) -> String {
     trunc(&stripped, max)
 }
 
-/// Sanitizes `s` via [`rp_text`], then caps it at `max` UTF-16 units at a word
-/// boundary (`presence.go:454`): when the sanitized text fits it is returned
-/// as-is, byte for byte; otherwise the prefix fitting in `max-1` units is cut
-/// at its last space and a single U+2026 is appended, so a cut ends on a whole
-/// word wherever the text has word boundaries. With no space in the prefix it
-/// still signals the cut: the prefix fitting in `max-1` units (cut on a char
-/// boundary, never a split surrogate) carries a single trailing U+2026 within
-/// the `max` budget — a spaceless run (one long token, CJK text) cut on a
-/// character boundary. A cut landing on a sentence end — the last kept
-/// character is `.`/`!`/`?` and the character after it is whitespace or
-/// end-of-text — keeps that sentence with its own terminator and carries no
-/// ellipsis.
-///
-/// DEPARTURE from the frozen reference (`presence.go:454`): the cut base is
-/// stripped of trailing punctuation before the ellipsis is appended. Go kept
-/// the comma/semicolon the clause cut stopped at, so the wire carried
-/// `Majin Buu,…` / `meet Elliot;…` (and a mid-word `…and Ernest` rode the
-/// tooltip's hard cut at the call site); here every truncated line ends on a
-/// word character plus U+2026, or on nothing extra when nothing was cut. A
-/// truncated line is always signalled — either a complete sentence that keeps
-/// its own terminator with no ellipsis, or a single U+2026 that ends the line.
-/// A line is never silently truncated.
 pub(crate) fn trim_word(s: &str, max: usize) -> String {
     if max == 0 {
         return String::new();
@@ -646,13 +470,6 @@ pub(crate) fn trim_word(s: &str, max: usize) -> String {
     format!("{base}\u{2026}")
 }
 
-/// Trailing marks stripped from a cut BEFORE the U+2026 terminator is appended:
-/// the clause separators (`,`, `;`, `:`), the dash family (`-`, `–`, `—`), the
-/// middle dot joiner (`·`), and surrounding whitespace. A cut that stopped at
-/// `Majin Buu,` or `meet Elliot;` therefore ends `Buu…` / `Elliot…`, never
-/// `,…` / `;…`. Sentence-terminal `.`/`!`/`?` are deliberately NOT in this set:
-/// the sentence-end path returns a complete sentence with its own terminator
-/// and no ellipsis, and must keep it.
 fn strip_cut_trail(s: &str) -> &str {
     let mut out = s;
     loop {
@@ -666,19 +483,14 @@ fn strip_cut_trail(s: &str) -> &str {
     }
 }
 
-/// Words that must never dangle before the ellipsis (`presence.go:490-497`):
-/// "... and" / "... the" reads as a cut-off thought, so they are stripped first.
 const SYNOPSIS_CONNECTORS: [&str; 34] = [
     "and", "or", "but", "the", "a", "an", "of", "to", "in", "on", "with", "for", "from", "by",
     "as", "at", "into", "than", "that", "which", "while", "when", "his", "her", "their", "its",
     "this", "these", "those", "is", "are", "was", "were", "who",
 ];
 
-/// The runes Go's `strings.Trim` cutset names (`presence.go:514`).
 const CONNECTOR_TRIM: &str = ",;:.!?\"'()[]-.\u{b7}";
 
-/// Drops trailing connector words (case-insensitive) from `base` so the ellipsis
-/// never follows "and"/"the"/etc. (`presence.go:501`).
 fn strip_dangling_connector(base: &str) -> String {
     let mut base = base.to_string();
     loop {
@@ -708,8 +520,6 @@ fn strip_dangling_connector(base: &str) -> String {
     }
 }
 
-/// How many leading runes of `rs` fit in `max_units` UTF-16 units
-/// (`presence.go:529`).
 fn fit_runes(rs: &[char], max_units: usize) -> usize {
     if max_units == 0 {
         return 0;
@@ -725,8 +535,6 @@ fn fit_runes(rs: &[char], max_units: usize) -> usize {
     rs.len()
 }
 
-/// The smallest leading rune count of `rs[..end]` whose UTF-16 length reaches
-/// `target_units` (the start of the back half) (`presence.go:549`).
 fn rune_count_for_units(rs: &[char], end: usize, target_units: usize) -> usize {
     if target_units == 0 {
         return 0;
@@ -741,27 +549,10 @@ fn rune_count_for_units(rs: &[char], end: usize, target_units: usize) -> usize {
     0
 }
 
-/// `String.length()`: UTF-16 code units, the unit the Java-exact
-/// [`titleclean::trunc`] limit is measured in.
 fn utf16_units(s: &str) -> usize {
     s.encode_utf16().count()
 }
 
-/// [`trim_word`] with a seamless cut (Netflix: break after punctuation, single
-/// U+2026; Discord: snippet, one line), all measured in UTF-16 units
-/// (`presence.go:573`): fits unchanged, byte for byte; else last sentence end
-/// (.!?, end-or-space) in the back half with NO ellipsis; else last clause
-/// boundary (, ; space-dash variants) in the back half plus U+2026; else last
-/// word boundary plus U+2026 (dangling connectors stripped first); else a
-/// char-boundary hard cut to `max-1` units plus U+2026 (never a split
-/// surrogate); never mid-word, never "...".
-///
-/// DEPARTURE from the frozen reference (`presence.go:573-644`): every cut that
-/// takes the ellipsis also strips trailing punctuation first (see
-/// [`trim_word`]), so the wire carries `Buu…`, never `Buu,…`. A truncated line
-/// is always signalled — either a complete sentence that keeps its own
-/// terminator with no ellipsis, or a single U+2026 that ends the line. A line
-/// is never silently truncated.
 pub(crate) fn smart_trim_synopsis(s: &str, max: usize) -> String {
     if max == 0 {
         return String::new();
@@ -842,8 +633,6 @@ pub(crate) fn smart_trim_synopsis(s: &str, max: usize) -> String {
     format!("{base}\u{2026}")
 }
 
-/// The header identity: the canonical series/movie title, else the clean
-/// filename title. Empty only for the idle card (the caller returns early).
 fn compose_name_inner(raw_title: &str, r: &Resolved) -> String {
     let raw = raw_title.strip_suffix(SUFFIX).unwrap_or(raw_title);
     if raw.trim().is_empty() || raw == APP_NAME {
@@ -860,11 +649,6 @@ fn compose_name_inner(raw_title: &str, r: &Resolved) -> String {
     }
 }
 
-/// The Discord card header exactly as the client renders it: `Watching <name>`.
-/// `name` is the media title (the movie title, or the series title for an
-/// episode), never the application name; an empty `name` (the idle card) has no
-/// header line. One definition, so the Card-view preview and the wire can never
-/// disagree about the header.
 pub fn header_line(a: &Activity) -> String {
     if a.name.trim().is_empty() {
         return String::new();
@@ -872,21 +656,10 @@ pub fn header_line(a: &Activity) -> String {
     format!("Watching {}", a.name)
 }
 
-/// The Discord hover slot is ALWAYS empty (owner decision 2026-12-06): no
-/// synopsis snippet rides `large_text` on any lane, movie, TV or anime. The
-/// complete synopsis and the full show/episode identity live only in Potflix's
-/// own local hover/focus panel. Kept as one call site so no future branch can
-/// populate this wire field.
 fn compose_large_text_inner(_r: &Resolved, _is_movie: bool) -> String {
     String::new()
 }
 
-/// The artwork slot: the https URL when present and within
-/// [`LARGE_IMAGE_BUDGET`], else EMPTY. The card never substitutes the branded
-/// app mark for missing artwork (owner decision 2026-10-28): an unresolved
-/// poster means no image, never a Potflix icon standing in for the media. Never
-/// truncated and never over budget (Discord rejects `large_image` longer than
-/// 300 chars); an over-budget signed URL is dropped for the same reason.
 fn compose_large_image_inner(r: &Resolved) -> String {
     if artwork_url_unusable(&r.artwork) {
         String::new()
@@ -895,11 +668,6 @@ fn compose_large_image_inner(r: &Resolved) -> String {
     }
 }
 
-/// The same artwork rule the resolver and the paint-time cache use: empty,
-/// not http(s) with a host, over 300 chars, or signed/expiring is unusable.
-/// A shared
-/// helper crate would need a new `presence` dependency, so this rule is
-/// restated in all three crates and pinned by one shared-fixture test.
 #[must_use]
 pub fn artwork_url_unusable(artwork: &str) -> bool {
     let art = artwork.trim();
@@ -915,8 +683,6 @@ pub fn artwork_url_unusable(artwork: &str) -> bool {
     art.contains("X-Amz-Signature") || art.contains("X-Amz-Credential") || art.contains("Expires=")
 }
 
-/// One state-ladder rung: the filename episode tag, or "" when absent. A
-/// present rung already carries the paused marker when paused.
 fn rung_tag(raw_title: &str, a: Option<&Action>) -> String {
     let raw = raw_title.strip_suffix(SUFFIX).unwrap_or(raw_title);
     let mut tag_raw = String::new();
@@ -934,8 +700,6 @@ fn rung_tag(raw_title: &str, a: Option<&Action>) -> String {
     }
 }
 
-/// One state-ladder rung: the synopsis alone at [`STATE_SYNOPSIS_BUDGET`], or
-/// "" when absent.
 fn rung_synopsis_alone(r: &Resolved, a: Option<&Action>) -> String {
     if rp_text(&r.synopsis, HUGE).is_empty() {
         return String::new();
@@ -950,8 +714,6 @@ fn rung_synopsis_alone(r: &Resolved, a: Option<&Action>) -> String {
     }
 }
 
-/// The tail rung of every ladder: the clean filename title, so a slot is never
-/// blank. Falls back to the sanitized raw title when the parser yields nothing.
 fn rung_clean_title(raw_title: &str, a: Option<&Action>) -> String {
     let raw = raw_title.strip_suffix(SUFFIX).unwrap_or(raw_title);
     if raw.trim().is_empty() || raw == APP_NAME {
@@ -973,20 +735,6 @@ fn rung_clean_title(raw_title: &str, a: Option<&Action>) -> String {
     }
 }
 
-/// The one `SxxExx` formatter (T1): season+number renders `S01E02`
-/// (zero-padded to at least two digits, so `S12E34`). A season-0/absent
-/// season never fabricates `S00`: AniList absolute episodes arrive shaped
-/// `(season 0, number = absolute, absolute = ...)` and render `E02` like any
-/// other season-less episode. When season carries no code but both numbers
-/// are set and disagree (`season 0, number != absolute`), the absolute number
-/// wins (`E{absolute}`): the absolute count is the provider's own episode
-/// index, while the bare number in a season-0 shape is the specials-slot
-/// position. There is no distinct signal for a real season-0 special in this
-/// shape, so it renders `E0N` the same way; an absolute-only episode renders
-/// `E02` and never fabricates a season; a tag already matching `SxxExx`
-/// (compact, case-insensitive, no space) passes through normalized; anything
-/// with no usable number yields `""` and the caller falls back, so a missing
-/// number omits the code instead of inventing one.
 pub(crate) fn episode_code(season: i64, number: i32, absolute: i32, tag: &str) -> String {
     if season > 0 && number > 0 {
         return format!("S{season:02}E{number:02}");
@@ -1000,10 +748,6 @@ pub(crate) fn episode_code(season: i64, number: i32, absolute: i32, tag: &str) -
     passthrough_sxxexx(tag).unwrap_or_default()
 }
 
-/// A tag already shaped `SxxExx` passes through normalized (`s1e2` becomes
-/// `S01E02`); anything else -- the spaced `S1 E2` filename tag, an episode
-/// name, an empty tag -- is `None` and keeps the current tag behavior at the
-/// call site. Hand-rolled: the workspace forbids a regex crate here.
 fn passthrough_sxxexx(tag: &str) -> Option<String> {
     let rest = tag
         .trim()
@@ -1020,7 +764,6 @@ fn passthrough_sxxexx(tag: &str) -> Option<String> {
     Some(format!("S{season:02}E{number:02}"))
 }
 
-/// Splits leading ASCII digits off `s`; `None` when there are none.
 fn split_digits(s: &str) -> Option<(&str, &str)> {
     let n = s.bytes().take_while(|b| b.is_ascii_digit()).count();
     if n == 0 {
@@ -1029,9 +772,6 @@ fn split_digits(s: &str) -> Option<(&str, &str)> {
     Some(s.split_at(n))
 }
 
-/// The UNKNOWN state line: the parsed episode code if any, else the filename
-/// tag as-is, else empty. Never the episode name (no prose on an unresolved
-/// card), never normalized into a season the lookup did not give.
 fn unknown_code_state(raw_title: &str, r: &Resolved) -> String {
     let raw = raw_title.strip_suffix(SUFFIX).unwrap_or(raw_title);
     if raw.trim().is_empty() || raw == APP_NAME {
@@ -1045,20 +785,12 @@ fn unknown_code_state(raw_title: &str, r: &Resolved) -> String {
     rp_text(&tag, STATE_BUDGET)
 }
 
-/// The details fill ladder. A MOVIE line is ALWAYS empty under every preset:
-/// year and genres are excluded from every card line (owner decision
-/// 2026-12-06), and the header already carries the title. Series `default` is
-/// the canonical series title, else the clean filename title (blanked
-/// downstream when it would repeat the header). The episode title/code
-/// never reach line 1 under the default. The retired `title`/`series`/
-/// `episode` ids keep their legacy meanings for old in-flight series specs.
 pub(crate) fn compose_details_for(
     raw_title: &str,
     r: &Resolved,
     is_movie: bool,
     details_preset: &str,
 ) -> String {
-    // Movies never carry a details line: no year, no genres, no title repeat.
     if is_movie {
         return String::new();
     }
@@ -1111,20 +843,6 @@ pub(crate) fn compose_details_for(
     }
 }
 
-/// The state fill ladder (first non-empty rung wins; only `none` may empty the
-/// line, plus any rung whose final text would equal the series title). Series
-/// `default` is `SxxEyy · Episode` (the filename tag when no code is available,
-/// the episode title else the filename's own episode name): over budget the
-/// episode title drops whole before the code is ever touched. The explicit
-/// `tag`/`synopsis` presets keep their legacy shapes for series.
-///
-/// A MOVIE state carries ONLY the runtime -- e.g. `2h 46m` -- plus the paused
-/// marker when paused, under every preset except `none`. Year, genres,
-/// synopsis and title never reach a movie body line (owner decision
-/// 2026-12-06). With no runtime the line stays empty, paused or not.
-/// The paused marker rides the last populated body line, placed by the caller
-/// (`CardSpec::render_kind`); an empty base stays empty here, never a bare
-/// marker.
 fn default_movie_state(r: &Resolved, a: Option<&Action>) -> String {
     let paused = a.is_some_and(|x| x.paused);
     let base = rp_text(&r.length, STATE_BUDGET);
@@ -1144,15 +862,6 @@ fn default_movie_state(r: &Resolved, a: Option<&Action>) -> String {
     }
 }
 
-/// The shipped SERIES episode state line: `SxxEyy • Episode`. The code comes
-/// from the resolved season/number (absolute when that is all the provider
-/// gives); the episode title is the resolved title, else the filename's own
-/// episode name. With no code and no title the filename tag is the fallback;
-/// with no episode fact at all the line stays empty rather than repeat the
-/// series title that now lives on the details line. Over budget the episode
-/// title drops whole before the code is touched. The paused marker rides the
-/// line when the line is populated; placement on the last populated body line
-/// is the caller's job.
 fn default_episode_state(raw_title: &str, a: Option<&Action>, r: &Resolved) -> String {
     let raw = raw_title.strip_suffix(SUFFIX).unwrap_or(raw_title);
     let c = clean(raw);
@@ -1245,8 +954,6 @@ fn compose_state_inner(
     let synopsis = rung_synopsis_alone(r, a);
     let clean = rung_clean_title(raw_title, a);
     if is_movie {
-        // Runtime only, regardless of the stored preset. No year, no genres,
-        // no synopsis and no title on a movie body line.
         if state_preset == cardspec::CARD_STATE_NONE {
             return String::new();
         }
@@ -1286,16 +993,6 @@ fn compose_state_inner(
     String::new()
 }
 
-/// The single card composer the app's push path and the Card-view preview both
-/// call (`presence.go:662`): one card with a per-kind fill ladder. A movie
-/// carries an empty details line and a runtime-only state line; a series
-/// carries an empty details line and the episode code/title. `is_movie` drives
-/// the kind branches; the idle card keeps its shipped lines under any spec.
-///
-/// The header (`name`) is always the media title, so the client renders
-/// `Watching <title>`; the artwork slot is the resolved poster URL or empty
-/// (never the branded mark). The hover slot, small status slot and buttons are
-/// never populated.
 pub fn compose_card(
     raw_title: &str,
     a: Option<&Action>,
@@ -1343,30 +1040,10 @@ pub fn compose_card(
     act
 }
 
-/// [`compose_card`] with the stored kind and the shipped default spec
-/// (`presence.go:662`).
-///
-/// Movie (`r.is_movie`): header is the movie title; details is EMPTY (year and
-/// genres are excluded everywhere); state is the runtime alone, plus the
-/// paused marker when paused, and empty with no runtime. Series: header is the
-/// series title (clean-title fallback); details blanks because the header
-/// already carries the title; state is `SxxEyy · Episode`, else the filename
-/// tag, else the episode title, plus the paused marker. The tooltip
-/// (`large_text`) is always EMPTY: full synopsis and episode identity live in
-/// Potflix's own local tooltip. `large_image` is the resolved artwork URL or
-/// empty. Paused and unknown cards carry no timestamps at all.
 pub fn build_activity_resolved(raw_title: &str, a: Option<&Action>, r: &Resolved) -> Activity {
     compose_card(raw_title, a, r, r.is_movie, &cardspec::default_card_spec())
 }
 
-/// The synopsis-bearing state line for the explicit
-/// [`cardspec::CARD_STATE_SYNOPSIS`] preset. A series joins the `SxxExx`
-/// episode code (the raw episode tag when no code is available) and the
-/// synopsis with a literal `" - "`, capped word-aware at
-/// [`STATE_SYNOPSIS_BUDGET`]. Movie cards never use this rung: their state is
-/// runtime-only under every preset, and the wire tooltip is always empty.
-/// With no synopsis the slot hides (`""`, `"Paused"` when paused), so the
-/// preset honors the empty-hides contract (`cardspec_test::card_spec_empty_hide`).
 pub(crate) fn synopsis_state(raw_title: &str, a: Option<&Action>, r: &Resolved) -> String {
     let paused = a.is_some_and(|x| x.paused);
     let s_full = rp_text(&r.synopsis, HUGE);

@@ -18,8 +18,6 @@ fn movie_query(title: &str, year: i32) -> Query {
     }
 }
 
-/// The search round trip maps title/year/runtime/synopsis/poster, expands the
-/// poster template, and drops the machine-tag genres.
 #[test]
 fn justwatch_finds_movie_by_validated_title() {
     let server = FakeServer::start(|req: &Request| {
@@ -57,7 +55,6 @@ fn justwatch_finds_movie_by_validated_title() {
     );
 }
 
-/// A low-confidence best is a definitive miss, never a wrong movie.
 #[test]
 fn justwatch_low_confidence_is_miss() {
     let server = FakeServer::start(|_: &Request| Response::json(JW_SEARCH));
@@ -68,7 +65,6 @@ fn justwatch_low_confidence_is_miss() {
     assert!(got.is_none(), "got = {got:?}");
 }
 
-/// A series key never reaches the wire.
 #[test]
 fn justwatch_series_gates_before_wire() {
     let server = FakeServer::start(|_: &Request| Response::json(JW_SEARCH));
@@ -84,9 +80,6 @@ fn justwatch_series_gates_before_wire() {
     assert!(got.is_none(), "got = {got:?}");
 }
 
-/// LIVE: the real JustWatch endpoint answers `re zero` with `ts41257`, the
-/// 2016 SHOW carrying a synopsis and a poster. Real network, real input; a
-/// mock proves nothing here.
 #[test]
 #[ignore = "live network; run with --ignored"]
 fn justwatch_live_rezero_round_trip() {

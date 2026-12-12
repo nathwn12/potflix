@@ -17,46 +17,24 @@ use potflix_win::{tray, window};
 use presence::Tracker;
 use presence::gate::Gate;
 
-/// Per-poll sleep while tracking (`go\main.go:31`).
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
-/// Play status Undefined -> re-enumerate (`go\main.go:32`).
 const UNDEFINED_SLEEP: Duration = Duration::from_millis(160);
-/// No player window -> idle (`go\main.go:33`).
 const NO_PLAYER_SLEEP: Duration = Duration::from_millis(1000);
-/// Sustained stop: how long a still-Stopped tracker action, with the player
-/// window still alive, counts as no player at all. A stopped player (or one
-/// closed to the tray) looks exactly like this, and the last movie must not stay
-/// parked on the card for as long as the window lives (`sustained_stop`).
 const STOP_GRACE_MS: i64 = 15_000;
-/// Bounded re-read of the playing file's path. A file change inside one window
-/// with an unchanged title can produce no tracker action. This bounds how long
-/// an old path, and its folder season or latch, can stay published.
 const PATH_REREAD_MS: i64 = 2_000;
 
-/// The single metadata resolver for the poll loop, set once in [`run_ui`] before
-/// the loop starts (unset in tests, which keep the clean card) (`go\main.go:42`).
 static META_RESOLVER: OnceLock<metadata::Resolver> = OnceLock::new();
 
-/// Latch for the Discord-off clear: set once the off transition has cleared
-/// the activity, reset on the next enabled push.
 static DISCORD_OFF_CLEARED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
-/// Whether a Discord-off push owes its one clear.
 fn discord_off_clear_due(discord_enabled: bool, already_cleared: bool) -> bool {
     !discord_enabled && !already_cleared
 }
 
-/// The folder-aware query cache: one slot holding (raw title, query, playing
-/// file path) (`go\main.go:81-85`). The poll loop is the only writer. A title
-/// match alone is NOT enough: two files with the same window title (e.g.
-/// `05.mkv` in different `Season N` folders) must not share a query or latch
-/// path. The poll loop reads the path on a file-change action or a bounded
-/// periodic refresh, then publishes it; the cache consumes that publication.
 static META_CACHE: LazyLock<Mutex<Option<(String, metadata::Query, String)>>> =
     LazyLock::new(|| Mutex::new(None));
 
-/// Wall-clock milliseconds, Go's `time.Now().UnixMilli()`.
 fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -64,18 +42,10 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-/// The stored per-kind card specs: whatever the Card view last published to the
-/// process-wide mirror, or the shipped defaults when nothing was published
-/// yet. The poll loop reads this every poll, so a preset save takes effect on
-/// the next push with no restart.
 fn live_card_specs() -> app_support::config::CardSpecs {
     config::live_card_specs()
 }
 
-/// The one authoritative read of the playing file's path: the player window's
-/// `WM_COPYDATA` answer (800 ms timeout, `player::pathquery`). Empty when no
-/// window answers; callers treat that as "no usable path", never as a new
-/// file, so a stopped player cannot evict a good cached entry.
 fn query_playing_file_path() -> String {
     let mut path = String::new();
     if let Some(hwnd) = player::window::find_first()
@@ -86,22 +56,12 @@ fn query_playing_file_path() -> String {
     path
 }
 
-/// The path published for this frame by `config::live_now_playing`, when it
-/// belongs to `raw_title`. An empty published path is not authority: the
-/// window read failed, so the cached path (or the fallback query) stays in
-/// charge.
 fn published_path_for(raw_title: &str) -> Option<String> {
     config::live_now_playing()
         .filter(|np| np.raw_title == raw_title && !np.path.trim().is_empty())
         .map(|np| np.path)
 }
 
-/// The cache-validity decision, kept pure so it can be tested with no player
-/// window. A published path is authoritative for the frame: if it differs
-/// from the cached path the entry is stale even though the title matches.
-/// With no published path (stopped or unpublished frames) the title is the
-/// only key and the cached path stays usable -- that is the 800 ms fallback's
-/// contract: do not re-query the window on every poll.
 fn cache_entry_matches(
     cached_title: &str,
     cached_path: &str,
@@ -111,11 +71,6 @@ fn cache_entry_matches(
     cached_title == raw_title && published_path.is_none_or(|published| published == cached_path)
 }
 
-/// The cached query and playing-file path for `raw_title`; on a miss (or when
-/// the frame's published path differs from the cached one), re-resolves.
-/// A published path wins over a fresh window query: that frame already did
-/// the read, so this must not issue another one. Without a published path the
-/// 800 ms `WM_COPYDATA` fallback supplies it (`go\main.go:89-102`).
 fn meta_cache_get_or_query(raw_title: &str) -> (metadata::Query, String) {
     let published = published_path_for(raw_title);
     if let Some((cached_title, cached_query, cached_path)) = META_CACHE
@@ -133,9 +88,6 @@ fn meta_cache_get_or_query(raw_title: &str) -> (metadata::Query, String) {
     (query, path)
 }
 
-/// The cached path for `raw_title` WITHOUT querying the window. Used when the
-/// authoritative read fails: publication keeps the last good path and never
-/// blocks on a second 800 ms query in the same frame.
 fn cached_path_for(raw_title: &str) -> String {
     META_CACHE
         .lock()
@@ -146,23 +98,14 @@ fn cached_path_for(raw_title: &str) -> String {
         .unwrap_or_default()
 }
 
-/// The folder-aware query for `raw_title` (`go\main.go:89-102`).
 fn meta_query_for(raw_title: &str) -> metadata::Query {
     meta_cache_get_or_query(raw_title).0
 }
 
-/// The playing file's full path for `raw_title`: the same authoritative path
-/// the card's query uses, cached against it -- never a second window query per
-/// frame.
 fn playing_file_path(raw_title: &str) -> String {
     meta_cache_get_or_query(raw_title).1
 }
 
-/// The card path's view of the manual latch store (the launcher's
-/// `%LOCALAPPDATA%\Potflix\overrides.json`): loaded once, then reloaded only
-/// when the store file's modification time changes, so a "Fix match" save
-/// takes effect on the next poll. A malformed store is reported once and
-/// treated as empty -- the card path never panics and never blocks on it.
 struct LatchStore {
     path: PathBuf,
     mtime: Option<SystemTime>,
@@ -180,10 +123,6 @@ impl LatchStore {
         }
     }
 
-    /// Reloads when the store file's mtime moved (a save landed, the file
-    /// appeared, or it disappeared). The mtime is the one stat'ed BEFORE the
-    /// load, so a save landing during the load only means the next refresh
-    /// reloads again -- never a missed change.
     fn refresh(&mut self) {
         let mtime = std::fs::metadata(&self.path)
             .and_then(|meta| meta.modified())
@@ -211,12 +150,8 @@ impl LatchStore {
     }
 }
 
-/// The process-wide latch store, built on first use; tests point it at a
-/// fixture, production at the store's own default location.
 static LATCH_STORE: LazyLock<Mutex<Option<LatchStore>>> = LazyLock::new(|| Mutex::new(None));
 
-/// The latch that wins for one playing file, resolved from the store alone, or
-/// `None` when the ladder keeps the job.
 fn latch_resolved(path: &str, query: &metadata::Query) -> Option<presence::Resolved> {
     let mut guard = LATCH_STORE.lock().unwrap_or_else(|e| e.into_inner());
     let store = guard.get_or_insert_with(|| LatchStore::new(override_store_path()));
@@ -227,15 +162,6 @@ fn latch_resolved(path: &str, query: &metadata::Query) -> Option<presence::Resol
         .map(|off| resolved_from_latch(off, query))
 }
 
-/// One latch as the card's resolved inputs. A movie latch renders its `media`
-/// snapshot, with the owner's latch poster WINNING over the snapshot poster;
-/// a season/show latch renders the playing episode's pin -- its title and
-/// episode code -- under the latch's own series name, poster and year, but
-/// the pin's own synopsis NEVER rides the tooltip (episode prose spoils the
-/// episode). With no pin for the playing episode the show title/poster still
-/// resolve and the code rides from the query (the provisional path), so the
-/// latch is never a forced movie: `is_movie` follows the latch scope, not
-/// the filename.
 fn resolved_from_latch(off: &overrides::Override, query: &metadata::Query) -> presence::Resolved {
     match off.scope {
         overrides::Scope::Movie => {
@@ -295,9 +221,6 @@ fn resolved_from_latch(off: &overrides::Override, query: &metadata::Query) -> pr
     }
 }
 
-/// The store path the card path reads: the store's own default in production;
-/// a test reads its fixture, or -- with no fixture -- a path that never
-/// exists, so no test ever reads the owner's real store.
 fn override_store_path() -> PathBuf {
     #[cfg(test)]
     {
@@ -316,9 +239,6 @@ fn override_store_path() -> PathBuf {
 #[cfg(test)]
 static APP_OVERRIDES_PATH_TEST: Mutex<Option<PathBuf>> = Mutex::new(None);
 
-/// Installs (or clears) the fixture store path the card path reads, and drops
-/// the cached store so the next lookup reloads from the new path; returns the
-/// previous fixture.
 #[cfg(test)]
 fn set_overrides_path_for_test(path: Option<PathBuf>) -> Option<PathBuf> {
     let previous = std::mem::replace(
@@ -331,24 +251,6 @@ fn set_overrides_path_for_test(path: Option<PathBuf>) -> Option<PathBuf> {
     previous
 }
 
-/// `pushActivity` (`go\main.go:332-394`): build the card, ask the gate whether it
-/// must go out, log the attempt (the observation boundary), and send only when
-/// the gate says so. A failed send is not fatal -- the supervisor reconnects and
-/// a later decision resends -- but it is never silent.
-///
-/// `specs` is the stored per-kind Card view choice (`liveCardSpecs`) and
-/// `record` is the preview sink (`recordPreview`), injected so this one
-/// implementation is both the production path the poll loop runs and the path
-/// the cardview tests drive.
-///
-/// The preview is recorded only AFTER a successful send (`main.go:391-392`).
-/// A rate-limited hold (`rate-limited`) sends nothing and records nothing;
-///
-/// the newest held card flushes on the first poll after the 5-per-20 s window.
-/// Returns true only on a successful real-media send (the preview was
-/// recorded); every other path -- idle clear, gate suppression, dormant
-/// clear, send error -- returns false so the caller can tell a card from a
-/// non-send.
 #[allow(clippy::too_many_arguments)]
 fn push_activity(
     log: &Logger,
@@ -487,20 +389,10 @@ fn push_activity(
     }
 }
 
-/// Whether `generation` still owes a clear: a clear is only proven for the
-/// connection generation it went out on, so a changed generation (a reconnect)
-/// must re-assert it. The old boolean latch stayed true across a reconnect and
-/// nothing ever re-sent the clear, which left the card stuck on the last movie.
 fn clear_due(generation: i64, cleared_gen: i64) -> bool {
     generation != cleared_gen
 }
 
-/// T5-C: whether `raw_title` carries no media. The presence composer renders
-/// `Browsing`/`Idle` for exactly these inputs, so the app lane clears instead
-/// of sending: empty/whitespace, the bare player app name (`PotPlayer`, or the
-/// renamed `PotFlix`), with either ` - PotPlayer` / ` - PotFlix` suffix
-/// stripped first. A real filename that merely mentions the player keeps its
-/// card.
 fn is_no_media_title(raw_title: &str) -> bool {
     let mut raw = raw_title
         .strip_suffix(player::window::SUFFIX)
@@ -512,10 +404,6 @@ fn is_no_media_title(raw_title: &str) -> bool {
     title.is_empty() || title == player::window::APP_NAME || title == "PotFlix"
 }
 
-/// Advances the sustained-stop anchor: `since_ms` is the epoch-ms anchor where
-/// the current still-Stopped run began (0 = none). A stopped poll keeps the
-/// anchor and reports whether `STOP_GRACE_MS` has elapsed; any live poll
-/// (Running or Paused) clears it, so a later stop starts a fresh grace.
 fn sustained_stop(now_ms: i64, since_ms: i64, stopped: bool) -> (i64, bool) {
     if !stopped {
         return (0, false);
@@ -524,34 +412,18 @@ fn sustained_stop(now_ms: i64, since_ms: i64, stopped: bool) -> (i64, bool) {
     (since, now_ms - since >= STOP_GRACE_MS)
 }
 
-/// The window/control surface of the poll loop: the production
-/// [`SystemProbe`] calls the `player::*` functions unchanged, and a test
-/// injects a scripted player so the REAL loop body -- real [`Tracker`], real
-/// [`Gate`], real [`push_activity`], real clear logic -- can run headless.
 trait PlayerProbe {
-    /// The probe's window identity; opaque to the loop.
     type Handle: Copy + PartialEq;
-    /// The first PotPlayer window, if any.
     fn find_first(&self) -> Option<Self::Handle>;
-    /// Whether the window is still valid.
     fn alive(&self, id: Self::Handle) -> bool;
-    /// The window's current title.
     fn title(&self, id: Self::Handle) -> String;
-    /// Whether a title identifies a PotPlayer window.
     fn matches(&self, title: &str) -> bool;
-    /// The decoded play state.
     fn status(&self, id: Self::Handle) -> PlayStatus;
-    /// The playing file's full path from the window. Empty when the read
-    /// fails. This seam lets a test script two same-title files with
-    /// different paths without a real player window.
     fn path(&self, id: Self::Handle) -> String;
-    /// The current playback position (ms).
     fn current_time(&self, id: Self::Handle) -> i64;
-    /// The media duration (ms).
     fn total_time(&self, id: Self::Handle) -> i64;
 }
 
-/// The production probe: the real `player::*` calls, unchanged.
 struct SystemProbe;
 
 impl PlayerProbe for SystemProbe {
@@ -590,37 +462,21 @@ impl PlayerProbe for SystemProbe {
     }
 }
 
-/// One tracked window segment: the tracker and gate are made when the window
-/// appears and replaced when the Discord generation changes, exactly as the
-/// Java/Go loop does per outer iteration.
 struct PollSegment<H> {
     id: H,
     tracker: Tracker,
     gate: Gate,
-    /// Epoch ms of the last authoritative path read. Zero forces one on the
-    /// first frame. A new window, or a generation reset, starts at zero.
     path_read_at: i64,
 }
 
-/// The poll loop's cross-iteration state: the clear/last-generation anchors and
-/// the sustained-stop anchor plus the live segment. [`poll_loop`] owns one for
-/// its whole life; a test owns one and drives [`poll_step`] against it.
 struct PollState<H> {
-    /// The generation a clear went out on; 0 is the pre-connect session.
     cleared_gen: i64,
-    /// The generation last observed (a reconnect resets the segment).
     last_gen: i64,
-    /// Epoch ms where the current still-Stopped run began; 0 = not stopped.
     stop_since: i64,
-    /// The live window segment, if one is being tracked.
     segment: Option<PollSegment<H>>,
 }
 
 impl<H> PollState<H> {
-    /// The loop's start state: `cleared_gen = 0` keeps Java's start state
-    /// (`Main.java:95`: `cleared = true`, the first no-player pass sends no
-    /// clear), while every later generation -- a connect or a reconnect --
-    /// re-asserts the clear if one is owed.
     fn new() -> PollState<H> {
         PollState {
             cleared_gen: 0,
@@ -631,16 +487,6 @@ impl<H> PollState<H> {
     }
 }
 
-/// One iteration of `pollLoop` (`go\main.go:241-325`): take the window segment
-/// forward by one step -- the outer-loop head (find the first PotPlayer window,
-/// skip an Undefined play status for 160 ms) when no segment lives, else the
-/// inner "track this window" body -- and push every decision to Discord. Two
-/// self-healing rules ride along: a clear is re-asserted whenever the client's
-/// generation changed since the last clear (`clear_due`), and a window left
-/// Stopped past `STOP_GRACE_MS` is treated as no player (`sustained_stop`).
-/// The player reads and the clock are injected ([`PlayerProbe`], `clock`) and
-/// the sleeps run through `sleep`, so the REAL body is drivable in a test with
-/// no player and no wall clock.
 fn poll_step<P: PlayerProbe>(
     log: &Logger,
     dc: &discord::Client,
@@ -738,16 +584,6 @@ fn poll_step<P: PlayerProbe>(
                     if let Some(a) = cur.as_ref()
                         && (a.running || a.paused)
                     {
-                        // Publish an authoritative path for this frame. It
-                        // must not come from `playing_file_path`: that reads
-                        // the title-keyed cache, which can carry an earlier
-                        // file's path. Read the window on a tracker action,
-                        // when nothing is published, or when the bounded
-                        // refresh is due. The refresh catches a file change
-                        // that leaves the title, status and seek signal
-                        // unchanged; two files named `05.mkv` can switch without an
-                        // action. Other frames reuse the published path. A
-                        // failed read keeps the last good cached path.
                         let already = published_path_for(&title);
                         let refresh_due = now.saturating_sub(seg.path_read_at) >= PATH_REREAD_MS;
                         let path = if action.is_some() || already.is_none() || refresh_due {
@@ -833,8 +669,6 @@ fn poll_step<P: PlayerProbe>(
     sleep(POLL_INTERVAL);
 }
 
-/// Drives [`poll_step`] for a bounded number of iterations: the seam the
-/// poll-loop tests use to run the REAL sequence. Production never calls this.
 #[cfg(test)]
 fn poll_steps<P: PlayerProbe>(
     log: &Logger,
@@ -850,12 +684,6 @@ fn poll_steps<P: PlayerProbe>(
     }
 }
 
-/// `pollLoop` (`go\main.go:241-325`): run [`poll_step`] on the real player
-/// probe, the real wall clock and the loop's real sleeps, until the tray Exit
-/// path asks for quit. The Exit dispatch no longer calls `process::exit`: it
-/// marks [`tray::quit_requested`] and posts quit, the message loop returns,
-/// and the app tail joins this thread before clearing -- so no in-flight
-/// `set_activity` races the exit clear.
 fn poll_loop(log: &Logger, dc: &discord::Client) {
     let probe = SystemProbe;
     let mut state = PollState::new();
@@ -868,12 +696,6 @@ fn poll_loop(log: &Logger, dc: &discord::Client) {
     }
 }
 
-/// The catch-up config the startup worker runs with. Factored out of [`run_ui`]
-/// so the one property that must never regress -- a non-empty `app version`,
-/// the same one the UI scan path passes (`window.rs`:
-/// `settings::APP_VERSION`) -- is testable without launching the app. The empty
-/// header in the owner's report came from the `..Default::default()` this
-/// replaces.
 fn startup_catch_up_config(cfg: &config::Config) -> library::catchup::CatchUpConfig {
     library::catchup::CatchUpConfig {
         dirs: cfg.dirs.clone(),
@@ -884,27 +706,18 @@ fn startup_catch_up_config(cfg: &config::Config) -> library::catchup::CatchUpCon
     }
 }
 
-/// The single-instance handshake magic the primary writes to every lock-port
-/// connection. A second instance that reads these exact bytes knows the holder
-/// is a live Potflix; anything else (timeout, EOF, wrong bytes, refused) is a
-/// foreign listener or a predecessor still tearing down.
 const SINGLE_INSTANCE_MAGIC: &[u8] = b"potflix-single-instance-v1\n";
 
-/// How long the lock probe waits for connect and for the magic.
 const PROBE_TIMEOUT: Duration = Duration::from_millis(500);
 
-/// The lock-loser exit when no live Potflix answered (a real failure, never 0).
 const FOREIGN_LOCK_EXIT_CODE: i32 = 1;
 
-/// What the lock-port probe found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum InstanceProbe {
     Live,
     Foreign,
 }
 
-/// Maps a probe to the loser exit code: a live holder exits 0 (already
-/// running, cleanly, with a log line); a foreign holder exits non-zero.
 fn lock_failure_exit_code(probe: InstanceProbe) -> i32 {
     match probe {
         InstanceProbe::Live => instance::ALREADY_RUNNING_EXIT_CODE,
@@ -912,9 +725,6 @@ fn lock_failure_exit_code(probe: InstanceProbe) -> i32 {
     }
 }
 
-/// Probes `port`: connects, reads the handshake magic, and reports whether a
-/// live Potflix answered. Never binds the live lock port in tests -- callers
-/// pass an ephemeral port they staged.
 fn probe_instance_port(port: u16) -> InstanceProbe {
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     let Ok(stream) = TcpStream::connect_timeout(&addr, PROBE_TIMEOUT) else {
@@ -938,9 +748,6 @@ fn probe_instance_port(port: u16) -> InstanceProbe {
     }
 }
 
-/// Answers every lock-port connection with the handshake magic, so a second
-/// instance can tell a live Potflix from a foreign squatter. Runs detached;
-/// the listener itself is held for life by the caller.
 fn spawn_instance_responder(listener: &TcpListener) {
     if let Ok(clone) = listener.try_clone() {
         std::thread::spawn(move || {
@@ -957,10 +764,6 @@ fn spawn_instance_responder(listener: &TcpListener) {
     }
 }
 
-/// The lock-loser path: a bind failure is probed, logged to the debug log,
-/// and surfaced with the matching exit -- 0 for a live Potflix (cleanly, with
-/// a log line), non-zero for a foreign listener (a real failure). Never
-/// returns.
 fn handle_lock_bind_failure(log: &'static Logger, err: std::io::Error) -> ! {
     let probe = probe_instance_port(instance::LOCK_PORT);
     let code = lock_failure_exit_code(probe);
@@ -990,11 +793,6 @@ fn handle_lock_bind_failure(log: &'static Logger, err: std::io::Error) -> ! {
     }
 }
 
-/// `runUI` (`go\main.go:137-216`): build the hidden window + tray icon, start the
-/// Discord transport and the poll loop, then pump messages until exit.
-///
-/// The tray window and the message loop must share one OS thread; this runs on
-/// the process main thread, so that thread law holds without `LockOSThread`.
 fn run_ui(log: &'static Logger, args: &[String], client_id: i64) {
     let tray_window = match tray::create_tray_window() {
         Ok(window) => window,
@@ -1148,7 +946,7 @@ fn main() {
     }
     let selftest_run = potflix_win::settings::has_arg(&args, "--selftest");
     if selftest_run {
-        selftest::attach_console(); // make --selftest output visible from the parent console
+        selftest::attach_console();
     }
 
     let log: &'static Logger = Box::leak(Box::new(Logger::new(
@@ -1191,11 +989,6 @@ mod tests {
     use std::sync::mpsc;
     use std::time::Instant;
 
-    /// Serializes the tests that touch the process-wide test state: the live
-    /// card mirror, the fixture latch store, and the seeded query cache. A
-    /// concurrent publisher would leak into another test's read; a concurrent
-    /// `meta_query_for` would evict a seeded query-cache entry (the cache is a
-    /// single title slot).
     static LIVE_SERIAL: Mutex<()> = Mutex::new(());
 
     use player::control::PlayStatus;
@@ -1210,10 +1003,6 @@ mod tests {
         dir
     }
 
-    /// `gate_integration_test.go` -> `TestGateFakePipeSequence`: headless
-    /// end-to-end proof of the push gate through the in-process fake pipe. It
-    /// drives the REAL tracker, gate and pushActivity over a scripted position
-    /// sequence and asserts the exact SET_ACTIVITY frames.
     #[test]
     fn gate_fake_pipe_sequence() {
         let _live_serial = LIVE_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
@@ -1258,7 +1047,6 @@ mod tests {
             std::thread::sleep(Duration::from_millis(2));
         }
 
-        // Collect every post-READY frame the client sends.
         let (frames_tx, frames_rx) = mpsc::channel::<Vec<u8>>();
         let reader = std::thread::spawn(move || {
             loop {
@@ -1312,29 +1100,25 @@ mod tests {
             const R: PlayStatus = PlayStatus::RUNNING;
             const P: PlayStatus = PlayStatus::PAUSED;
 
-            drive(R, 1000, IT_N); // 0 first card -> sent
-            drive(R, 1250, IT_N + 250); // 1 steady -> suppressed heartbeat-not-due
-            drive(R, 2800, IT_N + 500); // 2 small seek inside the window -> held
-            drive(R, 2800, IT_N + 750); // 3 still held -> suppressed debounce
-            drive(R, 2800, IT_N + 1000); // 4 trailing edge lands -> sent
-            drive(R, 3050, IT_N + 1250); // 5 steady
-            drive(R, 9000, IT_N + 1500); // 6 big seek inside window -> divergence sent
-            drive(R, 9250, IT_N + 1750); // 7 steady
-            drive(R, 15000, IT_N + 2000); // 8 seek after window -> tracker event sent
-            drive(R, 15250, IT_N + 2250); // 9 steady
-            drive(P, 15250, IT_N + 2500); // 10 flap -> still running
-            drive(P, 15250, IT_N + 2750); // 11 real pause -> parked paused card
-            drive(P, 15250, IT_N + 3000); // 12 paused steady
-            // T2-B: the resume waits past the 5-per-20 s window (drives 0-11
-            // already sent 5), so the burst never trips the rate guard here;
-            // the guard's own burst test lives in `gate_test`.
-            drive(R, 15250, IT_N + 21000); // 13 resume -> sent
+            drive(R, 1000, IT_N);
+            drive(R, 1250, IT_N + 250);
+            drive(R, 2800, IT_N + 500);
+            drive(R, 2800, IT_N + 750);
+            drive(R, 2800, IT_N + 1000);
+            drive(R, 3050, IT_N + 1250);
+            drive(R, 9000, IT_N + 1500);
+            drive(R, 9250, IT_N + 1750);
+            drive(R, 15000, IT_N + 2000);
+            drive(R, 15250, IT_N + 2250);
+            drive(P, 15250, IT_N + 2500);
+            drive(P, 15250, IT_N + 2750);
+            drive(P, 15250, IT_N + 3000);
+            drive(R, 15250, IT_N + 21000);
             for i in 1..=120i64 {
                 drive(R, 15250 + 250 * i, IT_N + 21000 + 250 * i);
             }
         }
 
-        // Positive control: force one push through the real path.
         gate.force_next();
         let cur = tracker.current();
         {
@@ -1415,7 +1199,6 @@ mod tests {
         const END5: i64 = IT_N + 21000 + (IT_TOTAL - 15250);
         const END6: i64 = IT_N + 51000 + (IT_TOTAL - 45250);
 
-        // The header carries the media title, so a series' line 1 blanks.
         let playing = |title: &str, state: &str, start: i64, end: i64| Sent {
             clear: false,
             name: title.to_string(),
@@ -1457,9 +1240,6 @@ mod tests {
             assert_eq!(&got[i], wanted, "frame {i} raw: {}", raws[i]);
         }
 
-        // R1: playing frames carry BOTH timestamps; the paused frame carries
-        // NEITHER (a start-only anchor renders as a count-up that reads as
-        // playing).
         for (i, sent) in got.iter().enumerate() {
             if i == 4 {
                 assert!(
@@ -1475,7 +1255,6 @@ mod tests {
                 raws[i]
             );
         }
-        // R2: the pause frame is a parked paused card, and NO frame is a clear.
         assert!(
             !got[4].clear
                 && got[4].name == "Breaking Bad"
@@ -1509,8 +1288,6 @@ mod tests {
             "post-seek start must re-anchor to now-ct"
         );
 
-        // The observation boundary: every poll logged an attempt, suppressed
-        // polls included, with the reason.
         let log_text = std::fs::read_to_string(&log_path).expect("read log");
         const TOTAL_POLLS: usize = 14 + 120 + 1;
         assert_eq!(
@@ -1566,8 +1343,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// `m3_reply_test.go` -> `TestPushReplyLoggedVerbatim`: proves the reply path
-    /// end to end over the in-process fake pipe.
     #[test]
     fn push_reply_logged_verbatim() {
         fn wait_log_contains(path: &std::path::Path, want: &str, within: Duration) {
@@ -1634,8 +1409,6 @@ mod tests {
             })),
             ..Default::default()
         });
-        // No connection is published yet, so this is deterministically
-        // NotConnected: proves the pre-connection kind explicitly.
         match c.set_activity(act.clone()) {
             Err(discord::Error::NotConnected) => {}
             other => panic!("pre-connect SetActivity = {other:?}, want NotConnected"),
@@ -1651,17 +1424,6 @@ mod tests {
         let (op, _) = sc.read_frame().expect("handshake frame");
         assert_eq!(op, discord::OP_HANDSHAKE);
 
-        // Before Discord's READY dispatch a command is refused, not written.
-        // The handshake read proves the peer accepted, but the client's
-        // connection publication races the first send: `send()` returns
-        // `NotConnected` while `state.conn` is None, then `NotReady` until
-        // READY. There is no public pre-READY observable (`generation()` and
-        // `on_connect` only advance at READY), so the call itself is the
-        // signal: retry ONLY `NotConnected` with `yield_now` up to 3 s, fail
-        // on any other non-`NotReady` result, and require the terminal state
-        // to be `NotReady` before READY is written below. No sleep, still
-        // pre-READY (READY is written below, and the
-        // `connected clientId=<redacted>` wait stays after it, unchanged).
         let pre_ready_deadline = std::time::Instant::now() + Duration::from_secs(3);
         loop {
             match c.set_activity(act.clone()) {
@@ -1687,7 +1449,6 @@ mod tests {
             Duration::from_secs(3),
         );
 
-        // (1) a clean reply logs `push ack nonce=<n>`.
         c.set_activity(act.clone()).expect("SetActivity");
         let (op, frame) = sc.read_frame().expect("read SET_ACTIVITY");
         assert_eq!(op, discord::OP_FRAME);
@@ -1701,7 +1462,6 @@ mod tests {
             Duration::from_secs(3),
         );
 
-        // (2) Discord's ERROR frame is logged verbatim, client id redacted.
         c.set_activity(act).expect("SetActivity 2");
         let (op, frame) = sc.read_frame().expect("read SET_ACTIVITY 2");
         assert_eq!(op, discord::OP_FRAME);
@@ -1721,11 +1481,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// The cardview test, repointed to the APP's `pushActivity`
-    /// (`go\main.go:332-394`): drives the ONE production implementation over a
-    /// fake pipe and asserts the preview composes to the payload the send path
-    /// produced, under the stored per-kind Card view specs (`specs` param =
-    /// `liveCardSpecs`).
     #[test]
     fn preview_is_payload_through_send() {
         let _live_serial = LIVE_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
@@ -1809,8 +1564,6 @@ mod tests {
             let v: serde_json::Value = serde_json::from_slice(&payload).unwrap();
             assert_eq!(v["cmd"], "SET_ACTIVITY");
             assert!(!v["args"]["activity"].is_null());
-            // The push records exactly one kind; the preview for that kind must
-            // compose to the payload. Probe both kinds: exactly one is present.
             let mut matched: Option<presence::Activity> = None;
             for kind in [config::CardKind::Series, config::CardKind::Movie] {
                 st.set_card_kind(kind);
@@ -1832,8 +1585,6 @@ mod tests {
             assert_eq!(got.details, a["details"].as_str().unwrap_or(""));
             assert_eq!(got.state, a["state"].as_str().unwrap_or(""));
             let assets = &a["assets"];
-            // A resolved http(s) artwork rides; otherwise the image is omitted
-            // (never the branded logo), so the whole assets key may be absent.
             let want_large = if got.large_image.starts_with("http") {
                 got.large_image.as_str()
             } else {
@@ -1846,11 +1597,6 @@ mod tests {
                     && assets["small_text"].as_str().unwrap_or("").is_empty(),
                 "no icon rides the preview/wire: {assets}"
             );
-            // The preview composes through the same composer (name, lines,
-            // assets, start anchor) but carries no gate projection: `end` is
-            // computed by the send gate from ct/total, not from the recorded
-            // inputs, so the preview's `end` stays 0 while a running wire
-            // frame carries the projection.
             if got.has_start {
                 assert_eq!(a["timestamps"]["start"].as_i64(), Some(got.start));
             }
@@ -1926,11 +1672,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// The designer boundary: a published field choice must reach the wire AND
-    /// the recorded preview through the ONE production push path. Turning every
-    /// optional field off leaves only the header (the media title), because the
-    /// selected title always drives `Watching <Title>`; no app-name header, no
-    /// assets, no timestamps.
     #[test]
     fn designer_field_choices_reach_the_wire_and_the_preview() {
         let _live_serial = LIVE_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
@@ -2049,9 +1790,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// The per-kind wire test: a movie title composes with the movie spec and a
-    /// series title with the series spec, through the ONE production push path
-    /// with no resolver (kind from the query).
     #[test]
     fn per_kind_specs_reach_the_wire() {
         let _live_serial = LIVE_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
@@ -2102,9 +1840,6 @@ mod tests {
         let dir = unique_dir("per-kind");
         let log = Logger::new(dir.join("per-kind.log"), 0, 1);
         let now = 1_000_000_000_000i64;
-        // Series keeps a visible state; movies go minimal. With no resolver the
-        // inputs are empty, so `none` (empty) is the only state preset that
-        // stays distinct on both ladders.
         let mut specs = config::CardSpecs::default();
         assert!(specs.set_line(config::CardKind::Series, config::CardLine::State, "tag"));
         assert!(specs.set_line(config::CardKind::Movie, config::CardLine::State, "none"));
@@ -2144,7 +1879,6 @@ mod tests {
                 .expect("SET_ACTIVITY frame");
             let v: serde_json::Value = serde_json::from_slice(&payload).unwrap();
             assert_eq!(v["cmd"], "SET_ACTIVITY");
-            // The preview for the recorded kind equals the wire payload.
             let mut matched = false;
             for kind in [config::CardKind::Series, config::CardKind::Movie] {
                 st.set_card_kind(kind);
@@ -2202,8 +1936,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// `window.rs` -> the failure-side cardview test, repointed to the APP's
-    /// `pushActivity`: a failed send records no preview.
     #[test]
     fn preview_not_recorded_on_send_failure() {
         let _live_serial = LIVE_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
@@ -2250,8 +1982,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// T2-B: a single correction sends immediately under the 5-per-20 s window
-    /// (it never waits for the 30 s heartbeat) and records the preview.
     #[test]
     fn rate_single_correction_sends_and_previews() {
         let _live_serial = LIVE_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
@@ -2336,9 +2066,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// T2-B: 6 line changes inside 20 s send 5 and coalesce the latest; the
-    /// newest flushes on the first poll after the window with no duplicate and
-    /// no preview for the held poll.
     #[test]
     fn rate_burst_coalesces_latest_through_push() {
         let _live_serial = LIVE_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
@@ -2440,8 +2167,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// T2-B: stop grace still clears and the resume still sends through the
-    /// real poll body while the rate guard is active.
     #[test]
     fn rate_stop_resume_still_works() {
         let _live_serial = LIVE_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
@@ -2526,10 +2251,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// The real push path over an in-process fake pipe: the caller drives
-    /// `push_activity` and reads the exact SET_ACTIVITY frames. Returns the
-    /// client, the frame channel, the reader thread, and the scratch dir the
-    /// log lives in; the caller closes, joins, and removes them.
     fn live_pipe_harness(
         tag: &str,
     ) -> (
@@ -2585,8 +2306,6 @@ mod tests {
         (dc, frx, reader, dir)
     }
 
-    /// The body lines of one SET_ACTIVITY frame: details plus the state when
-    /// the wire carries it (an empty state is omitted, never sent blank).
     fn wire_lines(payload: &[u8]) -> (String, Option<String>) {
         let v: serde_json::Value = serde_json::from_slice(payload).expect("decode frame");
         assert_eq!(v["cmd"], "SET_ACTIVITY");
@@ -2597,9 +2316,6 @@ mod tests {
         )
     }
 
-    /// What `push_activity` must compose for these inputs under these specs (no
-    /// resolver in tests, so the resolved inputs are empty and the kind follows
-    /// the query).
     fn expect_lines(
         raw: &str,
         act: &presence::Action,
@@ -2621,11 +2337,6 @@ mod tests {
         (card.details, card.state)
     }
 
-    /// The Card-view-preset regression test on the real path: push once under
-    /// the published specs, publish a different spec as a save would, and the
-    /// NEXT poll with identical inputs sends the new lines -- no restart, no
-    /// force flag, no re-push. Series and movie variants (the specs are per
-    /// kind).
     #[test]
     fn live_spec_change_reaches_next_poll_series_and_movie() {
         let _live_serial = LIVE_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
@@ -2646,8 +2357,6 @@ mod tests {
             ..presence::Action::default()
         };
 
-        // Push once under the startup (default) specs, read through the app's
-        // live reader exactly as the poll loop does.
         push_activity(
             &log,
             &dc,
@@ -2769,10 +2478,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Pinned fact: YES -- while the card is parked paused, a spec change that
-    /// alters the composed lines still goes out on the next poll. `gate.rs`
-    /// parks only byte-identical paused content (name/details/state/paused/
-    /// images/buttons/has_start), so new lines fall through and re-park.
     #[test]
     fn live_spec_change_reaches_paused_card() {
         let _live_serial = LIVE_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
@@ -2846,8 +2551,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// B: the clear anchor follows the client generation, so a reconnect
-    /// re-asserts a clear the previous session never delivered.
     #[test]
     fn clear_due_reasserts_after_reconnect() {
         assert!(
@@ -2859,8 +2562,6 @@ mod tests {
         assert!(clear_due(2, 1), "a reconnect re-asserts the clear");
     }
 
-    /// C: the stop grace arms on the first stopped poll, fires only after the
-    /// whole grace, and a live poll resets the anchor.
     #[test]
     fn sustained_stop_grace() {
         const NOW: i64 = 1_000_000_000_000;
@@ -2901,10 +2602,6 @@ mod tests {
         );
     }
 
-    /// C's resume requirement, proved on the real path: after a sustained stop
-    /// clears the card, playback resuming in the SAME window pushes a live card
-    /// again. The stop card carries no anchor and the running card does, so the
-    /// gate can never suppress the resume as byte-identical to the stop card.
     #[test]
     fn sustained_stop_then_resume_resends_live_card() {
         let _live_serial = LIVE_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
@@ -3015,11 +2712,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// The startup catch-up writer must carry a non-empty `app version`, exactly
-    /// like the UI scan writer (`window.rs` passes `settings::APP_VERSION`).
-    /// The owner's report showed the empty header that `..Default::default()`
-    /// produced; this test walks the replacement end to end -- startup config ->
-    /// report -> rendered txt -- and both writers must name the same version.
     #[test]
     fn startup_catch_up_render_carries_the_app_version() {
         let c = startup_catch_up_config(&config::Config::default());
@@ -3043,7 +2735,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Restores the previous fixture store path on drop.
     struct OverridesFixture(Option<PathBuf>);
 
     impl OverridesFixture {
@@ -3058,9 +2749,6 @@ mod tests {
         }
     }
 
-    /// Seeds the query cache exactly as the poll loop fills it on a title
-    /// change (a test binary has no player window), so `push_activity` and the
-    /// latch lookup see the fixture's playing file. Returns the query.
     fn seed_playing_file(raw: &str, path: &str) -> metadata::Query {
         let query = metadata_core::context::resolve_query(raw, path);
         *META_CACHE.lock().unwrap_or_else(|e| e.into_inner()) =
@@ -3068,9 +2756,6 @@ mod tests {
         query
     }
 
-    /// The invalidation decision is pure: a published path is authoritative,
-    /// so a differing path drops an otherwise title-matching entry. With no
-    /// publication the title alone keeps the entry (800 ms fallback frames).
     #[test]
     fn cache_entry_matches_invalidation_decision() {
         let cases: &[(&str, &str, &str, Option<&str>, bool)] = &[
@@ -3100,9 +2785,6 @@ mod tests {
         }
     }
 
-    /// End-to-end: the SAME raw title under a different published path
-    /// re-resolves to the new folder's season and never reuses the old path.
-    /// A title-only cache would return season 1 and the first path here.
     #[test]
     fn meta_cache_re_resolves_when_published_path_changes() {
         let _live_serial = LIVE_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
@@ -3135,10 +2817,6 @@ mod tests {
         *META_CACHE.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
-    /// F1 regression: two files named `05.mkv` in different `Season N` folders.
-    /// Title, status and position stay steady, so the tracker emits no action.
-    /// The bounded refresh must still re-read the path, publish the second
-    /// file, and re-resolve the folder season through the REAL poll loop.
     #[test]
     fn poll_same_title_file_switch_reseasons_without_action() {
         let _live_serial = LIVE_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
@@ -3165,7 +2843,6 @@ mod tests {
         config::set_live_now_playing(None);
         *META_CACHE.lock().unwrap_or_else(|e| e.into_inner()) = None;
 
-        // First file. The initial tracker action reads the Season 1 path.
         player.set(|w| {
             w.present = true;
             w.alive = true;
@@ -3181,9 +2858,6 @@ mod tests {
             "first file resolves to Season 1"
         );
 
-        // Same title and status; position advances only 250 ms, so there is
-        // no tracker action. The clock crosses the refresh interval and the
-        // probe reports the second file's path.
         now_clock.set(NOW + PATH_REREAD_MS);
         player.set(|w| {
             w.path = SEASON_2.to_string();
@@ -3214,8 +2888,6 @@ mod tests {
         *META_CACHE.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
-    /// Stamps an explicit mtime on the fixture store, so a later rewrite is
-    /// always a visible change to the mtime-driven reload.
     fn set_store_mtime(path: &std::path::Path, secs: u64) {
         let file = std::fs::OpenOptions::new()
             .write(true)
@@ -3225,14 +2897,6 @@ mod tests {
             .expect("stamp the store mtime");
     }
 
-    /// A latched series file renders FROM THE LATCH: the episode name and
-    /// synopsis are the stored pin's and the artwork is the latch poster.
-    /// Details keeps the header (the show lives in the header); the state is
-    /// the pin's episode code plus the pin's episode title, and the pin's
-    /// synopsis never rides the tooltip (episode prose spoils the episode).
-    /// META_RESOLVER is only ever set by `run_ui`, never in a test binary, so
-    /// the latch branch is the ONLY possible source of these values -- the
-    /// exclusivity is structural.
     #[test]
     fn latched_series_file_renders_the_pin_and_poster() {
         let _live_serial = LIVE_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
@@ -3338,11 +3002,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// A latched movie renders FROM its `media` snapshot for identity -- but
-    /// the card carries no year or genres and no Discord hover note, and the
-    /// owner's latch poster wins over the snapshot poster. Rewriting the store
-    /// only takes effect through the mtime-driven reload, so this test pins
-    /// all three.
     #[test]
     fn latched_movie_file_renders_its_media_snapshot() {
         let _live_serial = LIVE_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
@@ -3478,24 +3137,16 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// The scripted player the poll-loop tests drive: one window whose identity,
-    /// aliveness, title, status and times the test mutates between steps. The
-    /// title predicate stays the real one (`player::window::matches`).
     struct ScriptedPlayer {
         id: player::window::Handle,
         state: std::cell::RefCell<ScriptedWindow>,
     }
 
-    /// The mutable half of [`ScriptedPlayer`].
     struct ScriptedWindow {
-        /// `find_first` reports the window.
         present: bool,
-        /// `alive` reports it still valid.
         alive: bool,
         title: String,
         status: PlayStatus,
-        /// The file path the probe returns for this frame. The test changes it
-        /// to simulate a new file under the same window title.
         path: String,
         ct: i64,
         total: i64,
@@ -3558,18 +3209,12 @@ mod tests {
         }
     }
 
-    /// One frame the fake Discord peer received: the connection it arrived on
-    /// (1 = the first session, 2 = the reconnect) and whether it is the
-    /// null-activity clear.
     struct PeerFrame {
         conn: usize,
         clear: bool,
         raw: Vec<u8>,
     }
 
-    /// Accepts the next connection on `srv`, consumes the handshake, completes
-    /// Discord's READY dispatch, and waits for the client's generation to reach
-    /// `want`.
     fn accept_ready(
         srv: &discord::FakeServer,
         dc: &discord::Client,
@@ -3594,9 +3239,6 @@ mod tests {
         sc
     }
 
-    /// Reads frames off one accepted connection and forwards each to `tx`. A
-    /// card frame is acked so its ack timer is disarmed; a clear only when
-    /// `ack_clears` -- the deaf-pipe test needs the clear to go unanswered.
     fn spawn_frame_reader(
         sc: discord::FakeConn,
         conn: usize,
@@ -3636,8 +3278,6 @@ mod tests {
         })
     }
 
-    /// The client the poll-loop tests drive: a no-op reply and ack-timeout sink
-    /// so acks disarm pending commands and an unanswered one really reconnects.
     fn poll_test_client(base: String) -> discord::Client {
         discord::Client::new(discord::Config {
             client_id: "123456789012345678".to_string(),
@@ -3649,8 +3289,6 @@ mod tests {
         })
     }
 
-    /// Drains the frames the peer has recorded so far (a short settle first, so
-    /// the reader thread can forward everything the client has already written).
     fn drain_frames(rx: &mpsc::Receiver<PeerFrame>) -> Vec<PeerFrame> {
         std::thread::sleep(Duration::from_millis(150));
         let mut frames = Vec::new();
@@ -3660,17 +3298,12 @@ mod tests {
         frames
     }
 
-    /// A: the clear is recorded per generation. Playing sends the card (acked);
-    /// the window dies; the clear reaches the pipe exactly once and the
-    /// no-player iterations after it do NOT re-clear.
     #[test]
     fn poll_window_gone_clears_once_per_generation() {
         let _live_serial = LIVE_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         config::set_live_card_specs(config::CardSpecs::default());
         const RAW: &str = "Dune.Part.Two.2024.1080p.BluRay.x264.mkv - PotPlayer";
         const NOW: i64 = 1_000_000_000_000;
-        // T5-C: real media carries a current file; the no-file case clears on
-        // its own path (t5c_poll_window_with_no_file_clears).
         let query = seed_playing_file(RAW, r"Q:\Media\Dune.Part.Two.2024.1080p.BluRay.x264.mkv");
         assert_eq!(query.kind, metadata::Kind::MOVIE, "movie fixture kind");
 
@@ -3746,11 +3379,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// B: the exact stuck-card scenario. The peer accepts, READYs, acks the
-    /// card, then goes deaf to the clear; the unacknowledged clear times out,
-    /// the client reconnects (generation bump), and the clear is RE-ASSERTED on
-    /// the new generation -- once -- because the recorded cleared generation no
-    /// longer matches.
     #[test]
     fn poll_clear_reasserted_after_deaf_pipe_reconnect() {
         let _live_serial = LIVE_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
@@ -3776,7 +3404,6 @@ mod tests {
         let player = ScriptedPlayer::new(RAW);
         let mut state = PollState::new();
 
-        // Playing: one card, acked by the peer.
         player.set(|w| {
             w.present = true;
             w.alive = true;
@@ -3789,8 +3416,6 @@ mod tests {
             .expect("the playing card");
         assert!(!card.clear && card.conn == 1, "frame 1 is the card");
 
-        // The window dies; the clear goes out on generation 1 and is never
-        // answered.
         player.set(|w| {
             w.alive = false;
             w.present = false;
@@ -3805,7 +3430,6 @@ mod tests {
             "frame 2 is the clear on the first session"
         );
 
-        // One generation, one clear: the no-player polls stay silent.
         for i in 1..=4i64 {
             now_clock.set(NOW + 1000 + 250 * i);
             poll_steps(&log, &dc, &player, &clock, &mut state, &sleep, 1);
@@ -3817,12 +3441,9 @@ mod tests {
             repeated.len()
         );
 
-        // The ack timeout drops the deaf session; the client reconnects and the
-        // READY dispatch bumps the generation.
         let sc2 = accept_ready(&srv, &dc, 2);
         let reader2 = spawn_frame_reader(sc2, 2, true, ftx);
 
-        // The next no-player poll must re-assert the clear on the new session.
         poll_steps(&log, &dc, &player, &clock, &mut state, &sleep, 1);
         let reasserted = frx
             .recv_timeout(Duration::from_secs(2))
@@ -3832,7 +3453,6 @@ mod tests {
             "the re-asserted clear must arrive on the new session"
         );
 
-        // ...exactly once: the new generation is recorded too.
         for i in 1..=4i64 {
             now_clock.set(NOW + 4000 + 250 * i);
             poll_steps(&log, &dc, &player, &clock, &mut state, &sleep, 1);
@@ -3844,7 +3464,6 @@ mod tests {
             repeated2.len()
         );
 
-        // Positive control: both clear paths really ran, one clear each.
         let log_text = std::fs::read_to_string(&log_path).expect("read log");
         assert_eq!(
             log_text.matches("cleared (player window gone)").count(),
@@ -3863,10 +3482,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// C: the sustained-stop clear on the real path. A window that stays Stopped
-    /// past `STOP_GRACE_MS` clears the card (once); a window whose status
-    /// flickers Running/Paused/Running with short stopped blips across the same
-    /// span never does, because every live poll resets the stop anchor.
     #[test]
     fn poll_sustained_stop_clears_and_flicker_does_not() {
         let _live_serial = LIVE_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
@@ -3874,10 +3489,7 @@ mod tests {
         const RAW: &str = "Dune.Part.Two.2024.1080p.BluRay.x264.mkv - PotPlayer";
         const NOW: i64 = 1_000_000_000_000;
 
-        // Case 1: a still-Stopped window clears after the grace, exactly once.
         {
-            // T5-C: real media carries a current file, so the grace (not the
-            // no-file path) decides this clear.
             let query =
                 seed_playing_file(RAW, r"Q:\Media\Dune.Part.Two.2024.1080p.BluRay.x264.mkv");
             assert_eq!(query.kind, metadata::Kind::MOVIE, "movie fixture kind");
@@ -4034,9 +3646,6 @@ mod tests {
         }
     }
 
-    /// T1: a series latch with no episode pin still resolves the show
-    /// title/poster and the episode code from the query (the
-    /// provisional/text-only path): no panic, no forced movie.
     #[test]
     fn series_latch_without_pin_resolves_show_and_code() {
         let latch = overrides::Override {
@@ -4090,9 +3699,6 @@ mod tests {
         assert_eq!(card.state, "E07", "provisional state carries the code");
     }
 
-    /// The owner's latch poster wins over the media snapshot poster (the
-    /// snapshot is only the fallback), and a movie snapshot synopsis is
-    /// work-level, so it rides the tooltip.
     #[test]
     fn latch_movie_owner_poster_wins_over_snapshot() {
         let latch = overrides::Override {
@@ -4144,8 +3750,6 @@ mod tests {
         );
     }
 
-    /// A series latch pin's synopsis is episode-level: it describes the
-    /// playing episode, so it never rides the tooltip.
     #[test]
     fn latch_series_pin_synopsis_is_episode_level() {
         let latch = overrides::Override {
@@ -4183,8 +3787,6 @@ mod tests {
         );
     }
 
-    /// T1: an explicit series latch beats a movie-classified file on the
-    /// latch path, so `push_activity`'s `is_movie` yields a series card.
     #[test]
     fn explicit_series_latch_beats_movie_classified_file() {
         let _live_serial = LIVE_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
@@ -4229,8 +3831,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// T5-C: the idle-title predicate covers the app names and the empty
-    /// cases (suffix-stripped, trimmed).
     #[test]
     fn t5c_idle_title_predicate() {
         for raw in [
@@ -4261,9 +3861,6 @@ mod tests {
         }
     }
 
-    /// T5-C: `push_activity` with an idle raw title sends no card, records no
-    /// preview, and never puts `Browsing`/`Idle` (or the app name) on the
-    /// wire. Any frame it emits must be the null clear.
     #[test]
     fn discord_off_clears_once_until_reenabled() {
         assert!(discord_off_clear_due(false, false));
@@ -4343,8 +3940,6 @@ mod tests {
         }
     }
 
-    /// T5-C: real media still sends through the same path (positive control)
-    /// with a preview and no idle lines.
     #[test]
     fn t5c_push_real_media_still_sends() {
         let _live_serial = LIVE_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
@@ -4392,8 +3987,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// T5-C: a live window titled `PotPlayer` (no media) clears on the real
-    /// poll path with no card and no idle lines.
     #[test]
     fn t5c_poll_idle_title_clears_no_card() {
         let _live_serial = LIVE_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
@@ -4447,8 +4040,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// T5-C: a window with a real-looking title but no current file clears
-    /// instead of parking a card (stopped, so the stop grace is not the path).
     #[test]
     fn t5c_poll_window_with_no_file_clears() {
         let _live_serial = LIVE_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
@@ -4494,10 +4085,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// T5-E: one generation, idle -> clear -> real media -> idle clears
-    /// again. A successful media send re-arms the once-per-generation idle
-    /// clear; without the re-arm the second idle is suppressed and the media
-    /// card stays parked after the media is gone.
     #[test]
     fn t5e_idle_media_idle_clears_twice_on_one_generation() {
         let _live_serial = LIVE_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
@@ -4521,8 +4108,6 @@ mod tests {
         let player = ScriptedPlayer::new("PotPlayer");
         let mut state = PollState::new();
 
-        // Phase 1: idle title on a live window. The first poll clears; the
-        // steady idle followers stay silent (once per generation).
         player.set(|w| {
             w.present = true;
             w.alive = true;
@@ -4605,10 +4190,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// The lock probe tells a live Potflix from a foreign squatter: a holder
-    /// that answers the handshake magic probes Live; a silent holder (or a
-    /// free port) probes Foreign. Staged on ephemeral ports -- the live lock
-    /// port 17843 is never bound by a test.
     #[test]
     fn single_instance_probe_distinguishes_live_from_foreign() {
         let live =
@@ -4643,8 +4224,6 @@ mod tests {
         );
     }
 
-    /// The loser exit codes: a live holder exits 0 (already running, cleanly,
-    /// with a log line); a foreign holder exits non-zero (a real failure).
     #[test]
     fn lock_failure_exit_codes_are_0_for_live_1_for_foreign() {
         assert_eq!(
@@ -4659,8 +4238,6 @@ mod tests {
         assert_ne!(FOREIGN_LOCK_EXIT_CODE, 0);
     }
 
-    /// With no holder at all the probe is Foreign too: a teardown race is a
-    /// failure with a non-zero exit, never a silent no-op.
     #[test]
     fn probe_unreachable_port_is_foreign() {
         let stage = app_support::instance::acquire_instance_lock_on(0).expect("stage free port");

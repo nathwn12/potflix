@@ -9,37 +9,25 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetClassNameW, GetWindowThreadProcessId, PostMessageW, WM_CLOSE,
 };
 
-/// Set on the re-executed child only.
 const CHILD_ENV: &str = "POTFLIX_WM_CLOSE_CHILD";
 
-/// The child-side test the parent selects with `--exact`.
 const CHILD_TEST: &str = "wm_close_child_creates_the_main_window";
 
-/// How long the child may take to create its window.
 const WINDOW_WAIT: Duration = Duration::from_secs(20);
 
-/// How long the child may take to die after `WM_CLOSE`. Generous: this is a
-/// process teardown, not a paint.
 const EXIT_WAIT: Duration = Duration::from_secs(10);
 
-/// The window `enum_child_window` found, as an address-sized value (a raw
-/// `HWND` is not `Send`, and the callback cannot carry context).
 static FOUND: AtomicIsize = AtomicIsize::new(0);
 
-/// The pid whose top-level windows the callback accepts.
 static WANT_PID: AtomicU32 = AtomicU32::new(0);
 
-/// Accepts the first top-level window of [`WANT_PID`] whose class is the main
-/// window's, and stops the enumeration.
 unsafe extern "system" fn enum_child_window(hwnd: HWND, _lparam: LPARAM) -> i32 {
     let mut pid = 0u32;
-    // SAFETY: plain out-parameter write on a live window handle.
     unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
     if pid != WANT_PID.load(Ordering::SeqCst) {
         return 1;
     }
     let mut buf = [0u16; 64];
-    // SAFETY: the buffer is ours and its length is passed.
     let n = unsafe { GetClassNameW(hwnd, buf.as_mut_ptr(), buf.len() as i32) };
     if n <= 0 {
         return 1;
@@ -51,12 +39,9 @@ unsafe extern "system" fn enum_child_window(hwnd: HWND, _lparam: LPARAM) -> i32 
     1
 }
 
-/// The child's main window handle, or `None` while it does not exist yet.
 fn child_window(pid: u32) -> Option<HWND> {
     FOUND.store(0, Ordering::SeqCst);
     WANT_PID.store(pid, Ordering::SeqCst);
-    // SAFETY: the callback only reads its own statics and the OS-provided
-    // handles, and the enumeration runs to completion before the read below.
     unsafe { EnumWindows(Some(enum_child_window), 0) };
     let found = FOUND.load(Ordering::SeqCst);
     if found == 0 {
@@ -66,7 +51,6 @@ fn child_window(pid: u32) -> Option<HWND> {
     }
 }
 
-/// Polls for the child's main window until [`WINDOW_WAIT`] expires.
 fn wait_for_child_window(pid: u32) -> Option<HWND> {
     let deadline = Instant::now() + WINDOW_WAIT;
     while Instant::now() < deadline {
@@ -78,7 +62,6 @@ fn wait_for_child_window(pid: u32) -> Option<HWND> {
     None
 }
 
-/// Polls the child until it is gone, or [`EXIT_WAIT`] expires.
 fn wait_for_exit(child: &mut Child) -> bool {
     let deadline = Instant::now() + EXIT_WAIT;
     while Instant::now() < deadline {
@@ -91,8 +74,6 @@ fn wait_for_exit(child: &mut Child) -> bool {
     false
 }
 
-/// A scratch `LOCALAPPDATA` for the child, so the real config is never read or
-/// written by this test.
 fn child_local_app_data() -> std::path::PathBuf {
     let n = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -102,23 +83,19 @@ fn child_local_app_data() -> std::path::PathBuf {
     dir
 }
 
-/// CHILD half: create the real main window and pump messages until the parent
-/// closes it. Returns only when `WM_QUIT` arrives, i.e. when the process is
-/// meant to end.
 #[test]
 fn wm_close_child_creates_the_main_window() {
     if std::env::var_os(CHILD_ENV).is_none() {
-        return; // the parent process: nothing to do in this half
+        return;
     }
     window::create_main_window().expect("the child creates the real main window");
     tray::message_loop();
 }
 
-/// PARENT half: `WM_CLOSE` on a tray-less process must end the process.
 #[test]
 fn wm_close_ends_the_process_when_no_tray_icon_is_installed() {
     if std::env::var_os(CHILD_ENV).is_some() {
-        return; // the child: only the half above runs there
+        return;
     }
     let exe = std::env::current_exe().expect("the test binary's own path");
     let local_app_data = child_local_app_data();
@@ -138,8 +115,6 @@ fn wm_close_ends_the_process_when_no_tray_icon_is_installed() {
         let _ = std::fs::remove_dir_all(&local_app_data);
         panic!("the child never created its main window ({CHILD_TEST})");
     }
-    // SAFETY: our own child's window, and the message path is the only one this
-    // harness uses -- no input injection, no focus change.
     unsafe { PostMessageW(hwnd.expect("checked above"), WM_CLOSE, 0, 0) };
 
     let gone = wait_for_exit(&mut child);

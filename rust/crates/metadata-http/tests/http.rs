@@ -40,8 +40,6 @@ fn header_values(head: &str, name: &str) -> Vec<String> {
         .collect()
 }
 
-/// The wire constants are contract: `User-Agent: potflix-metadata/1.0` and
-/// `Accept: application/json`, exactly once each (http.go:16, :105-106).
 #[test]
 fn get_sends_the_shared_user_agent_and_accept() {
     let server = TestServer::start(vec![Reply::ok_json("{\"ok\":true}")]);
@@ -74,8 +72,6 @@ fn get_sends_the_shared_user_agent_and_accept() {
     }
 }
 
-/// `fetchPostJSON` adds `Content-Type: application/json` and the JSON body
-/// (http.go:112-127).
 #[test]
 fn post_json_sends_content_type_and_payload() {
     let server = TestServer::start(vec![Reply::ok_json("{\"ok\":true}")]);
@@ -112,8 +108,6 @@ fn post_json_sends_content_type_and_payload() {
     );
 }
 
-/// A non-2xx status is an error, and the response body never reaches the
-/// message (http.go:143-145).
 #[test]
 fn decode_capped_rejects_non_2xx_without_the_body() {
     let server = TestServer::start(vec![Reply::too_many_requests(None)]);
@@ -143,8 +137,6 @@ fn decode_capped_rejects_non_2xx_without_the_body() {
     );
 }
 
-/// A persistent 429 never loops: 1 initial attempt plus exactly
-/// MAX_429_RETRIES retries, then the last 429 is handed back.
 #[test]
 fn persistent_429_stops_after_the_bounded_retries() {
     let server = TestServer::start(vec![Reply::too_many_requests(None)]);
@@ -160,8 +152,6 @@ fn persistent_429_stops_after_the_bounded_retries() {
     );
 }
 
-/// A 429 followed by a 200 returns the 200: idempotent GETs retry with
-/// backoff and jitter (http.go:53-96).
 #[test]
 fn one_retry_on_429_returns_the_second_response() {
     let server = TestServer::start(vec![
@@ -181,8 +171,6 @@ fn one_retry_on_429_returns_the_second_response() {
     );
 }
 
-/// A plain POST is NEVER retried, even on 429: POST is not idempotent in
-/// general, so the first 429 is handed back untouched.
 #[test]
 fn post_json_is_never_retried_on_429() {
     let server = TestServer::start(vec![
@@ -203,8 +191,6 @@ fn post_json_is_never_retried_on_429() {
     assert_eq!(server.hits(), 1, "a non-idempotent POST must not retry");
 }
 
-/// A read-only search POST retries like a GET: the idempotent opt-in exists
-/// for the AniList / JustWatch GraphQL searches, which are side-effect-free.
 #[test]
 fn post_json_idempotent_retries_on_429() {
     let server = TestServer::start(vec![
@@ -226,9 +212,6 @@ fn post_json_idempotent_retries_on_429() {
     assert_eq!(server.hits(), 2, "an idempotent POST retries like a GET");
 }
 
-/// Without `Retry-After` the retry waits for the backoff floor (200 ms plus
-/// up to 100 ms jitter): this check CAN go red, a missing backoff returns
-/// near-instantly.
 #[test]
 fn retry_without_retry_after_waits_for_backoff() {
     let server = TestServer::start(vec![
@@ -250,7 +233,6 @@ fn retry_without_retry_after_waits_for_backoff() {
     assert_eq!(server.hits(), 2);
 }
 
-/// A 1 s `Retry-After` is honored before the retry succeeds.
 #[test]
 fn retry_after_delays_the_retry() {
     let server = TestServer::start(vec![
@@ -272,8 +254,6 @@ fn retry_after_delays_the_retry() {
     assert_eq!(server.hits(), 2);
 }
 
-/// A 500 followed by a 200 returns the 200: an idempotent GET retries a
-/// transient 5xx once, with the shared backoff.
 #[test]
 fn get_retries_a_500_then_returns_the_second_response() {
     let server = TestServer::start(vec![server_error(), Reply::ok_json(r#"{"ok":true}"#)]);
@@ -290,8 +270,6 @@ fn get_retries_a_500_then_returns_the_second_response() {
     );
 }
 
-/// A persistent 500 never loops: 1 initial attempt plus 2 bounded retries,
-/// then the last 500 is handed back for `decode_capped` to report.
 #[test]
 fn persistent_5xx_stops_after_the_bounded_retries() {
     let server = TestServer::start(vec![server_error()]);
@@ -308,8 +286,6 @@ fn persistent_5xx_stops_after_the_bounded_retries() {
     assert_eq!(server.hits(), 3, "1 initial attempt plus 2 bounded retries");
 }
 
-/// A plain POST is NEVER retried, even on 5xx: non-idempotent calls hand
-/// the first 500 straight back.
 #[test]
 fn post_json_is_never_retried_on_5xx() {
     let server = TestServer::start(vec![server_error(), Reply::ok_json(r#"{"ok":true}"#)]);
@@ -327,8 +303,6 @@ fn post_json_is_never_retried_on_5xx() {
     assert_eq!(server.hits(), 1, "a non-idempotent POST must not retry");
 }
 
-/// A read-only search POST retries a 5xx like a GET: the idempotent opt-in
-/// applies to transient failures too.
 #[test]
 fn post_json_idempotent_retries_on_5xx() {
     let server = TestServer::start(vec![server_error(), Reply::ok_json(r#"{"ok":true}"#)]);
@@ -347,7 +321,6 @@ fn post_json_idempotent_retries_on_5xx() {
     assert_eq!(server.hits(), 2, "an idempotent POST retries like a GET");
 }
 
-/// is cancellable by the scope (http.go:71-87).
 #[test]
 fn retry_after_is_bounded_and_cancellable() {
     let server = TestServer::start(vec![Reply::too_many_requests(Some("3600"))]);
@@ -373,7 +346,6 @@ fn retry_after_is_bounded_and_cancellable() {
     );
 }
 
-/// An already-cancelled scope never sends the request.
 #[test]
 fn a_cancelled_scope_aborts_before_the_request() {
     let server = TestServer::start(vec![Reply::ok_json("{\"ok\":true}")]);
@@ -390,8 +362,6 @@ fn a_cancelled_scope_aborts_before_the_request() {
     assert_eq!(server.hits(), 0);
 }
 
-/// The decoder reads the first JSON value and ignores trailing content, like
-/// `json.Decoder.Decode`; an empty body is a decode error (http.go:141-152).
 #[test]
 fn decode_capped_ignores_trailing_content() {
     let padded = format!("{{\"ok\":true}}{}", " ".repeat(64 << 10));
@@ -533,8 +503,6 @@ fn ok_reply() -> RedirectReply {
     }
 }
 
-/// A guarded client refuses a redirect onto a guard-blocked host before the
-/// request is sent: the blocked endpoint records zero hits.
 #[test]
 fn guarded_redirect_to_a_blocked_host_is_never_requested() {
     let blocked = RedirectServer::start(vec![ok_reply()]);
@@ -557,8 +525,6 @@ fn guarded_redirect_to_a_blocked_host_is_never_requested() {
     assert_eq!(public.hits(), 1, "only the redirecting endpoint is hit");
 }
 
-/// A guarded client still follows an allowed absolute redirect and returns
-/// the target body.
 #[test]
 fn guarded_redirect_to_an_allowed_host_returns_the_body() {
     let allowed = RedirectServer::start(vec![ok_reply()]);
@@ -575,8 +541,6 @@ fn guarded_redirect_to_an_allowed_host_returns_the_body() {
     assert_eq!(public.hits(), 1);
 }
 
-/// A relative Location inherits the current scheme and authority, resolves
-/// against the current path, and is then judged by the guard.
 #[test]
 fn guarded_relative_redirect_resolves_and_is_followed() {
     let server = RedirectServer::start(vec![redirect_to("/final.jpg".to_string()), ok_reply()]);
@@ -595,7 +559,6 @@ fn guarded_relative_redirect_resolves_and_is_followed() {
     );
 }
 
-/// A redirect loop stops at the guarded hop cap with the typed error.
 #[test]
 fn guarded_redirect_loop_stops_at_the_hop_cap() {
     let server = RedirectServer::start(vec![redirect_to("/loop".to_string())]);

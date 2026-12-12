@@ -16,11 +16,8 @@ use crate::{justwatch::JustWatchSource, livechart::LivechartSource};
 use crate::{kitsu::KitsuSource, tenrai::TenraiSource};
 use crate::{tvmaze::TvmazeSource, wikipedia::WikipediaSource};
 
-/// The answering callback shared by every fake provider in this module.
 type FindFn = Arc<dyn Fn(&str, &Query) -> Option<Media> + Send + Sync>;
 
-/// `countingSource`: a fake [`Source`] that records every `find` call by source
-/// name so the resolver chain cost can be asserted per query kind.
 struct CountingSource {
     name: String,
     counts: Arc<Mutex<HashMap<String, i32>>>,
@@ -39,8 +36,6 @@ impl Source for CountingSource {
     }
 }
 
-/// `countingResolver`: a Resolver whose providers are fakes named exactly like
-/// the defaults, so `orderedSources` ranks them as in production.
 fn counting_resolver(
     dir: &str,
     counts: &Arc<Mutex<HashMap<String, i32>>>,
@@ -74,7 +69,6 @@ fn counting_resolver(
     })
 }
 
-/// `lookupCounts`: clears the tally, forces one lookup, and returns the counts.
 fn lookup_counts(
     resolver: &Resolver,
     q: &Query,
@@ -87,10 +81,6 @@ fn lookup_counts(
     counts.lock().unwrap().clone()
 }
 
-/// `seriesAnswer`: an answering series media for the query's own episode. It
-/// carries a synopsis (episode and show) so the hit is complete and settles
-/// the chain at the answering provider; the walk-on for a bare match is
-/// covered by the completeness test in `resolver_test`.
 fn series_answer(q: &Query) -> Media {
     Media {
         title: q.title.clone(),
@@ -110,14 +100,6 @@ fn count(counts: &HashMap<String, i32>, name: &str) -> i32 {
     counts.get(name).copied().unwrap_or(0)
 }
 
-/// `TestChainCallCounts`: how many provider `Find` calls one lookup costs per
-/// query kind. These are Find invocations, not network calls: each source
-/// self-gates a ruled-out kind before touching the wire, so a series miss still
-/// INVOKES cinemeta.Find but a movie miss still INVOKES the series-only fakes.
-/// A found winner has EMPTY artwork, so its ranked artwork backfill also
-/// counts here: TV adds TVmaze+EpisoDate+Cinemeta, anime adds
-/// AniList+Tenrai+Kitsu+Bangumi+ANN+TVmaze (up to five extras), movie adds
-/// Cinemeta+AniList. Each winner's own source is skipped.
 #[test]
 fn chain_call_counts() {
     let tv_q = resolve_query("Breaking Bad S01E01.mkv", "");
@@ -320,10 +302,6 @@ fn chain_call_counts() {
     }
 }
 
-/// `TestKindGateNoNetwork`: each source self-gates a ruled-out kind BEFORE
-/// touching the wire -- against a dead server a ruled-out query returns
-/// `(nil, nil)`, while an allowed query fails with a network error (the positive
-/// control that proves the dead server would have been hit).
 #[test]
 fn kind_gate_no_network() {
     let hits: Arc<AtomicUsize> = Arc::new(AtomicUsize::new(0));

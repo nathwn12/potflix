@@ -6,10 +6,6 @@ use metadata_http::cancel::Cancel;
 use crate::cache::{cache_index_path, cache_key, cache_record};
 use crate::testsupport::{FakeSource, TempDir, resolver_with};
 
-/// `cacheEntryState`: the stored record for `key` and the store file's
-/// modification time. The cache is ONE store file (`<dir>.idx`) keyed by the raw
-/// cache key, so the record's own bytes are the per-key truth and the store
-/// file's mtime is the write witness.
 fn cache_entry_state(dir: &str, key: &str) -> (Vec<u8>, SystemTime) {
     let data =
         cache_record(dir, key).unwrap_or_else(|| panic!("cache record for {key:?} is missing"));
@@ -44,9 +40,6 @@ fn media_with(tag: &str) -> Media {
     }
 }
 
-/// `TestLookupNowForceRewritesCache`: the force path bypasses the cached entry
-/// and rewrites it, while a non-force second run is a strict no-op (served from
-/// the store: zero fetches, stored record untouched).
 #[test]
 fn lookup_now_force_rewrites_cache() {
     let dir = TempDir::new();
@@ -85,7 +78,7 @@ fn lookup_now_force_rewrites_cache() {
     assert_eq!(body, body1, "run 2 rewrote the cache entry without force");
     assert_eq!(mtime, mtime1, "run 2 rewrote the store file");
 
-    std::thread::sleep(Duration::from_millis(60)); // separate mtimes
+    std::thread::sleep(Duration::from_millis(60));
     let res3 = r2
         .lookup_now_force(&Cancel::background(), &q, true)
         .expect("run 3 force LookupNow");
@@ -119,9 +112,6 @@ fn lookup_now_force_rewrites_cache() {
     );
 }
 
-/// `TestLookupNowForceSrcProvenance`: a first non-force lookup fetches
-/// (fromCache=false), a repeat is served from cache (fromCache=true), and force
-/// always fetches (fromCache=false), while the wrappers keep their results.
 #[test]
 fn lookup_now_force_src_provenance() {
     let dir = TempDir::new();

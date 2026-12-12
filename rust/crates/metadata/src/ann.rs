@@ -13,17 +13,14 @@ use crate::artwork::{cap_synopsis, strip_html};
 use crate::justwatch::episode_stubs;
 use crate::urlutil::query_escape;
 
-/// The provider's default host.
 pub const ANN_DEFAULT_BASE: &str = "https://cdn.animenewsnetwork.com";
 
-/// `annSource`.
 pub struct AnnSource {
     base: String,
     client: HttpClient,
 }
 
 impl AnnSource {
-    /// A source pointed at `base` (`""` means [`ANN_DEFAULT_BASE`]).
     pub fn new(base: impl Into<String>, client: HttpClient) -> AnnSource {
         AnnSource {
             base: base.into(),
@@ -46,7 +43,6 @@ impl Default for AnnSource {
     }
 }
 
-/// One parsed `<anime>` report.
 #[derive(Debug, Clone, Default)]
 struct AnnEntry {
     id: String,
@@ -58,14 +54,10 @@ struct AnnEntry {
     vintage: String,
 }
 
-/// `url.QueryEscape` with colons kept literal: ANN treats `:` as title
-/// content (`~re:zero` matches `Re:ZERO`), and the server reads a literal
-/// colon while `query_escape` would send `%3A`.
 fn ann_escape(s: &str) -> String {
     query_escape(s).replace("%3A", ":")
 }
 
-/// The value of `key="..."` in a tag, `""` when absent.
 fn tag_attr(tag: &str, key: &str) -> String {
     let needle = format!("{key}=\"");
     let Some(start) = tag.find(&needle) else {
@@ -76,8 +68,6 @@ fn tag_attr(tag: &str, key: &str) -> String {
         .map_or(String::new(), |end| rest[..end].to_string())
 }
 
-/// The row text of an `<info>` element: nested tags (the `<img>` rows inside
-/// `Picture`) fold to spaces, mirroring the shared strip helper.
 fn info_text(inner: &str) -> String {
     let mut out = String::with_capacity(inner.len());
     let mut rest = inner;
@@ -96,7 +86,6 @@ fn info_text(inner: &str) -> String {
     out
 }
 
-/// ANN's apostrophe, which the shared entity table does not cover.
 fn ann_entities(s: &str) -> String {
     if s.contains("&#039;") {
         s.replace("&#039;", "'")
@@ -105,8 +94,6 @@ fn ann_entities(s: &str) -> String {
     }
 }
 
-/// The first integer in `s` (`"26"` -> 26, `"25 min"` -> 25); `None` when the
-/// row carries no digits.
 fn leading_int(s: &str) -> Option<i32> {
     let digits: String = s
         .trim()
@@ -121,8 +108,6 @@ fn leading_int(s: &str) -> Option<i32> {
     }
 }
 
-/// Splits one `<anime>...</anime>` block into its report. `None` when the
-/// block carries no usable Main title.
 fn parse_entry(open_tag: &str, inner: &str) -> Option<AnnEntry> {
     let id = tag_attr(open_tag, "id");
     if id.trim().is_empty() {
@@ -196,8 +181,6 @@ fn parse_entry(open_tag: &str, inner: &str) -> Option<AnnEntry> {
     Some(entry)
 }
 
-/// All `<anime>` reports in a response body. A `<warning>` (no results) or a
-/// body without reports yields an empty vec, never an error.
 fn parse_reports(body: &str) -> Vec<AnnEntry> {
     let mut out = Vec::new();
     for chunk in body.split("<anime ").skip(1) {
@@ -216,10 +199,6 @@ fn parse_reports(body: &str) -> Vec<AnnEntry> {
     out
 }
 
-/// `decodeCapped` for the XML API: the body as text, capped at
-/// [`MAX_BODY_BYTES`], with a non-2xx status as an error. The remainder past
-/// the cap is discarded with the connection (ANN reports are small; the JSON
-/// legs drain for pool reuse, which this volunteer leg does not need).
 fn body_text(response: Response<Body>) -> Result<String, Error> {
     use std::io::Read as _;
     if !response.status().is_success() {
@@ -237,7 +216,6 @@ fn body_text(response: Response<Body>) -> Result<String, Error> {
 }
 
 impl AnnSource {
-    /// The reports for one search variant (`~<query>`).
     fn search(&self, cancel: &Cancel, variant: &str) -> Result<Vec<AnnEntry>, Error> {
         let url = format!(
             "{}/encyclopedia/api.xml?anime=~{}",
@@ -253,10 +231,6 @@ impl AnnSource {
         Ok(parse_reports(&body))
     }
 
-    /// One validated pick: the title-ranked best Main title, with a known
-    /// query year preferring any challenger that both carries it and fully
-    /// covers the query title. `Ok(None)` is a definitive miss. Year never
-    /// gates.
     fn pick(&self, cancel: &Cancel, q: &Query) -> Result<Option<AnnEntry>, Error> {
         let mut entries = self.search(cancel, &ann_escape(&q.title))?;
         if entries.is_empty() && q.title.contains(' ') {
@@ -299,9 +273,6 @@ impl crate::resolver::Source for AnnSource {
         "ann"
     }
 
-    /// `Find`: series only (movies never reach the anime legs through the
-    /// resolver, and a series-only source self-gates a ruled-out kind before
-    /// touching the wire).
     fn find(&self, cancel: &Cancel, q: &Query) -> Result<Option<Media>, Error> {
         if q.kind == Kind::MOVIE || q.title.is_empty() {
             return Ok(None);

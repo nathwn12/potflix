@@ -14,18 +14,14 @@ use crate::artwork::{cap_synopsis, first_non_empty, strip_html};
 use crate::serdeutil::null_default;
 use crate::urlutil::query_escape;
 
-/// The provider's default host.
 pub const TVMAZE_DEFAULT_BASE: &str = "https://api.tvmaze.com";
 
-/// `tvmazeSource`.
 pub struct TvmazeSource {
     base: String,
     client: HttpClient,
 }
 
 impl TvmazeSource {
-    /// A source pointed at `base` (`""` means [`TVMAZE_DEFAULT_BASE`]) fetching
-    /// through `client`; cloning the client shares its connection pool.
     pub fn new(base: impl Into<String>, client: HttpClient) -> TvmazeSource {
         TvmazeSource {
             base: base.into(),
@@ -45,8 +41,6 @@ impl TvmazeSource {
         &self.client
     }
 
-    /// The `/search/shows` rows for `title`, ONE request, in the provider's own
-    /// score order. Rows without an id or a name are dropped.
     fn search_shows(&self, cancel: &Cancel, title: &str) -> Result<Vec<TvmazeShow>, Error> {
         if title.is_empty() {
             return Ok(Vec::new());
@@ -84,7 +78,6 @@ struct TvmazeImage {
     original: String,
 }
 
-/// `tvmazeArt` prefers the full-size original, falling back to medium.
 fn tvmaze_art(image: Option<&TvmazeImage>) -> String {
     let Some(image) = image else {
         return String::new();
@@ -116,8 +109,6 @@ struct TvmazeShow {
     url: String,
 }
 
-/// One entry of `GET /search/shows?q=...`. Go's struct also carries `score`,
-/// which nothing reads; the field is omitted here (serde ignores it either way).
 #[derive(Debug, Clone, Default, serde::Deserialize)]
 struct TvmazeSearchResult {
     #[serde(default, deserialize_with = "null_default")]
@@ -150,7 +141,6 @@ struct TvmazeEpisode {
     runtime: Option<i32>,
 }
 
-/// `tvmazeShowLength` prefers `averageRuntime`, else `runtime`.
 fn tvmaze_show_length(show: &TvmazeShow) -> String {
     if let Some(average) = show.average_runtime
         && average > 0
@@ -169,9 +159,6 @@ fn tvmaze_ep_length(runtime: Option<i32>) -> String {
     runtime.map(runtime_length).unwrap_or_default()
 }
 
-/// `tvmazeMatchedURL`: the matched episode's page URL for `q`, `""` when the
-/// table lacks it. Stored on `Media.episode_url` so the resolver can build the
-/// View-Episode button even from cache.
 fn tvmaze_matched_url(out: &[Episode], q: &Query) -> String {
     crate::resolver::match_episode(out, q)
         .map(|ep| ep.url)
@@ -199,9 +186,6 @@ impl crate::resolver::Source for TvmazeSource {
         crate::resolver::SearchPath::Regular
     }
 
-    /// `Find` resolves one season (`Season>0`, not absolute) via
-    /// `/shows/<id>/seasons` + `/seasons/<seasonId>/episodes`, or the whole show
-    /// in air order for absolute/`Season==0` queries via `/shows/<id>/episodes`.
     fn find(&self, cancel: &Cancel, q: &Query) -> Result<Option<Media>, Error> {
         if q.kind == Kind::MOVIE || q.title.is_empty() {
             return Ok(None);
@@ -307,10 +291,6 @@ impl crate::resolver::Source for TvmazeSource {
         Ok(Some(media))
     }
 
-    /// The manual search's rows: the same one-request `/search/shows` answer,
-    /// each row the provider brings back as its own pickable entry (title
-    /// identity only -- year never gates here, the searcher applies the gate,
-    /// and nothing fetches an episode table).
     fn find_all(&self, cancel: &Cancel, q: &Query) -> Result<Vec<Media>, Error> {
         if q.kind == Kind::MOVIE || q.title.is_empty() {
             return Ok(Vec::new());
@@ -335,9 +315,6 @@ impl crate::resolver::Source for TvmazeSource {
     }
 }
 
-/// The candidate-ready [`Media`] for one search row: identity, year, cover,
-/// synopsis and page URL, with an EMPTY episode table (a search never fetches
-/// one; `Find` is what carries the table).
 fn show_media(show: &TvmazeShow) -> Media {
     Media {
         source: "tvmaze".to_string(),
