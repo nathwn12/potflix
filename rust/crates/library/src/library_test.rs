@@ -20,7 +20,6 @@ pub(crate) fn test_guard() -> MutexGuard<'static, ()> {
     TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-/// Holds the process-wide test lock and restores the resolver factory on drop.
 pub(crate) struct ResolverScope {
     _serial: MutexGuard<'static, ()>,
 }
@@ -43,7 +42,6 @@ impl Drop for ResolverScope {
     }
 }
 
-/// Holds the process-wide test lock and restores the walk override on drop.
 pub(crate) struct WalkScope {
     prev: Option<Arc<WalkFn>>,
 }
@@ -66,7 +64,6 @@ impl Drop for WalkScope {
     }
 }
 
-/// Holds the process-wide test lock and restores the parser on drop.
 pub(crate) struct ParseScope {
     prev: Option<crate::ParseFn>,
 }
@@ -91,7 +88,6 @@ impl Drop for ParseScope {
 
 static TEMP_SEQ: AtomicI32 = AtomicI32::new(0);
 
-/// A unique temp directory removed (and its cache handles closed) on drop.
 pub(crate) struct TempDir {
     pub path: String,
 }
@@ -117,8 +113,6 @@ pub(crate) fn temp_dir(tag: &str) -> TempDir {
     }
 }
 
-/// A metadata cache directory OUTSIDE any test root (the cache crate holds its
-/// store open for the process, so cleanup closes the handles first).
 pub(crate) fn meta_cache_dir() -> TempDir {
     temp_dir("meta")
 }
@@ -148,7 +142,6 @@ pub(crate) fn media_for(q: &Query, source: &str, tag: &str) -> Media {
     m
 }
 
-/// `fakeSource`: answers every query with media carrying `tag` as the title.
 pub(crate) struct FakeSource {
     pub name: &'static str,
     pub tag: &'static str,
@@ -176,7 +169,6 @@ impl metadata::Source for FakeSource {
     }
 }
 
-/// `missSource`: every `find` is a definitive miss.
 pub(crate) struct MissSource {
     pub calls: Arc<AtomicI32>,
 }
@@ -200,8 +192,6 @@ impl metadata::Source for MissSource {
     }
 }
 
-/// `honestSource`: one title resolves, "Missing" is a miss, "Unreachable"
-/// fails transiently.
 pub(crate) struct HonestSource;
 
 impl metadata::Source for HonestSource {
@@ -229,7 +219,6 @@ fn block_until(cancel: &Cancel, release: &Arc<AtomicBool>) {
     }
 }
 
-/// `slowCancelSource`: blocks each lookup until cancelled or released.
 pub(crate) struct SlowCancelSource {
     pub started: Arc<AtomicBool>,
     pub release: Arc<AtomicBool>,
@@ -262,8 +251,6 @@ impl metadata::Source for SlowCancelSource {
     }
 }
 
-/// `splitSpeedSource`: answers ShowA fast, blocks ShowB until cancelled or
-/// released.
 pub(crate) struct SplitSpeedSource {
     pub release: Arc<AtomicBool>,
 }
@@ -284,7 +271,6 @@ impl metadata::Source for SplitSpeedSource {
     }
 }
 
-/// `gateSource`: resolves only a still-live lookup, and only after `proceed`.
 pub(crate) struct GateSource {
     pub started: Arc<AtomicBool>,
     pub proceed: Arc<AtomicBool>,
@@ -305,7 +291,6 @@ impl metadata::Source for GateSource {
     }
 }
 
-/// `firstNThenBlockSource`: resolves the first `n` lookups, blocks the rest.
 pub(crate) struct FirstNThenBlockSource {
     pub n: i32,
     pub calls: Arc<AtomicI32>,
@@ -343,8 +328,6 @@ fn write_file(path: &str, content: &str) {
     std::fs::write(path, content).unwrap();
 }
 
-/// `seedLib`: the same episode twice, a second episode, a KindUnknown trailer,
-/// a movie, and a non-video file.
 pub(crate) fn seed_lib() -> TempDir {
     let root = temp_dir("seed");
     for f in [
@@ -1707,8 +1690,6 @@ fn mid_walk_add_uses_fresh_decision() {
     assert_eq!(st2.files, 2);
 }
 
-/// Restores a path's mtime exactly (Windows needs FILE_WRITE_ATTRIBUTES plus
-/// FILE_FLAG_BACKUP_SEMANTICS for a directory handle).
 fn filetime_set(path: &str, mtime: std::time::SystemTime) -> std::io::Result<()> {
     #[cfg(windows)]
     {
@@ -1735,8 +1716,6 @@ fn filetime_set(path: &str, mtime: std::time::SystemTime) -> std::io::Result<()>
     }
 }
 
-/// `CollectResult`'s counters are Go `int` (64-bit): two skipped rollups of
-/// `1<<30` files each sum to `1<<31` without wrapping negative.
 #[test]
 fn files_skipped_accumulates_past_i32_max() {
     let mut cr = crate::CollectResult::default();

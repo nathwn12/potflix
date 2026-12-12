@@ -11,8 +11,6 @@ use crate::testsupport::{FakeServer, Request, Response, TempDir, http_client, re
 const SEARCH: &str = r#"{"data":[{"id":"11","attributes":{"slug":"naruto","canonicalTitle":"Naruto","titles":{"en":"Naruto","en_jp":"Naruto"},"startDate":"2002-10-03","synopsis":"A young ninja chases his dream.","posterImage":{"large":"https://media.kitsu.io/anime/poster_images/11/large.jpg","original":"https://media.kitsu.io/anime/poster_images/11/original.jpg"},"episodeLength":23,"episodeCount":220,"userCount":300000}}]}"#;
 const EPISODES: &str = r#"{"data":[{"attributes":{"canonicalTitle":"Enter: Naruto Uzumaki!","seasonNumber":1,"number":1,"synopsis":"The pilot.","length":23,"thumbnail":{"original":"https://media.kitsu.io/anime/11/episodes/1/thumbnail.jpg"}}},{"attributes":{"canonicalTitle":"My Name is Konohamaru!","seasonNumber":1,"number":2,"synopsis":"The second.","length":23,"thumbnail":{"original":"https://media.kitsu.io/anime/11/episodes/2/thumbnail.jpg"}}}]}"#;
 
-/// A fake Kitsu API serving the canned anime/episodes pair, recording every
-/// request path so a test can prove the episode leg was never touched.
 fn fake_api(paths: Arc<Mutex<Vec<String>>>) -> FakeServer {
     FakeServer::start(move |req: &Request| {
         paths.lock().unwrap().push(req.path.clone());
@@ -37,8 +35,6 @@ fn anime_query(title: &str, year: i32, episode: i32) -> Query {
     }
 }
 
-/// The anime-then-episodes round trip maps title/year/poster, and the
-/// resolver carries the number-exact episode title.
 #[test]
 fn kitsu_finds_anime_by_validated_title() {
     let paths: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
@@ -83,8 +79,6 @@ fn kitsu_finds_anime_by_validated_title() {
     );
 }
 
-/// The iTunes failure, inverted: a search whose best title does not match the
-/// query is a definitive miss, and the episode leg is never fetched.
 #[test]
 fn kitsu_rejects_wrong_title_without_episode_fetch() {
     let paths: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
@@ -109,9 +103,6 @@ fn kitsu_rejects_wrong_title_without_episode_fetch() {
     );
 }
 
-/// Year NEVER rejects: a known query year that disagrees with the pick still
-/// answers with the essentials -- the episode leg IS fetched and the pick's
-/// year rides along as a display field.
 #[test]
 fn kitsu_year_mismatch_still_answers() {
     let paths: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
@@ -129,7 +120,6 @@ fn kitsu_year_mismatch_still_answers() {
     );
 }
 
-/// A movie query is self-gated before the wire: no request, definitive miss.
 #[test]
 fn kitsu_gates_movies_without_network() {
     let paths: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
@@ -152,9 +142,6 @@ fn kitsu_gates_movies_without_network() {
     );
 }
 
-/// LIVE: the real Kitsu endpoint answers `Naruto` with year, poster and the
-/// absolute episode-1 entry. Real network, real input; a mock proves nothing
-/// here.
 #[test]
 #[ignore = "live network; run with --ignored"]
 fn kitsu_live_naruto_round_trip() {
@@ -186,8 +173,6 @@ fn kitsu_live_naruto_round_trip() {
     );
 }
 
-/// DBS 2026 regression (measured 2026-10-15): same treatment as the other
-/// picks -- a 2026 query must land on the Beerus entry, not the 2015 series.
 #[test]
 fn kitsu_year_prefers_beerus_over_2015_series() {
     let server = FakeServer::start(|req: &Request| {
@@ -214,15 +199,6 @@ fn kitsu_year_prefers_beerus_over_2015_series() {
     assert_eq!(media.year, 2026);
 }
 
-/// Sailor Moon 2014 regression (review of the alias-aware change): query
-/// `Bishoujo Senshi Sailor Moon` with year 2014 must land on Crystal (`7163`,
-/// 2014), not the 1992 series (`489`). The 1992 entry wins the title pick via
-/// its exact romaji alias, so only the year preference can swap to Crystal --
-/// and Crystal's English display name (`Pretty Guardian Sailor Moon Crystal`)
-/// does NOT cover the romaji query, while its aliases do. Coverage judged on
-/// the display name alone keeps the 1992 series; judged across aliases it
-/// selects Crystal. Live shape measured 2026-10-15 (trimmed to the fields the
-/// pick reads).
 #[test]
 fn kitsu_year_prefers_crystal_over_1992_series_for_romaji_query() {
     let server = FakeServer::start(|req: &Request| {
@@ -251,10 +227,6 @@ fn kitsu_year_prefers_crystal_over_1992_series_for_romaji_query() {
     assert_eq!(media.title, "Pretty Guardian Sailor Moon Crystal");
     assert_eq!(media.year, 2014);
 }
-/// AoT regression (measured 2026-10-15): a romaji S01E03 query must land on
-/// the main TV series with its ENGLISH title, never on a romaji-named
-/// special. The live chain resolved `Shingeki no Kyojin S01E03` to the
-/// "Picture Drama" entry with `Day 5/Day 6/Day 7` leaking into details.
 #[test]
 fn kitsu_romaji_query_selects_main_series_with_english_title() {
     let server = FakeServer::start(|req: &Request| {

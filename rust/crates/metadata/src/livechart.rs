@@ -13,17 +13,14 @@ use crate::justwatch::episode_stubs;
 use crate::serdeutil::null_default;
 use crate::urlutil::query_escape;
 
-/// The provider's default host.
 pub const LIVECHART_DEFAULT_BASE: &str = "https://www.livechart.me";
 
-/// `livechartSource`.
 pub struct LivechartSource {
     base: String,
     client: HttpClient,
 }
 
 impl LivechartSource {
-    /// A source pointed at `base` (`""` means [`LIVECHART_DEFAULT_BASE`]).
     pub fn new(base: impl Into<String>, client: HttpClient) -> LivechartSource {
         LivechartSource {
             base: base.into(),
@@ -84,7 +81,6 @@ struct LivechartResp {
     items: Vec<LivechartItem>,
 }
 
-/// The display title: English, else romaji, else native.
 fn livechart_title(item: &LivechartItem) -> String {
     if !item.english_title.trim().is_empty() {
         return item.english_title.trim().to_string();
@@ -96,9 +92,6 @@ fn livechart_title(item: &LivechartItem) -> String {
 }
 
 impl LivechartSource {
-    /// One validated search pick: the title-ranked best, with a known query
-    /// year preferring any challenger that both carries it and fully covers
-    /// the query title. `Ok(None)` is a definitive miss. Year never gates.
     fn pick(&self, cancel: &Cancel, q: &Query) -> Result<Option<LivechartItem>, Error> {
         let search_url = format!(
             "{}/api/v1/anime?q={}",
@@ -165,9 +158,6 @@ impl crate::resolver::Source for LivechartSource {
         "livechart"
     }
 
-    /// `Find`: series only (movies never reach the anime-only LiveChart.me leg
-    /// through the resolver, and a series-only source self-gates a ruled-out
-    /// kind before touching the wire).
     fn find(&self, cancel: &Cancel, q: &Query) -> Result<Option<Media>, Error> {
         if q.kind == Kind::MOVIE || q.title.is_empty() {
             return Ok(None);

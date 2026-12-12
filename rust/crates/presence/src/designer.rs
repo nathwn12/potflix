@@ -2,22 +2,12 @@ use std::sync::{LazyLock, Mutex};
 
 use crate::Activity;
 
-/// Which composed fields the designer sends. Every field defaults to `true`
-/// (the shipped card); turning one off omits it exactly as an empty field is
-/// omitted on the wire.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DesignerSpec {
-    /// Send `assets.large_image` (the resolved artwork). Off also drops the
-    /// cover tooltip: Discord cannot attach `large_text` without an image.
     pub artwork: bool,
-    /// Send `details` (the first body line).
     pub details: bool,
-    /// Send `state` (the second body line).
     pub state: bool,
-    /// Send `assets.large_text` (the synopsis snippet). Only meaningful with
-    /// `artwork`: the tooltip rides the cover.
     pub synopsis: bool,
-    /// Send `timestamps` (the elapsed anchor and, while playing, the end).
     pub timers: bool,
 }
 
@@ -34,20 +24,11 @@ impl Default for DesignerSpec {
 }
 
 impl DesignerSpec {
-    /// Whether every field is sent (the shipped card).
     #[must_use]
     pub fn is_default(&self) -> bool {
         *self == Self::default()
     }
 
-    /// Apply the field choices to one composed card.
-    ///
-    /// The header (`name`) is never filtered: the selected title always drives
-    /// `Watching <Title>`. The small slot, the buttons and the paused flag are
-    /// never populated by the composer; they are cleared here as well, so no
-    /// caller can smuggle a corner icon or a link through the designer.
-    /// Timestamps are zeroed together with `has_start`, so an omitted time bar
-    /// can never leave a dangling anchor.
     #[must_use]
     pub fn apply(&self, mut act: Activity) -> Activity {
         if !self.details {
@@ -74,18 +55,12 @@ impl DesignerSpec {
     }
 }
 
-/// The process-wide live designer choices. `None` means nothing has been
-/// published yet; [`live_designer`] then answers the shipped default.
 static LIVE_DESIGNER: LazyLock<Mutex<Option<DesignerSpec>>> = LazyLock::new(|| Mutex::new(None));
 
-/// Publish the designer choices to the running process. The sender applies
-/// them to the next composed card, so the wire follows the preview with no
-/// restart.
 pub fn set_live_designer(spec: DesignerSpec) {
     *LIVE_DESIGNER.lock().unwrap_or_else(|e| e.into_inner()) = Some(spec);
 }
 
-/// The published choices, or the shipped default when nothing was published.
 #[must_use]
 pub fn live_designer() -> DesignerSpec {
     LIVE_DESIGNER

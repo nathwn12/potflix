@@ -6,8 +6,6 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
-/// One scripted reply. The list is consumed in order; a request past the end
-/// of the list gets the last reply again.
 #[derive(Clone, Debug)]
 pub struct Reply {
     pub status: u16,
@@ -38,13 +36,9 @@ impl Reply {
 
 pub struct TestServer {
     pub addr: SocketAddr,
-    /// Requests served, in order.
     pub hits: Arc<AtomicUsize>,
-    /// Accepted sockets.
     pub connections: Arc<AtomicUsize>,
-    /// Raw request heads, in order.
     pub heads: Arc<Mutex<Vec<String>>>,
-    /// Request bodies (the bytes past `Content-Length`), in order.
     pub bodies: Arc<Mutex<Vec<String>>>,
     stop: Arc<AtomicBool>,
     handle: Option<JoinHandle<()>>,
@@ -151,7 +145,7 @@ fn serve_connection(
         let mut byte = [0u8; 1];
         loop {
             match stream.read(&mut byte) {
-                Ok(0) => return, // client closed the connection
+                Ok(0) => return,
                 Ok(_) => {
                     head.push(byte[0]);
                     if head.ends_with(b"\r\n\r\n") {

@@ -1,39 +1,24 @@
 use metadata::{Candidate, Kind, Media, Override, Scope};
 
-/// The most Unicode scalar values the one query field accepts. Past this the
-/// field refuses the character (typed or pasted) and says so, so a 300-char
-/// paste can never produce a title the user did not see.
 pub const MAX_QUERY_CHARS: usize = 128;
 
-/// The search scope. `All` is the only scope the UI ever uses: every query
-/// runs both chains (regular + anime) and merges into one ranked list, so
-/// there is no user-selected scope and no category control. The remaining
-/// variants stay for the engine's own bookkeeping (cache keys, provider
-/// legs, candidate classification), but no UI id may select them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum KindFilter {
     #[default]
     All,
-    /// Regular (live-action) TV leg.
     Series,
-    /// Regular (live-action) movie leg.
     Movies,
-    /// Anime TV: the anime legs' series answers.
     AnimeSeries,
-    /// Anime movies: the anime legs' movie answers.
     AnimeMovies,
 }
 
-/// The providers whose answers are anime, whatever kind they report.
 pub const ANIME_PROVIDERS: &[&str] = &["anilist", "kitsu", "tenrai", "bangumi", "animeschedule"];
 
-/// Regular available 3 (Cinemeta + TVmaze + IMDb), anime primary 5.
 pub const REGULAR_PROVIDERS: &[&str] = &["cinemeta", "tvmaze", "imdb"];
 pub const ANIME_LEG_PROVIDERS: &[&str] =
     &["anilist", "tenrai", "kitsu", "bangumi", "animeschedule"];
 
 impl KindFilter {
-    /// The provider legs this scope asks for, in leg precedence order.
     #[must_use]
     pub fn kinds(self) -> &'static [Kind] {
         match self {
@@ -43,9 +28,6 @@ impl KindFilter {
         }
     }
 
-    /// The providers this scope actually uses, in leg order. A search passes
-    /// this list to the provider layer. `All` runs both chains (regular then
-    /// anime legs); the narrower legs exist for the engine's own passes.
     #[must_use]
     pub fn providers(self) -> &'static [&'static str] {
         match self {
@@ -67,9 +49,6 @@ impl KindFilter {
         }
     }
 
-    /// The live-action scope that asks for one kind, for a caller that only
-    /// knows the kind (the Fix match dialog's own Movie/TV choice). A
-    /// kind-only search walks every leg that can serve it across both paths.
     #[must_use]
     pub fn providers_for_kind(kind: Kind) -> &'static [&'static str] {
         if kind == Kind::MOVIE {
@@ -96,7 +75,6 @@ impl KindFilter {
         }
     }
 
-    /// The cache key's scope half: stable, unique per scope, never localized.
     #[must_use]
     pub fn cache_key(self) -> &'static str {
         match self {
@@ -108,15 +86,11 @@ impl KindFilter {
         }
     }
 
-    /// Whether this scope includes `kind`.
     #[must_use]
     pub fn includes(self, kind: Kind) -> bool {
         self == KindFilter::All || self.kinds().contains(&kind)
     }
 
-    /// Whether this scope shows one answered candidate: the record's own kind
-    /// AND the class of the leg that answered it. TV/Movies mean live-action,
-    /// the Anime scopes mean the anime legs' answers of that kind.
     #[must_use]
     pub fn includes_candidate(self, cand: &Candidate) -> bool {
         let anime = is_anime(cand);
@@ -130,17 +104,12 @@ impl KindFilter {
     }
 }
 
-/// Whether the leg that answered is an anime provider.
 #[must_use]
 pub fn is_anime(cand: &Candidate) -> bool {
     let provider = cand.provider.trim().to_lowercase();
     ANIME_PROVIDERS.contains(&provider.as_str())
 }
 
-/// The one key the preload cache and the persistent metadata search cache
-/// share: the parsed title (trimmed, lowercased), the year and the scope. The
-/// file path is deliberately absent, so the next episode of the same show hits
-/// the same entry instead of searching again.
 #[must_use]
 pub fn search_cache_key(title: &str, year: i32, filter: KindFilter) -> String {
     format!(
@@ -151,8 +120,6 @@ pub fn search_cache_key(title: &str, year: i32, filter: KindFilter) -> String {
     )
 }
 
-/// The result row's type word: the record's kind and its provider class in one
-/// label.
 #[must_use]
 pub fn category_label(cand: &Candidate) -> &'static str {
     match (cand.kind == Kind::MOVIE, is_anime(cand)) {
@@ -163,10 +130,6 @@ pub fn category_label(cand: &Candidate) -> &'static str {
     }
 }
 
-/// Why the one query cannot be searched. Every variant carries its own copy, so
-/// an empty, malformed or year-only submit explains itself in the field's own
-/// status line instead of running a provider search that can only come back
-/// empty.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum QueryIssue {
     Empty,
@@ -187,8 +150,6 @@ impl QueryIssue {
     }
 }
 
-/// The query's own validation, shared by the button, the Enter key and the
-/// paste path so all three refuse the same input for the same stated reason.
 #[must_use]
 pub fn query_issue(query: &str) -> Option<QueryIssue> {
     if query.chars().count() > MAX_QUERY_CHARS {
@@ -208,96 +169,57 @@ pub fn query_issue(query: &str) -> Option<QueryIssue> {
     None
 }
 
-/// The Card workspace's one search model. It owns the single title/year query
-/// and the result set. The scope is always `All`: every query runs both
-/// chains (regular + anime) and merges into one ranked list, so there is no
-/// user-selected scope. The Fix match dialog seeds its own widgets from this
-/// model when it opens and writes the edited query back when it closes, so
-/// there is one canonical query on the main surface rather than two
-/// independent search states.
 #[derive(Clone, Debug, Default)]
 pub struct MediaPicker {
-    /// The one input: a title, or a title with a trailing year.
     pub query: String,
-    /// The search scope. Always `All`: universal search has no user-selected
-    /// scope, and the engine's narrower legs are selected internally per
-    /// pass, never by a control.
     pub filter: KindFilter,
-    /// The playing file's local evidence when the card has one. It is a soft
-    /// rank term only; a query typed over another file can still set None.
     pub local: Option<LocalEvidence>,
     pub candidates: Vec<Candidate>,
     pub selected: usize,
-    /// The first visible row of the scrolled picker viewport. The paint and the
-    /// hit test read this one offset, so a row outside the visible band stays
-    /// reachable by scrolling instead of being unreachable.
     pub top: usize,
     pub busy: bool,
     pub searched: bool,
-    /// Whether the result overlay is showing.
     pub open: bool,
     pub status: String,
-    /// Monotonic worker generation: a stale result never overwrites a newer
-    /// search.
     pub generation: u64,
-    /// The row the user explicitly picked, keyed by provider + provider id.
-    /// A pick belongs to the result set it was made in, so every query edit,
-    /// scope change and new search clears it: the next list's auto-highlight is
-    /// not a choice and must not arm Apply.
     pub picked: Option<String>,
 }
 
 impl MediaPicker {
-    /// The one-field parse shared with the dialog.
     #[must_use]
     pub fn parsed(&self) -> (String, i32) {
         crate::window::parse_title_year(&self.query)
     }
 
-    /// How many characters the field holds (scalar values, not bytes).
     #[must_use]
     pub fn query_len(&self) -> usize {
         self.query.chars().count()
     }
 
-    /// The counter beside the field: `37/128`.
     #[must_use]
     pub fn counter_text(&self) -> String {
         format!("{}/{}", self.query_len(), MAX_QUERY_CHARS)
     }
 
-    /// Whether one more character fits.
     #[must_use]
     pub fn accepts_more(&self) -> bool {
         self.query_len() < MAX_QUERY_CHARS
     }
 
-    /// Whether Search is enabled: a query that passes [`query_issue`], and no
-    /// running job.
     #[must_use]
     pub fn search_allowed(&self) -> bool {
         !self.busy && query_issue(&self.query).is_none()
     }
 
-    /// The selected row, if the overlay has one.
     #[must_use]
     pub fn selected_candidate(&self) -> Option<&Candidate> {
         self.candidates.get(self.selected)
     }
 
-    /// Record an explicit pick of one row (`provider + provider id`).
     pub fn pick_row(&mut self, key: String) {
         self.picked = Some(key);
     }
 
-    /// Drop everything that belonged to the previous result set and abandon any
-    /// running job.
-    ///
-    /// Bumping the generation is what makes the abandonment safe: a worker that
-    /// finishes after this posts a generation that no longer matches, so
-    /// [`MediaPicker::finish_search`] refuses its rows instead of filling a list
-    /// for a query or scope the user has already left. Clearing `busy` is the
-    /// other half -- the cancelled job must not keep Search disabled.
     fn invalidate_results(&mut self) {
         self.generation += 1;
         self.busy = false;
@@ -310,9 +232,6 @@ impl MediaPicker {
         self.picked = None;
     }
 
-    /// Edit the single query field. Clearing the query clears the stale result
-    /// set, so the overlay can never show results for text that is no longer
-    /// in the field.
     pub fn set_query(&mut self, query: String) {
         if self.query == query {
             return;
@@ -321,11 +240,6 @@ impl MediaPicker {
         self.invalidate_results();
     }
 
-    /// Reset the scope to `All`. A no-op when already universal: the model
-    /// carries no user-selected scope, so a new search never inherits one.
-    /// An in-flight search for the old generation is abandoned here: its
-    /// completion no longer matches the generation, so it can never publish
-    /// rows into the new list.
     pub fn set_filter(&mut self, filter: KindFilter) {
         if self.filter == filter {
             return;
@@ -334,15 +248,10 @@ impl MediaPicker {
         self.invalidate_results();
     }
 
-    /// Replace the playing file's local evidence without touching the query.
-    /// The next merge uses it; the current rows are re-ranked by the caller
-    /// when the path actually changes.
     pub fn set_local(&mut self, local: Option<LocalEvidence>) {
         self.local = local;
     }
 
-    /// Mark a search running and return the worker input. A query that fails
-    /// [`query_issue`] (or a running job) returns `None` and starts nothing.
     pub fn begin_search(&mut self) -> Option<(u64, String, i32, KindFilter)> {
         if !self.search_allowed() {
             return None;
@@ -354,17 +263,10 @@ impl MediaPicker {
         Some((self.generation, title, year, self.filter))
     }
 
-    /// Apply one finished search. `generation` rejects a stale worker post.
-    /// Kept as push + finish so the whole-result callers and the streaming
-    /// callers share one application path.
     pub fn finish_search(&mut self, generation: u64, rows: Vec<Candidate>) -> bool {
         self.push_search(generation, rows) && self.finish_search_now(generation)
     }
 
-    /// Apply one streamed batch: merge it into the rows already on screen
-    /// (deduplicated on provider + provider id, ranked by the shared closeness
-    /// rank), open the list, and report the running count while the job keeps
-    /// running. `generation` rejects a stale worker post.
     pub fn push_search(&mut self, generation: u64, rows: Vec<Candidate>) -> bool {
         if generation != self.generation {
             return false;
@@ -407,8 +309,6 @@ impl MediaPicker {
         true
     }
 
-    /// Close the stream: the job is over, the count is final, and the list
-    /// stays open on what arrived. `generation` rejects a stale worker post.
     pub fn finish_search_now(&mut self, generation: u64) -> bool {
         if generation != self.generation {
             return false;
@@ -430,9 +330,6 @@ impl MediaPicker {
         true
     }
 
-    /// Apply a failed search: the providers could not be reached, which is a
-    /// different state from "no matches". The query is preserved so a retry
-    /// needs no retyping.
     pub fn fail_search(&mut self, generation: u64) -> bool {
         if generation != self.generation {
             return false;
@@ -447,40 +344,16 @@ impl MediaPicker {
         true
     }
 
-    /// Close the result overlay without touching the typed query.
     pub fn close_results(&mut self) {
         self.open = false;
     }
 }
 
-/// Merge the per-kind provider passes of a search into one list.
-///
-/// The providers are kind-scoped, so a mixed search is two passes; this is the
-/// one place they are joined, and it is pure so the ordering is pinnable. The
-/// order is [`metadata::search::rank_rows`]'s one closeness rank -- the same
-/// rank the engine itself uses -- so a live list and a cache replay agree:
-///   1. title similarity first, so an exact normalized title is strongest;
-///   2. a known query year above an unknown one above a known mismatch;
-///   3. the file's own shape/kind as a soft prior, never a filter;
-///   4. provider leg order, then the newer year, then the title and id, so the
-///      order is total and the row indices the selection points at never
-///      shuffle between identical answers.
-///   5. Exact duplicates (same provider + provider id) are dropped, so a leg
-///      that answers twice cannot produce two identical rows.
-///
-/// The ranked order is then spliced by [`metadata::merge_same_work`]: one work
-/// stays one row, keeping the best-ranked row's identity and taking any
-/// missing poster/synopsis/genres/length from the later provider copies, so a
-/// mixed-and-matched result carries every provider's best field.
 #[must_use]
 pub fn merge_candidates(query: &str, passes: Vec<Vec<Candidate>>) -> Vec<Candidate> {
     merge_candidates_for(query, 0, None, passes)
 }
 
-/// [`merge_candidates`] with the query's own year and the playing file's shape
-/// as extra evidence: the year is a ranking signal (never a filter here) and
-/// the shape lifts the matching kind without dropping the other, so a movie
-/// query and a series answer still meet in one list.
 #[must_use]
 pub fn merge_candidates_for(
     query: &str,
@@ -491,10 +364,6 @@ pub fn merge_candidates_for(
     merge_candidates_evidenced(query, year, prefer, None, passes)
 }
 
-/// [`merge_candidates_for`] with the playing file's local evidence: the folder
-/// show, sibling prefix, season extent and file counts join the title closeness
-/// as SOFT terms. The rank is still [`metadata::search::rank_rows_with`]'s one
-/// order, so a cache replay and a live list agree.
 #[must_use]
 pub fn merge_candidates_evidenced(
     query: &str,
@@ -525,33 +394,22 @@ pub fn merge_candidates_evidenced(
     metadata::merge_same_work(out)
 }
 
-/// The kind a matched record imposes. A confirmed match is painted with the
-/// candidate's own kind: the manual Movie/TV choice only shapes the *search*
-/// request, never the record the user ends up with.
 #[must_use]
 pub fn matched_kind_is_movie(cand: &Candidate) -> bool {
     cand.kind == Kind::MOVIE
 }
 
-/// `N match`/`N matches`: one phrase for the running and the final status.
 pub(crate) fn match_count(n: usize) -> String {
     format!("{n} match{}", if n == 1 { "" } else { "es" })
 }
 
-/// What one file and its folder say the file is: a movie, or one episode of a
-/// series. Purely local evidence -- no network.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MediaShape {
-    /// No episode pattern and no episode evidence: treat the file as a movie.
     #[default]
     Movie,
-    /// The file's own name is an episode, or an episode of the same show lives
-    /// beside it, or the folder is a season folder.
     Series,
 }
 
-/// What the path's own folder names say the work is: the provider class. An
-/// `Anime` folder wins over a `TV Shows` folder that contains it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ClassHint {
     Anime,
@@ -560,26 +418,11 @@ pub enum ClassHint {
     Unknown,
 }
 
-/// The folder components that name the class outright.
 const ANIME_DIRS: &[&str] = &["anime", "animes"];
 const REGULAR_DIRS: &[&str] = &["movies", "films", "tv", "shows", "series"];
 
-/// The most directory entries one [`detect_shape`] pass reads, so a huge folder
-/// cannot turn a latch click into a long walk.
 pub const DETECT_SHAPE_CAP: usize = 500;
 
-/// Classify `file_name` by its own name and by the files beside it.
-///
-/// The filename's own episode tag is the first evidence: `Show S01E01.mkv`,
-/// `Show 1x02.mkv` and `Show Episode 01.mkv` are episodes even when they are
-/// the only file in the folder. Failing that, a sibling that cleans to the same
-/// title and carries an episode tag makes the folder a series (`Show.mkv` beside
-/// `Show S01E01.mkv`). Only a file with no episode pattern and no episode
-/// sibling is a movie; an unrelated film in the same folder never changes that.
-/// The episode/season patterns a filename can carry: `S1`, `S01`, `Season 1`,
-/// `E01`, `Episode 01`, `Ep 1`, and `1x02`. `titleclean` already tags most
-/// episode forms; this catches the season-only spelling (`Show S1.mkv`) it
-/// leaves as a title token.
 fn has_episode_pattern(file_name: &str) -> bool {
     let lower = file_name.to_lowercase();
     let tokens: Vec<&str> = lower
@@ -644,11 +487,6 @@ pub fn classify_siblings(file_name: &str, siblings: &[String]) -> MediaShape {
     MediaShape::Movie
 }
 
-/// Read `path`'s own name and parent folder (video files only, at most
-/// [`DETECT_SHAPE_CAP`] entries) and classify the file. A season folder
-/// (`...\Show\Season 2\...`) is series evidence by itself; an unreadable or
-/// missing folder is no evidence, and a name-level episode tag still makes the
-/// file a series there.
 #[must_use]
 pub fn detect_shape(path: &str) -> MediaShape {
     let file = std::path::Path::new(path);
@@ -678,10 +516,6 @@ pub fn detect_shape(path: &str) -> MediaShape {
     classify_siblings(name, &siblings)
 }
 
-/// The class the path's folder names imply: `Anime` when any component is an
-/// anime folder, otherwise `Regular` for a movies/films/tv/shows/series folder,
-/// otherwise `Unknown`. Anime is checked first so `...\Anime\TV Shows\...` is
-/// anime, never live-action.
 #[must_use]
 pub fn detect_class(path: &str) -> ClassHint {
     let mut regular = false;
@@ -704,8 +538,6 @@ pub fn detect_class(path: &str) -> ClassHint {
     }
 }
 
-/// The search scope the local evidence implies: the folder's class crossed
-/// with the filename's shape. Unknown evidence is `All`, never a guess.
 #[must_use]
 pub fn auto_filter(shape: MediaShape, class: ClassHint) -> KindFilter {
     match (class, shape) {
@@ -717,37 +549,20 @@ pub fn auto_filter(shape: MediaShape, class: ClassHint) -> KindFilter {
     }
 }
 
-/// What one file and its neighbours say about the work, with no network: the
-/// folder show, the sibling-files' common prefix, the season markers, how many
-/// video files sit in the season folder and the show tree, and the episode
-/// title the filename carries. Every field is evidence, never a filter.
-///
-/// The counts are bounded by [`DETECT_SHAPE_CAP`] and a depth of three, so a
-/// huge library can never turn a lookup into a full walk.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LocalEvidence {
-    /// The folder show, cleaned; falls back to the sibling prefix.
     pub show: String,
-    /// The longest token prefix shared by the sibling video filenames (empty
-    /// when there are fewer than two siblings).
     pub sibling_prefix: String,
-    /// The season the path itself names (`0` when none).
     pub season: i64,
-    /// The highest season marker in the path: `S1-S2` -> 2, `Season 1` -> 1.
     pub season_extent: i32,
-    /// Video files directly in the file's folder (the season folder).
     pub season_files: usize,
-    /// Video files across the show tree, bounded.
     pub show_files: usize,
-    /// The filename's own episode title, when `titleclean` finds one.
     pub episode_title: String,
     pub shape: MediaShape,
     pub class: ClassHint,
 }
 
 impl LocalEvidence {
-    /// Read the local evidence for `path`. Missing folders are not an error:
-    /// the path string still carries the show, season and extent markers.
     #[must_use]
     pub fn from_path(path: &str) -> Self {
         let (raw_show, season) = metadata_core::context::context_from_path(path);
@@ -791,23 +606,16 @@ impl LocalEvidence {
         }
     }
 
-    /// The current season folder's video count; the extent term compares a
-    /// candidate's episode count against it. The show-tree count stays in
-    /// [`Self::show_files`] as context.
     #[must_use]
     pub fn local_count(&self) -> usize {
         self.season_files
     }
 
-    /// Local evidence is only allowed to break a near-tie for a SERIES with at
-    /// least three sibling video files. A movie path has no season extent and
-    /// gets no local bonus or penalty.
     #[must_use]
     pub fn applies(&self) -> bool {
         self.shape == MediaShape::Series && self.season_files >= 3
     }
 
-    /// The primitive evidence [`metadata::search::rank_rows_with`] consumes.
     #[must_use]
     pub fn rank_evidence(&self) -> metadata::search::LocalRankEvidence<'_> {
         metadata::search::LocalRankEvidence {
@@ -819,15 +627,11 @@ impl LocalEvidence {
     }
 }
 
-/// [`LocalEvidence::from_path`] as a free function for the UI seams.
 #[must_use]
 pub fn local_evidence(path: &str) -> LocalEvidence {
     LocalEvidence::from_path(path)
 }
 
-/// The longest common token prefix of the video filenames beside `path`,
-/// after `titleclean`. Requires at least two siblings, so a lone episode title
-/// never masquerades as a show.
 fn sibling_prefix(path: &str) -> String {
     let Some(parent) = std::path::Path::new(path).parent() else {
         return String::new();
@@ -870,9 +674,6 @@ fn sibling_prefix(path: &str) -> String {
     }
 }
 
-/// The highest season marker on the path: `S1`, `S01`, `S01-S04`,
-/// `Season 1`, `Season 1-2`. The marker must start at a word boundary, so a
-/// show name like `Severance.S01` still parses and `S` inside a word does not.
 fn season_extent(path: &str) -> i32 {
     let mut extent = 0;
     for component in path.split(['\\', '/']) {
@@ -958,15 +759,12 @@ fn digits(bytes: &[u8], mut at: usize) -> Option<(i32, usize)> {
     }
 }
 
-/// Whether a folder name is a season container (`Season 1`, `S01`, `S01-S04`).
 fn is_season_folder(name: &str) -> bool {
     let name = name.trim().to_ascii_lowercase();
     name.starts_with("season ")
         || (name.len() >= 2 && name.as_bytes()[0] == b's' && name.as_bytes()[1].is_ascii_digit())
 }
 
-/// Count video files in `dir`, optionally through season subfolders, bounded
-/// by `budget` and three levels.
 fn count_videos(
     dir: Option<&std::path::Path>,
     recursive: bool,
@@ -1001,9 +799,6 @@ fn count_videos(
     count
 }
 
-/// The show-tree file count: recurse from the show root when the file sits in
-/// a season folder or the parent has season subfolders; otherwise count the
-/// containing folder only, so a bare movie never counts the whole library.
 fn count_show_tree(path: &str) -> usize {
     let Some(parent) = std::path::Path::new(path).parent() else {
         return 0;
@@ -1039,7 +834,6 @@ fn has_season_subdir(dir: &std::path::Path) -> bool {
     false
 }
 
-/// Whether `name` carries a video extension the library walk collects.
 fn is_video_name(name: &str) -> bool {
     let ext = std::path::Path::new(name)
         .extension()
@@ -1052,28 +846,6 @@ fn is_video_name(name: &str) -> bool {
     )
 }
 
-/// The provisional latch for one picked candidate: the candidate's own
-/// title/year/provider identity as the [`Override`] identity, and the
-/// candidate's spliced fields as a local [`Media`] snapshot.
-///
-/// The identity/poster rules mirror
-/// `metadata::search::pin_from_candidate_with` exactly, minus the network:
-/// the title, year, provider and provider id are the candidate's own; the
-/// candidate's cover rides as [`Override::poster`] for every NON-movie scope
-/// (a movie renders from its media snapshot, so a movie carries no poster).
-/// [`Override::media`] is `Some` -- a snapshot built from the candidate's own
-/// source/source_id/kind/title/year/artwork/synopsis/genres/length, so the card
-/// and the RPC show the merged synopsis the moment the row is picked, before
-/// the full pin resolves the identity. There is no episode table until that
-/// full pin fetches it, so [`Override::episodes`] stays empty.
-///
-/// `key` is the caller-selected target key (movie file, season folder, show
-/// folder) and passes through byte-for-byte: this helper never normalises and
-/// never derives -- [`metadata::overrides::Store::put`] normalises on write.
-///
-/// No network, no fetch, no store write: the caller persists the record
-/// (usually [`metadata::overrides::Store::put_correction`]) and the full pin
-/// or refresh later replaces it with the fetched media and episode pins.
 #[must_use]
 pub fn provisional_override(cand: &Candidate, scope: Scope, key: String) -> Override {
     Override {
@@ -1143,10 +915,6 @@ mod tests {
         }
     }
 
-    /// The shared closeness rank, end to end through the merge the dialog and
-    /// the card both paint: the real 2019 film beats a 2020 comedy riff that
-    /// merely contains every query word, even though the query is punctuated
-    /// (`avengers - endgame`).
     #[test]
     fn closeness_puts_the_exact_work_first_regardless_of_year() {
         use super::{merge_candidates, merge_candidates_for};
@@ -1194,8 +962,6 @@ mod tests {
         assert_eq!(merged[0].year, 2019);
     }
 
-    /// Universal results: the file's shape is a SOFT prior, so a movie answer
-    /// and a series answer both survive the merge and only their order moves.
     #[test]
     fn a_series_file_keeps_movie_answers_ranked_below_shows() {
         use super::{Candidate, merge_candidates_for};
@@ -1234,8 +1000,6 @@ mod tests {
         );
     }
 
-    /// The dialog's universal scope is both kinds, and its provider precedence
-    /// is the rank's final tie-break: one list, never a kind filter.
     #[test]
     fn universal_scope_runs_both_kinds_in_the_ranks_provider_order() {
         use super::KindFilter;
@@ -1300,10 +1064,6 @@ mod tests {
         assert_eq!(picker.parsed(), ("Dune: Part Two".to_string(), 2024));
     }
 
-    /// A scope change made while a search is in flight must cancel it: the
-    /// worker's late completion carries the abandoned generation, so it cannot
-    /// publish rows into the new scope's list, and Search is usable again
-    /// immediately instead of waiting on a result nobody asked for.
     #[test]
     fn scope_change_during_an_in_flight_search_cannot_publish_stale_results() {
         use super::{KindFilter, MediaPicker};
@@ -1338,9 +1098,6 @@ mod tests {
         );
     }
 
-    /// An explicit pick belongs to one result set. A query edit, a scope change
-    /// and a new search each clear it, so the next list's auto-highlight (even
-    /// on the identical record) cannot arm Apply without a fresh pick.
     #[test]
     fn an_explicit_pick_is_cleared_by_a_query_edit_scope_change_or_new_search() {
         use super::{KindFilter, MediaPicker};
@@ -1677,8 +1434,6 @@ mod tests {
         );
     }
 
-    /// The scope a local file implies: the folder's class crossed with the
-    /// filename's shape, and `All` whenever the evidence is unknown.
     #[test]
     fn auto_filter_crosses_the_folder_class_with_the_file_shape() {
         use super::{ClassHint, KindFilter, MediaShape, auto_filter, detect_class};
@@ -1735,8 +1490,6 @@ mod tests {
         );
     }
 
-    /// A mixed-and-matched result: one work is one row, and the ranked row's
-    /// empty fields are filled from the other provider's copy.
     #[test]
     fn merge_candidates_splices_one_work_into_the_ranked_row() {
         use super::merge_candidates;
@@ -1763,10 +1516,6 @@ mod tests {
         assert_eq!(merged[0].poster, "https://art/dune-search.jpg");
     }
 
-    /// A streamed search fills the list as batches land: the first batch opens
-    /// the overlay and reports the running count while the job is still
-    /// running; the next batch merges (deduplicated) into it; the final
-    /// finish closes the job with the total.
     #[test]
     fn streamed_batches_fill_the_list_before_the_job_finishes() {
         use super::MediaPicker;
@@ -2098,9 +1847,6 @@ mod tests {
         }
     }
 
-    /// The owner's sample 10: the folder says ReZero, the siblings say
-    /// `Re Zero - NN`, and the provider rows are dominated by the main title's
-    /// `Starting` branch. The one-word PETIT spin-off must not lead.
     #[test]
     fn local_evidence_puts_the_re_zero_main_over_the_petit_spinoff() {
         use super::{LocalEvidence, merge_candidates_evidenced};
@@ -2195,8 +1941,6 @@ mod tests {
         });
     }
 
-    /// A movie path gets NO local episode/sibling bonus: the typed exact work
-    /// still wins, and the sibling prefix cannot lift another movie.
     #[test]
     fn movie_paths_get_no_local_evidence_bonus() {
         use super::{LocalEvidence, merge_candidates_evidenced};
@@ -2228,8 +1972,6 @@ mod tests {
         });
     }
 
-    /// `S1-S2`, `Season 2`, `S01` and `S01-S04` all parse to the highest
-    /// season on the path.
     #[test]
     fn local_evidence_parses_season_extents() {
         use super::LocalEvidence;
@@ -2244,8 +1986,6 @@ mod tests {
         }
     }
 
-    /// A too-small candidate is penalized when the local tree has more files;
-    /// an unknown count stays neutral.
     #[test]
     fn local_extent_penalizes_a_too_small_candidate() {
         use metadata::search::{LocalRankEvidence, rank_rows_with};
@@ -2281,8 +2021,6 @@ mod tests {
         );
     }
 
-    /// Generality: an episode-title query with a Baki folder still finds the
-    /// main `Baki`, not `Baki Hanma`.
     #[test]
     fn local_evidence_rescues_an_episode_title_with_the_folder_show() {
         use super::{LocalEvidence, merge_candidates_evidenced};

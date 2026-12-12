@@ -13,26 +13,18 @@ use crate::artwork::{cap_synopsis, strip_html};
 use crate::serdeutil::null_default;
 use crate::urlutil::query_escape;
 
-/// The provider's default host (the `/v1` root is part of the paths below so
-/// a test server takes the bare host).
 pub const TENRAI_DEFAULT_BASE: &str = "https://api.tenrai.org";
 
-/// How many search candidates one lookup ranks.
 const TENRAI_SEARCH_LIMIT: u32 = 10;
 
-/// Upper bound on the episode pages one lookup walks. Page 1 holds the first
-/// ~100 episodes, so the common anime query costs search + 1; a 500-episode
-/// table still resolves inside the resolver's total budget.
 const TENRAI_MAX_EPISODE_PAGES: u32 = 5;
 
-/// `tenraiSource`.
 pub struct TenraiSource {
     base: String,
     client: HttpClient,
 }
 
 impl TenraiSource {
-    /// A source pointed at `base` (`""` means [`TENRAI_DEFAULT_BASE`]).
     pub fn new(base: impl Into<String>, client: HttpClient) -> TenraiSource {
         TenraiSource {
             base: base.into(),
@@ -85,7 +77,6 @@ struct TenraiEntry {
     title: String,
     #[serde(default, deserialize_with = "null_default")]
     title_english: String,
-    /// `TV`, `Movie`, `OVA`, `ONA`, `Special`, `Music`: the entry's own form.
     #[serde(rename = "type", default, deserialize_with = "null_default")]
     media_type: String,
     #[serde(default)]
@@ -112,7 +103,6 @@ struct TenraiSearchResp {
 
 #[derive(Debug, Clone, Default, serde::Deserialize)]
 struct TenraiEpisode {
-    /// The absolute episode number.
     #[serde(default, deserialize_with = "null_default")]
     mal_id: i32,
     #[serde(default, deserialize_with = "null_default")]
@@ -121,7 +111,6 @@ struct TenraiEpisode {
     synopsis: String,
     #[serde(default, deserialize_with = "null_default")]
     url: String,
-    /// Per-episode seconds (`1427` ~= `23 min`).
     #[serde(default)]
     duration: Option<i32>,
 }
@@ -140,7 +129,6 @@ struct TenraiEpisodesResp {
     data: Vec<TenraiEpisode>,
 }
 
-/// `tenraiArt` prefers the large still, falling back to the default.
 fn tenrai_art(images: Option<&TenraiImages>) -> String {
     let Some(jpg) = images.and_then(|images| images.jpg.as_ref()) else {
         return String::new();
@@ -151,8 +139,6 @@ fn tenrai_art(images: Option<&TenraiImages>) -> String {
     jpg.image_url.trim().to_string()
 }
 
-/// `tenraiMinutes` parses the show-level `"23 min per ep"` (leading digits);
-/// 0 when unparseable.
 fn tenrai_minutes(s: &str) -> i32 {
     let digits: String = s
         .trim()
@@ -176,8 +162,6 @@ fn build_episode(e: &TenraiEpisode) -> Episode {
 }
 
 impl TenraiSource {
-    /// The `/v1/anime?q=` rows for `title`, ONE request. Rows without an id or
-    /// a title are dropped; the provider's own member order is kept.
     fn search_rows(&self, cancel: &Cancel, title: &str) -> Result<Vec<TenraiEntry>, Error> {
         if title.is_empty() {
             return Ok(Vec::new());
@@ -200,10 +184,6 @@ impl TenraiSource {
             .collect())
     }
 
-    /// One validated search pick: the title-ranked best, with a known query
-    /// year preferring any challenger that both carries it and fully covers
-    /// the query title. `Ok(None)` is a definitive miss. Year never gates:
-    /// it may only ride along as a display field.
     fn pick(&self, cancel: &Cancel, q: &Query) -> Result<Option<TenraiEntry>, Error> {
         let rows = self.search_rows(cancel, &q.title)?;
         let mut cands: Vec<ShowCand> = Vec::with_capacity(rows.len());
@@ -247,9 +227,6 @@ impl TenraiSource {
         Ok(rows.get(take).cloned())
     }
 
-    /// The episode table for a validated pick, walked only until the requested
-    /// Number is found (or the pages run out), capped at
-    /// [`TENRAI_MAX_EPISODE_PAGES`].
     fn episodes(
         &self,
         cancel: &Cancel,
@@ -297,9 +274,6 @@ impl crate::resolver::Source for TenraiSource {
         crate::resolver::SearchPath::Anime
     }
 
-    /// `Find`: series only (movies never reach the anime legs through the
-    /// resolver, and a series-only source self-gates a ruled-out kind before
-    /// touching the wire).
     fn find(&self, cancel: &Cancel, q: &Query) -> Result<Option<Media>, Error> {
         if q.kind == Kind::MOVIE || q.title.is_empty() {
             return Ok(None);
@@ -316,11 +290,6 @@ impl crate::resolver::Source for TenraiSource {
         Ok(Some(media))
     }
 
-    /// The manual search's rows: the same ONE `/v1/anime?q=` request, each
-    /// entry whose title clears the matcher's floor as its own pickable row,
-    /// with an EMPTY episode table (no episode page is fetched). The entry's
-    /// own `type` decides the kind: `Movie` is a movie, everything else a
-    /// series.
     fn find_all(&self, cancel: &Cancel, q: &Query) -> Result<Vec<Media>, Error> {
         if q.title.is_empty() {
             return Ok(Vec::new());
@@ -360,8 +329,6 @@ impl crate::resolver::Source for TenraiSource {
     }
 }
 
-/// The entry's display name: its English title, else its romaji one; `None`
-/// when it carries neither.
 fn entry_name(entry: &TenraiEntry) -> Option<String> {
     let english = entry.title_english.trim();
     if !english.is_empty() {
@@ -371,9 +338,6 @@ fn entry_name(entry: &TenraiEntry) -> Option<String> {
     (!title.is_empty()).then(|| title.to_string())
 }
 
-/// The candidate-ready [`Media`] for one search row: identity, year, cover,
-/// genres and page URL, with the kind the caller derives from `type`. The
-/// episode table is the caller's to fill.
 fn tenrai_media(entry: &TenraiEntry, title: String, kind: Kind) -> Media {
     let genres: Vec<String> = entry.genres.iter().map(|g| g.name.clone()).collect();
     Media {

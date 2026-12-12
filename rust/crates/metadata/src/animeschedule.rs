@@ -12,18 +12,11 @@ use crate::artwork::{cap_synopsis, strip_html};
 use crate::resolver::SearchPath;
 use crate::urlutil::query_escape;
 
-/// The provider's default host (the `/api/v3` root is part of the paths
-/// below so a test server takes the bare host).
 pub const ANIMESCHEDULE_DEFAULT_BASE: &str = "https://animeschedule.net";
 
-/// The documented base for `imageVersionRoute` slugs. The API docs give the
-/// slug separately from the site host: appending it to the site host 404s,
-/// while this CDN serves the poster (verified live on `Frieren`).
 pub const ANIMESCHEDULE_IMAGE_CDN: &str =
     "https://img.animeschedule.net/production/assets/public/img/";
 
-/// A relative poster slug against the documented image CDN. Absolute http(s)
-/// URLs pass through untouched; a leading slash on a slug is harmless.
 fn cdn_poster(s: &str) -> String {
     normalize_url(&format!(
         "{}{}",
@@ -32,14 +25,12 @@ fn cdn_poster(s: &str) -> String {
     ))
 }
 
-/// `animescheduleSource`.
 pub struct AnimescheduleSource {
     base: String,
     client: HttpClient,
 }
 
 impl AnimescheduleSource {
-    /// A source pointed at `base` (`""` means [`ANIMESCHEDULE_DEFAULT_BASE`]).
     pub fn new(base: impl Into<String>, client: HttpClient) -> AnimescheduleSource {
         AnimescheduleSource {
             base: base.into(),
@@ -62,8 +53,6 @@ impl Default for AnimescheduleSource {
     }
 }
 
-/// One schedule entry, read tolerantly from `serde_json::Value`: every field
-/// tries each known spelling, and a missing field is simply empty.
 #[derive(Debug, Clone, Default)]
 struct ScheduleEntry {
     id: String,
@@ -272,11 +261,6 @@ fn year_field(value: &serde_json::Value) -> i32 {
     0
 }
 
-/// The live API carries `mediaTypes` as ONE category object
-/// (`{"name":"Movie","route":"movie"}`), while older answers carry an array
-/// of those objects or a plain string. All three spellings must classify a
-/// movie row as a movie so the picker and the chain see its own kind before
-/// any episode question is asked.
 fn kind_field(value: &serde_json::Value) -> Kind {
     let movie = |s: &str| s.trim().eq_ignore_ascii_case("movie");
     let category_is_movie = |obj: &serde_json::Map<String, serde_json::Value>| {
@@ -415,9 +399,6 @@ fn schedule_media(entry: &ScheduleEntry) -> Media {
 }
 
 impl AnimescheduleSource {
-    /// A 200 body carrying a provider error or a null payload is transient,
-    /// never a definitive miss: `Ok(empty)` here would persist a 30-day
-    /// negative and never mark the leg failed.
     fn decode_items(value: serde_json::Value) -> Result<Vec<serde_json::Value>, Error> {
         if let Some(obj) = value.as_object() {
             if let Some(errors) = obj.get("errors")
@@ -521,11 +502,6 @@ impl crate::resolver::Source for AnimescheduleSource {
         SearchPath::Anime
     }
 
-    /// `Find`: series only through the resolver (movies never reach the anime
-    /// legs there, and a series-only source self-gates a ruled-out kind
-    /// before touching the wire). The list endpoint carries no table, so a
-    /// series answer rides empty and the chain falls through on an episode
-    /// query; the search rows still offer the pick.
     fn find(&self, cancel: &Cancel, q: &Query) -> Result<Option<Media>, Error> {
         if q.kind == Kind::MOVIE || q.title.is_empty() {
             return Ok(None);
@@ -536,9 +512,6 @@ impl crate::resolver::Source for AnimescheduleSource {
         Ok(Some(schedule_media(&picked)))
     }
 
-    /// The manual search's rows: the same one-GET answer, each entry clearing
-    /// the floor as its own pickable row with an empty episode table. The
-    /// entry's own form decides the kind.
     fn find_all(&self, cancel: &Cancel, q: &Query) -> Result<Vec<Media>, Error> {
         if q.title.is_empty() {
             return Ok(Vec::new());
@@ -569,10 +542,6 @@ mod tests {
     use crate::resolver::Source;
     use crate::testsupport::{FakeServer, Request, Response, http_client};
 
-    /// Recorded `/api/v3/anime` fixture: array shape with the documented
-    /// fields plus genre/poster spellings the tolerant parser must accept.
-    /// Recorded shape from the live `/api/v3/anime` answer: a versioned CDN
-    /// slug, category-object `mediaTypes`, and one movie row.
     const SCHEDULE_FIXTURE: &str = r#"[{"id":"21","title":"One Piece","premier":"1999-10-20","episodes":1000,"description":"Pirates chase the ultimate treasure.","season":{"title":"Fall 1999"},"imageVersionRoute":"anime/jpg/default/one-piece-abc123.jpg","mediaTypes":[{"name":"TV","route":"tv"}],"genres":[{"name":"Action"},{"name":"Adventure"}]},{"id":"5114","title":"Fullmetal Alchemist: Brotherhood","premier":"2009-04-05","episodes":64,"description":"Two brothers seek the stone.","season":{"title":"Spring 2009"},"imageVersionRoute":"https://cdn.animeschedule.net/images/fma.jpg","genres":["Action","Drama"]},{"id":"5115","title":"Sen to Chihiro no Kamikakushi","premier":"2001-07-20","description":"A girl wanders the spirit world.","imageVersionRoute":"anime/jpg/default/sen-to-chihiro-7706878438.jpg","mediaTypes":[{"name":"Movie","route":"movie"}],"genres":["Fantasy"]}]"#;
 
     fn server() -> FakeServer {
@@ -629,16 +598,12 @@ mod tests {
         );
     }
 
-    /// The LIVE `mediaTypes` shape is ONE category object, not an array. A
-    /// movie row with that object still has to classify as a movie.
     #[test]
     fn kind_field_accepts_live_mediatypes_object() {
         let live = serde_json::json!({"mediaTypes": {"name": "Movie", "route": "movie"}});
         assert_eq!(kind_field(&live), Kind::MOVIE);
     }
 
-    /// The live `mediaTypes` array of category objects classifies a movie row;
-    /// its poster slug rides the same CDN as a series row.
     #[test]
     fn animeschedule_mediatypes_movie_row_uses_the_image_cdn() {
         let server = server();
@@ -662,8 +627,6 @@ mod tests {
         assert_eq!(rows[0].year, 2001);
     }
 
-    /// The current live payload: `mediaTypes` is ONE category object, not the
-    /// array the older fixture uses. The movie row otherwise matches it.
     const SCHEDULE_OBJECT_FIXTURE: &str = r#"[{"id":"5115","title":"Sen to Chihiro no Kamikakushi","premier":"2001-07-20","description":"A girl wanders the spirit world.","imageVersionRoute":"anime/jpg/default/sen-to-chihiro-7706878438.jpg","mediaTypes":{"name":"Movie","route":"movie"},"genres":["Fantasy"]}]"#;
 
     fn object_server() -> FakeServer {
@@ -673,8 +636,6 @@ mod tests {
         })
     }
 
-    /// The live object shape reaches the same movie verdict as the array
-    /// fixture: parser, year and CDN poster all survive the spelling change.
     #[test]
     fn animeschedule_live_object_mediatypes_movie_row() {
         let server = object_server();
@@ -702,7 +663,6 @@ mod tests {
         );
     }
 
-    /// LIVE: the real AnimeSchedule endpoint answers `Frieren` with year,    /// poster and description. Real network, real input.
     #[test]
     #[ignore = "live network; run with --ignored"]
     fn animeschedule_live_frieren_round_trip() {

@@ -9,7 +9,6 @@ use crate::Error;
 use crate::index::{Index, now_unix_nanos, shared_index};
 use crate::sha256::{digest, hex};
 
-/// `FolderRecord` is one indexed folder.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FolderRecord {
     pub fingerprint: String,
@@ -21,7 +20,6 @@ pub struct FolderRecord {
     pub per_file: bool,
 }
 
-/// Whether two records carry the same content (ScannedAt excluded).
 pub(crate) fn same_scan_record(a: &FolderRecord, b: &FolderRecord) -> bool {
     a.fingerprint == b.fingerprint
         && a.names_hash == b.names_hash
@@ -31,14 +29,12 @@ pub(crate) fn same_scan_record(a: &FolderRecord, b: &FolderRecord) -> bool {
         && a.keys == b.keys
 }
 
-/// One grandchild entry's hashed fields (name + size only).
 #[derive(Clone, Debug)]
 pub(crate) struct FpSub {
     pub name: String,
     pub size: i64,
 }
 
-/// One directory entry's hashed fields for the tier-2 fingerprint.
 #[derive(Clone, Debug)]
 pub(crate) struct FpEntry {
     pub name: String,
@@ -48,7 +44,6 @@ pub(crate) struct FpEntry {
     pub sub: Vec<FpSub>,
 }
 
-/// The tier-1 hash core.
 pub(crate) fn hash_names(mod_nanos: i64, count: usize, names: &[String]) -> String {
     let mut s = format!("{mod_nanos}\n{count}\n");
     for n in names {
@@ -58,7 +53,6 @@ pub(crate) fn hash_names(mod_nanos: i64, count: usize, names: &[String]) -> Stri
     hex(&digest(s.as_bytes()))
 }
 
-/// The tier-2 hash core over entries sorted by name.
 pub(crate) fn hash_fingerprint(mod_nanos: i64, entries: &[FpEntry]) -> String {
     let mut s = format!("{mod_nanos}\n{}\n", entries.len());
     for e in entries {
@@ -83,7 +77,6 @@ fn mtime_nanos(md: &std::fs::Metadata) -> i64 {
     }
 }
 
-/// A cheap identity for a directory's contents (tier 2).
 pub(crate) fn folder_fingerprint(dir: &str) -> std::io::Result<String> {
     let md = std::fs::metadata(dir)?;
     if !md.is_dir() {
@@ -123,7 +116,6 @@ pub(crate) fn folder_fingerprint(dir: &str) -> std::io::Result<String> {
     Ok(hash_fingerprint(mtime_nanos(&md), &fps))
 }
 
-/// The cheap tier-1 identity for a directory.
 pub fn folder_names_hash(dir: &str) -> std::io::Result<String> {
     let md = std::fs::metadata(dir)?;
     if !md.is_dir() {
@@ -142,7 +134,6 @@ pub fn folder_names_hash(dir: &str) -> std::io::Result<String> {
 
 const MAX_SCAN_INDEX_BYTES: u64 = 8 << 20;
 
-/// `LegacyCounts` is the inventory of a legacy scanindex.json.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LegacyCounts {
     pub folders: i64,
@@ -167,8 +158,6 @@ struct LegacyFolderRecord {
     scanned_at: Option<String>,
 }
 
-/// Reads the retired JSON index, tolerating a missing, unreadable, oversized
-/// or corrupt file as an empty map plus an error.
 pub(crate) fn read_legacy_scan_index(
     path: &str,
 ) -> Result<(HashMap<String, FolderRecord>, LegacyCounts), Error> {
@@ -229,19 +218,15 @@ pub(crate) fn read_legacy_scan_index(
     Ok((out, counts))
 }
 
-/// Reports the folder/file/key totals of the legacy JSON index at `path`.
 pub fn legacy_scan_index_counts(path: &str) -> Result<LegacyCounts, Error> {
     read_legacy_scan_index(path).map(|(_, counts)| counts)
 }
 
-/// The folder tier of the store-backed library index.
 #[derive(Clone)]
 pub struct ScanIndex {
     pub(crate) ix: Arc<Index>,
 }
 
-/// Opens the store-backed index that replaces `path` and imports a legacy
-/// `scanindex.json` on first use of an empty store.
 pub fn load_scan_index(path: &str) -> ScanIndex {
     match shared_index(path) {
         Ok(ix) => ScanIndex { ix },
@@ -260,12 +245,10 @@ pub fn load_scan_index(path: &str) -> ScanIndex {
 }
 
 impl ScanIndex {
-    /// Persists every staged record into the store derived from `path`.
     pub fn save(&self, path: &str) -> Result<(), Error> {
         self.ix.flush_to(path)
     }
 
-    /// Persists the index only when records actually changed.
     pub fn save_if_dirty(&self, path: &str) -> Result<(), Error> {
         if !self.ix.is_dirty() {
             return Ok(());
@@ -273,7 +256,6 @@ impl ScanIndex {
         self.ix.flush_to(path)
     }
 
-    /// Whether `dir` can be skipped entirely (tier 2).
     pub fn should_skip(
         &self,
         dir: &str,
@@ -304,7 +286,6 @@ impl ScanIndex {
         true
     }
 
-    /// The tier-1 skip check.
     pub fn should_skip_names(
         &self,
         dir: &str,
@@ -341,12 +322,10 @@ impl ScanIndex {
         true
     }
 
-    /// A copy of the record for `dir`, if any.
     pub fn lookup(&self, dir: &str) -> Option<FolderRecord> {
         self.ix.folder(dir)
     }
 
-    /// Stores (or replaces) the full two-tier record for `dir`.
     pub fn record_full(
         &self,
         dir: &str,
@@ -370,8 +349,6 @@ impl ScanIndex {
         );
     }
 
-    /// Stores (or replaces) the record for `dir`, preserving any existing
-    /// tier-1 fields.
     pub fn record(&self, dir: &str, fp: &str, schema: i32, keys: &[String]) {
         let prev = self.ix.folder(dir).unwrap_or_default();
         self.ix.put_folder(
@@ -388,22 +365,18 @@ impl ScanIndex {
         );
     }
 
-    /// Counts indexed folders.
     pub fn len(&self) -> i64 {
         self.ix.folder_count()
     }
 
-    /// The per-file/rollup tally behind this folder view.
     pub fn state(&self) -> crate::index::IndexState {
         self.ix.state()
     }
 
-    /// Whether the index holds no folders.
     pub fn is_empty(&self) -> bool {
         self.ix.folder_count() == 0
     }
 
-    /// Drops records whose directory no longer exists.
     pub fn prune_existing(&self) {
         self.ix.prune_folders();
     }

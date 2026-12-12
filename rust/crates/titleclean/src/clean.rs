@@ -6,15 +6,10 @@ use crate::javacompat::{
 };
 use crate::regexlite::Regex;
 
-/// Java's `\s` is `[ \t\n\x0B\f\r]`, wider than the usual shorthand (which
-/// omits `\x0B`).
 pub const JWS: &str = r"[ \t\n\x0B\f\r]";
 
-/// `TAGS` alternation with the `\b` assertions removed; those are applied in
-/// [`replace_tags`] using Java's Unicode-aware boundary rule.
 pub const TAGS_ALT: &str = r"2160p|1080p|720p|480p|360p|4k|uhd|hdr\d*\+?|dolby[ .\-]?vision|blu[ .\-]?ray|bdrip|brrip|web[ .\-]?dl|webrip|web[ .\-]?hd|hdtv|dvdrip|dvdscr|camrip|hdts|hdcam|hdrip|h[ .\-]?26[45]|x26[45]|xvid|hevc|av1|vp9|10bit|8bit|aac\d?(?:[ .\-]?\d)?|ac3|eac3|dts(?:[ .\-]?hd)?|ddp?a?[ .\-]?\d(?:[ .\-]?\d)?|truehd|atmos|flac|mp3|opus|dual(?:[ .\-]?audio)?|multi[ .\-]?subs?|multi\d*|msubs|subbed|dubbed|extended[ .\-]?cut|unrated|theatrical[ .\-]?cut|directors?[ .\-]?cut|repack|proper|nf|amzn|dsnp|atvp|hmax|imax|sdr|hlg|vmaf\d*|thai|tamil|hindi|kor|jpn|eng|rarbg|rartv|ettv|yts|yify|mkvcage|psa|evo|lol|ion10|vostfr|vost|5[ .\-]?1|7[ .\-]?1";
 
-// EXT: trailing media extension, case-insensitive.
 static EXT_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&port_pattern(
         r"\.(mp4|mkv|avi|webm|ts|m2ts|mov|wmv|flv|mpg|mpeg|m4v|ass|srt)$",
@@ -22,7 +17,6 @@ static EXT_RE: LazyLock<Regex> = LazyLock::new(|| {
     ))
 });
 
-// clean() housekeeping.
 static GROUP_PREFIX_RE: LazyLock<Regex> = LazyLock::new(|| {
     let pat = String::from("^") + JWS + r"*\[[^\]]+\]" + JWS + r"*";
     Regex::new(&port_pattern(&pat, false))
@@ -39,7 +33,6 @@ static TRAIL_SEP_RE: LazyLock<Regex> =
 static SCENE_GROUP_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(&port_pattern(r"[-_.][A-Za-z0-9]{2,12}$", false)));
 
-// Episode matcher chain (order matters, exactly as Java).
 static MULTI_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&port_pattern(
         r"(?i)^(.*?)[. _\-]*[Ss](\d{1,4})[ . _\-]*[Ee](\d{1,4})[ ._\-]*[\-\x{2013}\x{2014}]?[Ee](\d{1,4})(?:[. _\-]+(.*))?$",
@@ -125,7 +118,6 @@ static NCBOOK_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&port_pattern(&pat, true))
 });
 
-// ALT_EP guard patterns.
 static ALT_TAIL_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&port_pattern(
         r"(?i)^.*[. _\-](EP?|#)?[ . _\-]*\d{1,3}([. _\-].*)?$",
@@ -133,11 +125,9 @@ static ALT_TAIL_RE: LazyLock<Regex> = LazyLock::new(|| {
     ))
 });
 
-// NCBOOK head season-suffix strip.
 static NC_HEAD_SEP_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(&port_pattern(r"(?i)[. _\-]+S\d{1,2}$", true)));
 
-// epName cleanup.
 static EP_NAME_TRAIL_RE: LazyLock<Regex> = LazyLock::new(|| {
     let pat = String::from(JWS) + r"*-" + JWS + r"*[A-Z0-9]{2,}$";
     Regex::new(&port_pattern(&pat, false))
@@ -145,7 +135,6 @@ static EP_NAME_TRAIL_RE: LazyLock<Regex> = LazyLock::new(|| {
 static EP_NAME_FILTER_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(&port_pattern(r"(?i)^(?:WEB|DS4K|OVA|v\d+|\d+|\+)$", true)));
 
-// stripTags().
 static DOT_UNDERSCORE_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(&port_pattern(r"[._]+", false)));
 static BRACKET_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(&port_pattern(r"\[.*?\]", false)));
@@ -158,18 +147,15 @@ static TRAILING_SEP_RE: LazyLock<Regex> =
 static YEAR_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(&port_pattern(r"^(.*)[. _\-]+(19\d{2}|20\d{2})$", false)));
 
-// TAGS core (without \b).
 static TAGS_CORE_RE: LazyLock<Regex> = LazyLock::new(|| {
     let pat = String::from("(?:") + TAGS_ALT + ")";
     Regex::new(&port_pattern(&pat, true))
 });
-// TAGS used for full-match tests during boundary backtracking.
 static TAGS_FULL_RE: LazyLock<Regex> = LazyLock::new(|| {
     let pat = String::from("^(?:") + TAGS_ALT + ")$";
     Regex::new(&port_pattern(&pat, true))
 });
 
-// SCENE_HINT: presence of codec/source marker.
 static SCENE_HINT_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&port_pattern(
         r"(?i)(1080p|2160p|720p|4k|uhd|x26[45]|web[ .\-]?dl|bluray|bdrip|hdtv|dvdrip|hevc|av1|opus)",
@@ -177,7 +163,6 @@ static SCENE_HINT_RE: LazyLock<Regex> = LazyLock::new(|| {
     ))
 });
 
-/// Mirrors `me.potflix.rpc.Main.Cleaned`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Cleaned {
     pub title: String,
@@ -186,11 +171,6 @@ pub struct Cleaned {
     pub episode_name: String,
 }
 
-/// Applies Java's `TAGS.replaceAll(" ")`, where the `\b` assertions use Java's
-/// Unicode-aware word rule instead of an ASCII one. Java's backtracking is
-/// emulated: when the greedy end fails the right boundary, the longest shorter
-/// end that still fully matches the alternation on a boundary is used (e.g.
-/// `HDR10+` matches `HDR10`, leaving `+`).
 fn replace_tags(r: &str) -> String {
     let runes: Vec<char> = r.chars().collect();
     let mut out: Vec<u8> = Vec::with_capacity(r.len());
@@ -230,7 +210,6 @@ fn replace_tags(r: &str) -> String {
     String::from_utf8(out).expect("replace_tags preserves UTF-8")
 }
 
-/// Mirrors Java's `s.matches("(?i).*\b(19|20)\d{2}\b.*")`.
 pub(crate) fn has_year(s: &str) -> bool {
     if contains_line_term(s) {
         return false;
@@ -252,7 +231,6 @@ pub(crate) fn has_year(s: &str) -> bool {
     false
 }
 
-/// Mirrors `s.matches("(?i).*\b(Season|Chapter|Part|Episode|Ep|Vol(ume)?)$")`.
 pub(crate) fn alt_head_bad(s: &str) -> bool {
     if contains_line_term(s) {
         return false;
@@ -273,7 +251,6 @@ pub(crate) fn alt_head_bad(s: &str) -> bool {
     false
 }
 
-/// Mirrors `s.matches("^(19|20)\d{2}\b.*")`.
 pub(crate) fn year_lead(s: &str) -> bool {
     if contains_line_term(s) {
         return false;
@@ -291,12 +268,11 @@ pub(crate) fn year_lead(s: &str) -> bool {
     java_boundary(&r, 4)
 }
 
-/// A faithful port of `me.potflix.rpc.Main.clean(String)`.
 pub fn clean(raw: &str) -> Cleaned {
     let mut out = Cleaned::default();
     let mut s = java_dollar_replace_all(&EXT_RE, &java_trim(raw), "");
-    s = GROUP_PREFIX_RE.replace_all(&s, ""); // [Group] prefix
-    s = java_dollar_replace_all(&CRC_RE, &s, ""); // [CRC32] suffix
+    s = GROUP_PREFIX_RE.replace_all(&s, "");
+    s = java_dollar_replace_all(&CRC_RE, &s, "");
     let yr = has_year(&s);
 
     let mut ds = PAREN_RE.replace_all(&s, " ");
@@ -487,13 +463,10 @@ pub fn clean(raw: &str) -> Cleaned {
     out
 }
 
-/// Reads capture group `i` with Java's null-group rule folded in: a
-/// non-participating group reads as the empty string.
 fn group<'a>(gs: &[Option<&'a str>], i: usize) -> &'a str {
     gs.get(i).copied().flatten().unwrap_or("")
 }
 
-/// A faithful port of `me.potflix.rpc.Main.stripTags(String)`.
 pub fn strip_tags(s: &str) -> String {
     let mut r = DOT_UNDERSCORE_RE.replace_all(s, " ");
     r = BRACKET_RE.replace_all(&r, " ");
@@ -515,22 +488,10 @@ pub fn strip_tags(s: &str) -> String {
     java_trim(&format!("{r}{year}"))
 }
 
-/// The `?` family a scene release writes where a filename cannot hold `:`:
-/// ASCII `?` (U+003F), fullwidth `？` (U+FF1F) and small `﹖` (U+FE56).
 pub fn is_title_mark_rune(c: char) -> bool {
     c == '?' || c == '\u{FF1F}' || c == '\u{FE56}'
 }
 
-/// Deviation P13 from the frozen Java cleaner. A scene release stands in for
-/// the `:` Windows forbids in a filename ("Spider-Man? Brand New Day (2026)
-/// (1080p ...).mkv"), and Java's UTF-8 encoder writes the same `?` for an
-/// unpaired surrogate, so an extracted title can carry a mark that means `:`.
-///
-/// The rule: a mark folds ONLY when it is preceded by a non-space character AND
-/// is not the last character of the extracted title. A mark that ends the title
-/// is a real question mark ("Who Framed Roger Rabbit?") and is left alone: once
-/// the parenthesised tail is stripped, no scene convention tells a genuine
-/// question mark from a stand-in whose tail is gone.
 pub fn fold_title_marks(s: &str) -> String {
     let mut r: Vec<char> = s.chars().collect();
     let mut folded = false;
@@ -548,7 +509,6 @@ pub fn fold_title_marks(s: &str) -> String {
     r.into_iter().collect()
 }
 
-/// Mirrors `me.potflix.rpc.Main.buildDisplay`. The separator is U+2014.
 pub fn build_display(title: &str, tag: &str, name: &str) -> String {
     if tag.is_empty() {
         return title.to_string();

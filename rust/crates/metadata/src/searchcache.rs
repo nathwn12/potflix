@@ -10,21 +10,12 @@ use serde::{Deserialize, Serialize};
 use crate::Error;
 use crate::search::Candidate;
 
-/// The cache file's name, beside the latch store in the config directory.
 pub const SEARCH_CACHE_FILE_NAME: &str = "search-cache.json";
 
-/// The on-disk envelope version [`SearchCache::save`] writes. A file carrying
-/// any other version is discarded on load, never guessed at.
 pub const SEARCH_CACHE_VERSION: i32 = 1;
 
-/// How long one cached search answer stays live, in seconds (7 days).
-/// An entry older than this is a miss on SearchCache::get and is
-/// dropped on load, merge and save.
 pub const SEARCH_CACHE_TTL_SECS: u64 = 7 * 24 * 60 * 60;
 
-/// One cached answer: the picker's key, the rows it was answered with, and the
-/// provider legs that failed. `failed` is serde-defaulted so an entry written
-/// before partial answers existed loads with no failures.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct CacheEntry {
     #[serde(default)]
@@ -37,11 +28,6 @@ struct CacheEntry {
     stored_at_secs: u64,
 }
 
-/// One in-memory entry: the public answer plus when it was stored (unix
-/// seconds). Kept separate from CachedSearch so its public shape is
-/// unchanged. A stored-at of 0 is the legacy on-disk default and is
-/// always expired: old entries without the field decode as 0, miss once,
-/// and are refetched rather than served indefinitely.
 #[derive(Debug, Clone)]
 struct StoredEntry {
     answer: CachedSearch,
@@ -65,19 +51,12 @@ fn entry_is_expired(stored_at_secs: u64, now_secs: u64) -> bool {
     }
 }
 
-/// A cached search answer: the ranked rows the legs offered plus the provider
-/// names whose leg failed. `rows` may be empty (a failed-only entry, retried
-/// once the provider recovers) and `failed` may be empty (a clean answer).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CachedSearch {
-    /// The rows the key was answered with, empty on a failed-only entry.
     pub rows: Vec<Candidate>,
-    /// The provider names that failed, in provider order.
     pub failed: Vec<String>,
 }
 
-/// The read side of the envelope: `entries` stays untyped here so one
-/// malformed entry can be dropped without losing its neighbours.
 #[derive(Debug, Deserialize)]
 struct CacheFile {
     #[serde(default)]
@@ -86,27 +65,20 @@ struct CacheFile {
     entries: Vec<serde_json::Value>,
 }
 
-/// The cache path: `%LOCALAPPDATA%\Potflix\search-cache.json`, the latch
-/// store's own directory with this module's file name -- including that
-/// store's executable-directory fallback.
 pub fn default_path() -> PathBuf {
     crate::overrides::default_path().with_file_name(SEARCH_CACHE_FILE_NAME)
 }
 
-/// The comparison form of one picker key: trimmed and lowercased, so the same
-/// typed search always hits the same entry. Empty stays empty (never stored).
 fn cache_key(key: &str) -> String {
     key.trim().to_lowercase()
 }
 
-/// Whether a row carries no identity at all, so the cache never holds it.
 fn row_is_empty(cand: &Candidate) -> bool {
     cand.provider.trim().is_empty()
         && cand.provider_id.trim().is_empty()
         && cand.title.trim().is_empty()
 }
 
-/// The rows a cache keeps: the empty ones dropped, the order kept.
 fn kept_rows(rows: &[Candidate]) -> Vec<Candidate> {
     rows.iter()
         .filter(|cand| !row_is_empty(cand))
@@ -114,8 +86,6 @@ fn kept_rows(rows: &[Candidate]) -> Vec<Candidate> {
         .collect()
 }
 
-/// The failed-leg names a cache keeps: trimmed, the blank ones dropped, a
-/// repeated name kept once, the first-seen order kept.
 fn kept_failed(failed: &[String]) -> Vec<String> {
     let mut kept: Vec<String> = Vec::with_capacity(failed.len());
     for name in failed {
@@ -128,41 +98,24 @@ fn kept_failed(failed: &[String]) -> Vec<String> {
     kept
 }
 
-/// The cache: the stored answers plus the file they live in.
 #[derive(Debug, Clone)]
 pub struct SearchCache {
     path: PathBuf,
     entries: BTreeMap<String, StoredEntry>,
 }
 
-/// The picker's answer for `key`, from the default store: `None` on a miss,
-/// an absent file or a broken one (all three are the same "not cached").
 pub fn search_cache_get(key: &str) -> Option<CachedSearch> {
     SearchCache::load().get(key)
 }
 
-/// Serializes every put (and the load it merges with): `put` is
-/// load→insert→save of the whole file, so two threads or two processes
-/// racing without this lock lose each other's keys.
 static CACHE_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 
-/// Records `rows` and `failed` under `key` in the default store, best-effort:
-/// an answer that is both empty and failure-free, a blank key or a failed
-/// write leaves the store exactly as it was, and the picker's search stands
-/// regardless -- there is nothing to report. The load, merge and save run
-/// under one lock so concurrent puts keep each other's keys.
 pub fn search_cache_put(key: &str, rows: &[Candidate], failed: &[String]) {
     let _guard = CACHE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut cache = SearchCache::load_from(&default_path());
     let _ = cache.put_inner(key, rows, failed);
 }
 
-/// Drops every saved answer at `path`, so the picker re-asks the providers
-/// instead of replaying rows from disk. An absent file is a no-op, and the
-/// whole operation runs under the cache lock so a concurrent
-/// [`search_cache_put`] cannot recreate the file mid-clear. The path is
-/// explicit, exactly like the clear cores beside it: a caller with a custom
-/// location -- and every test -- never touches the real cache.
 pub fn search_cache_clear_at(path: &Path) -> Result<(), Error> {
     let _guard = CACHE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     match std::fs::remove_file(path) {
@@ -173,18 +126,10 @@ pub fn search_cache_clear_at(path: &Path) -> Result<(), Error> {
 }
 
 impl SearchCache {
-    /// Loads the cache from [`default_path`].
     pub fn load() -> SearchCache {
         SearchCache::load_from(&default_path())
     }
 
-    /// The explicit-path core of [`load`], so a caller with a custom location
-    /// -- and every test -- never touches the real cache. Every failure is an
-    /// empty cache, never an error: an absent file, a bad envelope, a
-    /// non-array `entries`, a wrong version, or one entry that does not decode
-    /// (that entry alone is skipped). A wholly unparsable or wrong-version
-    /// file is quarantined beside the cache (once) before returning empty, so
-    /// no evidence is lost; loading never rewrites the target itself.
     pub fn load_from(path: &Path) -> SearchCache {
         let mut cache = SearchCache {
             path: path.to_path_buf(),
@@ -225,7 +170,6 @@ impl SearchCache {
         cache
     }
 
-    /// The stored answer for `key`: a clone, so the caller owns its answer.
     pub fn get(&self, key: &str) -> Option<CachedSearch> {
         let entry = self.entries.get(&cache_key(key))?;
         if entry_is_expired(entry.stored_at_secs, now_unix_secs()) {
@@ -234,21 +178,12 @@ impl SearchCache {
         Some(entry.answer.clone())
     }
 
-    /// Stores `rows` and `failed` under `key` and saves in the same call. An
-    /// answer that is both empty and failure-free, or a blank key, is a no-op:
-    /// nothing is written and an existing entry is left alone. A clean answer
-    /// REPLACES a partial one, so a successful retry clears the stale failures.
-    /// A failed save rolls the in-memory change back, so memory always matches
-    /// the last good file. The whole put runs under the cache lock and merges
-    /// the on-disk state first, so concurrent puts keep each other's keys.
     pub fn put(&mut self, key: &str, rows: &[Candidate], failed: &[String]) -> Result<(), Error> {
         let _guard = CACHE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         self.merge_disk_locked();
         self.put_inner(key, rows, failed)
     }
 
-    /// The on-disk entries this instance has not seen yet (a concurrent put
-    /// saved after this instance loaded). Called with the cache lock held.
     fn merge_disk_locked(&mut self) {
         let Ok(data) = std::fs::read(&self.path) else {
             return;
@@ -279,9 +214,6 @@ impl SearchCache {
         }
     }
 
-    /// The unlocked core of [`put`]: insert plus save. Callers hold
-    /// [`CACHE_LOCK`] across the load/merge/save so the file never loses a
-    /// concurrent key.
     fn put_inner(&mut self, key: &str, rows: &[Candidate], failed: &[String]) -> Result<(), Error> {
         let key = cache_key(key);
         let rows = kept_rows(rows);
@@ -312,18 +244,11 @@ impl SearchCache {
         }
     }
 
-    /// Writes the cache to its path, atomically: marshal, stage a
-    /// uniquely-named temp file beside the target, rename over it. A failed
-    /// write or rename removes the temp file and leaves the previous file
-    /// exactly as it was. The rename is retried on transient sharing
-    /// violations; the temp file is fsynced before the rename and the
-    /// directory after, so a power cut cannot commit a torn file.
     pub fn save(&self) -> Result<(), Error> {
         let _guard = CACHE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         self.save_inner()
     }
 
-    /// The unlocked core of [`save`]; callers hold [`CACHE_LOCK`].
     fn save_inner(&self) -> Result<(), Error> {
         let dir = match self.path.parent() {
             Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
@@ -366,9 +291,6 @@ impl SearchCache {
     }
 }
 
-/// Renames with a few short retries: on Windows the target can be briefly
-/// held by a concurrent reader (sharing violation), and dropping the write
-/// instead of retrying would silently lose the cached answer.
 fn rename_with_retry(from: &Path, to: &Path) -> std::io::Result<()> {
     let mut wait_ms = 10u64;
     for attempt in 0..6 {
@@ -384,16 +306,12 @@ fn rename_with_retry(from: &Path, to: &Path) -> std::io::Result<()> {
     Err(std::io::Error::other("rename retries exhausted"))
 }
 
-/// Best-effort directory fsync: persists the rename. Failures are ignored;
-/// the file sync is the load-bearing half.
 fn fsync_dir(dir: &Path) {
     if let Ok(file) = File::open(dir) {
         let _ = file.sync_all();
     }
 }
 
-/// The quarantine backup beside `path`, if one was already taken:
-/// `<file-name>.corrupt-<ms>`.
 pub fn corrupt_backup_for(path: &Path) -> Option<PathBuf> {
     let parent = path.parent().filter(|p| !p.as_os_str().is_empty())?;
     let name = path.file_name()?.to_string_lossy().into_owned();
@@ -411,9 +329,6 @@ pub fn corrupt_backup_for(path: &Path) -> Option<PathBuf> {
     hits.into_iter().next()
 }
 
-/// Moves a wholly unparsable cache file aside once, returning the backup path.
-/// A missing file is not corrupt (`None`); when a backup already exists the
-/// first one is kept and returned, so repeated loads never stack renames.
 fn quarantine_corrupt_file(path: &Path) -> Option<PathBuf> {
     if let Some(existing) = corrupt_backup_for(path) {
         return Some(existing);
@@ -432,10 +347,6 @@ fn quarantine_corrupt_file(path: &Path) -> Option<PathBuf> {
     Some(backup)
 }
 
-/// `os.CreateTemp(dir, ".tmp-*.json")`: a uniquely named file in `dir`,
-/// created exclusively and retried on collision, in the same
-/// `.tmp-<pid>-<nanos>-<seq>.json` shape the latch store uses, so an atomic
-/// write here looks like every other atomic write in the repo.
 fn create_temp(dir: &Path) -> std::io::Result<(PathBuf, File)> {
     static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
     for _ in 0..64 {
@@ -471,8 +382,6 @@ mod tests {
     use super::*;
     use crate::testsupport::TempDir;
 
-    /// One search row, with every field that is not `provider`/`provider_id`/
-    /// `title` left empty: the shape a picker stores.
     fn cand(provider: &str, id: &str, title: &str) -> Candidate {
         Candidate {
             kind: Kind::SERIES,
@@ -488,7 +397,6 @@ mod tests {
         }
     }
 
-    /// The cache file inside a fresh temp directory.
     fn cache_path(dir: &TempDir) -> PathBuf {
         PathBuf::from(dir.child(SEARCH_CACHE_FILE_NAME))
     }

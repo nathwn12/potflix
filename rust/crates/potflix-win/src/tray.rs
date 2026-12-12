@@ -20,94 +20,49 @@ use crate::win32::{
     WM_DESTROY, WM_DRAWITEM, WM_MEASUREITEM, WM_NULL, WM_RBUTTON_UP, WndClassEx, WndProc, utf16_z,
 };
 
-/// Go `trayClassName` (`go\tray.go:18`).
 pub const TRAY_CLASS_NAME: &str = "PotflixTrayWnd";
 
-/// Go `trayUID` (`go\tray.go:19`).
 pub const TRAY_UID: u32 = 1;
 
-/// The tooltip text: `copy(nid.szTip[:], syscall.StringToUTF16("Potflix"))`
-/// (`go\tray.go:109`).
 pub const TRAY_TIP: &str = "Potflix";
 
-/// Menu item ids (`go\tray.go:194-197`, plus the Rust-only picker row).
 pub const MENU_ITEM_OPEN: usize = 2;
 pub const MENU_ITEM_EXIT: usize = 1;
-/// The Rust-only `Fix match...` row: a fresh id outside Go's `{1, 2}`.
 pub const MENU_ITEM_FIX_MATCH: usize = 3;
-/// The Rust-only `Credits` row: a fresh id outside Go's `{1, 2}`.
 pub const MENU_ITEM_CREDITS: usize = 4;
 
-/// The credits dialog caption.
 pub const CREDITS_TITLE: &str = "Potflix credits";
 
-/// `MFS_GRAYED` (`0x0003`, same value as `MFS_DISABLED`): the `fState` spelling
-/// of the menu's `MF_GRAYED` flag for `MENUITEMINFOW` (`MF_GRAYED` itself is the
-/// `EnableMenuItem` spelling). `win32.rs` carries only `MFS_ENABLED`, and it is
-/// owned outside this brief, so the one grayed use lives here, next to it.
 const MFS_GRAYED: u32 = 0x0003;
 
-/// Go `iconICO` (`go\embed.go:10`, `//go:embed assets/icon.ico`): the repo's
-/// `assets\icon.ico`. `tools\check.ps1` asserts that file is byte-identical
-/// to `go\assets\icon.ico`.
 pub const ICON_ICO: &[u8] = include_bytes!("../../../../assets/icon.ico");
 
-/// Go `appLog *logger` (`go\tray.go:22`): the process logger, read from the
-/// window procedure and the menu callbacks. Installed once by the app seam; a
-/// `&'static` because Go held a pointer, not a value.
 static APP_LOG: OnceLock<&'static Logger> = OnceLock::new();
 
-/// Installs the process logger (Go's `appLog = ...`). Returns the rejected
-/// logger if one is already installed.
 pub fn set_logger(logger: &'static Logger) -> Result<(), &'static Logger> {
     APP_LOG.set(logger)
 }
 
-/// `RegisterWindowMessageW("TaskbarCreated")` id, stored at
-/// [`create_tray_window`]. Explorer broadcasts this message to all top-level
-/// windows when the shell (re)starts -- a crash, an update, a logon cycle --
-/// and every notify icon is gone until its owner re-adds it. Without this the
-/// app keeps running with no icon and no way back in (the tray menu is the
-/// only UI route and the only Exit path).
 static TASKBAR_CREATED_MSG: AtomicU32 = AtomicU32::new(0);
 
-/// The tray `HICON` installed by [`create_tray_window`], so the
-/// `TaskbarCreated` handler re-adds the SAME icon through the SAME add path
-/// instead of growing a second one.
 static TRAY_ICON: AtomicUsize = AtomicUsize::new(0);
 
-/// Whether `Shell_NotifyIcon(NIM_ADD)` actually installed the icon, i.e.
-/// whether the tray menu -- the only way back into a parked window -- exists.
-/// [`create_tray_window`] records the add result here.
 static TRAY_ADDED: AtomicBool = AtomicBool::new(false);
 
-/// Whether a notify icon is installed, so a window close has somewhere to park
-/// and a way back. `false` means the window is the process's only way in AND
-/// its only way out.
 #[must_use]
 pub fn tray_icon_added() -> bool {
     TRAY_ADDED.load(Ordering::SeqCst)
 }
 
-/// The registered `TaskbarCreated` message id, or 0 when the tray window has
-/// not been created yet (or registration failed, in which case the handler
-/// below never fires).
 pub fn taskbar_created_message() -> u32 {
     TASKBAR_CREATED_MSG.load(Ordering::SeqCst)
 }
 
-/// Pure predicate for the `TaskbarCreated` branch of [`wnd_proc`]: a real
-/// registered id that the incoming message equals. Split out so tests pin the
-/// dispatch without a window.
 #[must_use]
 pub fn is_taskbar_created_msg(msg: u32, registered: u32) -> bool {
     registered != 0 && msg == registered
 }
 
-/// Re-add the notify icon after an explorer restart, reusing the existing add
-/// path ([`make_notify_icon_data`] + [`shell_notify_icon`]). Logs the same
-/// `notify-icon add result=` line as startup so the re-add is observable in
-/// the debug log.
 pub fn readd_notify_icon(hwnd: HWND) -> bool {
     let stored = TRAY_ICON.load(Ordering::SeqCst) as HICON;
     let icon = if stored.is_null() {
@@ -123,100 +78,64 @@ pub fn readd_notify_icon(hwnd: HWND) -> bool {
     ok
 }
 
-/// Whether the app has been asked to quit through the tray Exit path. Set by
-/// [`request_quit`] (the Exit dispatch) and observed by the app's poll loop so
-/// it stops before the quit tail clears; the message loop still exits through
-/// the existing `WM_APP_QUIT` -> `PostQuitMessage` path.
 static QUIT_REQUESTED: AtomicBool = AtomicBool::new(false);
 
-/// Whether the tray popup is currently shown. `TrackPopupMenu` pumps messages,
-/// so a queued `WM_APP_TRAY` re-enters [`show_tray_menu`] on the same thread;
-/// the second entry must be refused the way the picker dialog refuses a nested
-/// open, or the outer menu's `HMENU` leaks.
 static TRAY_MENU_OPEN: AtomicBool = AtomicBool::new(false);
 
-/// Marks quit requested and wakes the message loop through the existing quit
-/// path (`WM_APP_QUIT` -> `PostQuitMessage`). The app tail after
-/// [`message_loop`] then stops the poll thread, clears, deletes the icon and
-/// closes Discord in order -- never `process::exit` inside the dispatch.
 pub fn request_quit() {
     QUIT_REQUESTED.store(true, Ordering::SeqCst);
     unsafe { PostQuitMessage(0) };
 }
 
-/// Whether [`request_quit`] has fired.
 #[must_use]
 pub fn quit_requested() -> bool {
     QUIT_REQUESTED.load(Ordering::SeqCst)
 }
 
-/// Clears the quit flag (startup and tests).
 pub fn reset_quit() {
     QUIT_REQUESTED.store(false, Ordering::SeqCst);
 }
 
-/// Tries to enter the tray popup; false when it is already open.
 #[must_use]
 pub fn try_enter_tray_menu() -> bool {
     !TRAY_MENU_OPEN.swap(true, Ordering::SeqCst)
 }
 
-/// Leaves the tray popup.
 pub fn leave_tray_menu() {
     TRAY_MENU_OPEN.store(false, Ordering::SeqCst);
 }
 
-/// Whether the tray popup is currently open.
 #[must_use]
 pub fn tray_menu_is_open() -> bool {
     TRAY_MENU_OPEN.load(Ordering::SeqCst)
 }
 
-/// Go `showMainWindow()` (`go\window.go`) -- the main window is ported by the
-/// `window` seam, so the tray reaches it through this slot instead of a
-/// cross-module call. Until the seam installs a function, `Open Potflix` logs
-/// and does nothing.
 static SHOW_MAIN_WINDOW: OnceLock<fn()> = OnceLock::new();
 
-/// Installs the main-window seam. Returns the rejected function if one is
-/// already installed.
 pub fn set_show_main_window(open: fn()) -> Result<(), fn()> {
     SHOW_MAIN_WINDOW.set(open)
 }
 
-/// Go `clearActivity` (`go\tray.go:24-29`): a package variable the app overrides
-/// at `go\main.go:197-200` with the dc-bound clear. Installed once by the app
-/// seam; until then [`clear_activity`] runs the M1 stub.
 static CLEAR_ACTIVITY: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
 
-/// Installs the dc-bound clear (Go's `clearActivity = func() {...}` at
-/// `go\main.go:197`). Returns the rejected closure if one is already installed.
 pub fn set_clear_activity(
     clear: Box<dyn Fn() + Send + Sync>,
 ) -> Result<(), Box<dyn Fn() + Send + Sync>> {
     CLEAR_ACTIVITY.set(clear)
 }
 
-/// Go `appLog.logf(...)` (`go\tray.go:28, :217`): a no-op until the app seam
-/// installs the logger.
 fn log_line(message: &str) {
     if let Some(logger) = APP_LOG.get() {
         logger.log(message);
     }
 }
 
-/// The "Fix match..." enable rule: the picker is offered only while something
-/// plays, mirroring [`crate::window::fix_match_enabled`], and never while its
-/// own modal dialog is already open (the modal loop pumps every thread
-/// message, so the live tray menu could otherwise stack a nested open).
-/// Split out so tests pin the rule without a player.
 #[must_use]
 pub fn fix_match_tray_enabled() -> bool {
     app_support::config::live_now_playing().is_some()
         && crate::window::fix_match_dialog_hwnd().is_null()
 }
 
-/// Go `showMainWindow()`: call the installed seam, or report the gap once.
 fn show_main_window() {
     match SHOW_MAIN_WINDOW.get() {
         Some(open) => open(),
@@ -224,18 +143,13 @@ fn show_main_window() {
     }
 }
 
-/// The tray window and its icon, Go's `(hwnd, icon, added)` return.
 #[derive(Clone, Copy, Debug)]
 pub struct TrayWindow {
     pub hwnd: HWND,
     pub icon: HICON,
-    /// Go `added`: `NIM_ADD` succeeded. Non-fatal -- the caller decides whether
-    /// an icon-less tray is worth continuing with (`go\main.go:148-153`).
     pub added: bool,
 }
 
-/// Why the tray window could not be created. Go returned the bare `syscall.Errno`
-/// from the failing call; the code here is the same `GetLastError` value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrayError {
     RegisterClass(u32),
@@ -253,21 +167,15 @@ impl fmt::Display for TrayError {
 
 impl std::error::Error for TrayError {}
 
-/// Why the embedded icon could not be turned into an `HICON`. The texts match
-/// Go's `loadEmbeddedIconDiag` errors (`go\tray.go:73-99`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IconError {
-    /// `icon bytes too short: %d`
     TooShort(usize),
-    /// `ico frame count = %d`
     FrameCount(u16),
-    /// `bad ico entry: off=%d size=%d total=%d`
     BadEntry {
         off: usize,
         size: usize,
         total: usize,
     },
-    /// `CreateIconFromResourceEx(off=%d size=%d) failed: %v`
     CreateFailed {
         off: usize,
         size: usize,
@@ -297,10 +205,6 @@ impl fmt::Display for IconError {
 
 impl std::error::Error for IconError {}
 
-/// `createTrayWindow` (`go\tray.go:34-63`): register the class, create the
-/// hidden window, load the embedded icon, add the notify icon.
-///
-/// Same OS thread as [`message_loop`], always -- see the module doc.
 pub fn create_tray_window() -> Result<TrayWindow, TrayError> {
     let hinstance = unsafe { GetModuleHandleW(null()) };
     let class_name = utf16_z(TRAY_CLASS_NAME);
@@ -357,8 +261,6 @@ pub fn create_tray_window() -> Result<TrayWindow, TrayError> {
     Ok(TrayWindow { hwnd, icon, added })
 }
 
-/// `loadEmbeddedIcon` (`go\tray.go:68-71`): the icon, or a null handle when the
-/// bytes do not parse (Go returned 0 and dropped the error).
 pub fn load_embedded_icon() -> HICON {
     match load_embedded_icon_diag() {
         Ok(icon) => icon,
@@ -366,18 +268,14 @@ pub fn load_embedded_icon() -> HICON {
     }
 }
 
-/// `loadEmbeddedIconDiag` (`go\tray.go:73-99`): build an `HICON` straight from
-/// the embedded `.ico` bytes. The file holds one BMP/DIB frame, which is exactly
-/// the "resource bits" shape `CreateIconFromResourceEx` consumes, so no temp
-/// file is needed.
 pub fn load_embedded_icon_diag() -> Result<HICON, IconError> {
     let (off, size) = parse_icon_entry(ICON_ICO)?;
-    let frame = &ICON_ICO[off..off + size]; // the raw DIB frame, not the ICO container
+    let frame = &ICON_ICO[off..off + size];
     let icon = unsafe {
         CreateIconFromResourceEx(
             frame.as_ptr(),
             size as u32,
-            1, // fIcon
+            1,
             ICON_RESOURCE_VERSION,
             0,
             0,
@@ -394,9 +292,6 @@ pub fn load_embedded_icon_diag() -> Result<HICON, IconError> {
     Ok(icon)
 }
 
-/// The ICO directory's first entry as `(dwImageOffset, dwBytesInRes)`
-/// (`go\tray.go:74-87`): frame count at 4, `dwBytesInRes` at `6+8`,
-/// `dwImageOffset` at `6+12`, with Go's three bounds checks.
 pub fn parse_icon_entry(bytes: &[u8]) -> Result<(usize, usize), IconError> {
     const ENTRY_SIZE: usize = 16;
     if bytes.len() < 6 + ENTRY_SIZE {
@@ -418,11 +313,6 @@ pub fn parse_icon_entry(bytes: &[u8]) -> Result<(usize, usize), IconError> {
     Ok((off, size))
 }
 
-/// `makeNotifyIconData` (`go\tray.go:101-111`).
-///
-/// `cbSize` is the COMPILED struct size, never a literal: it must equal what the
-/// shell expects for the Vista+ layout or `NIM_ADD` fails silently. The size is
-/// asserted in `crate::win32` (976 on amd64) and again in this module's tests.
 pub fn make_notify_icon_data(hwnd: HWND, icon: HICON) -> NotifyIconData {
     let tip = utf16_z(TRAY_TIP);
     let mut sz_tip = [0u16; 128];
@@ -439,30 +329,23 @@ pub fn make_notify_icon_data(hwnd: HWND, icon: HICON) -> NotifyIconData {
     }
 }
 
-/// `shellNotifyIcon` (`go\tray.go:113-116`).
-///
-/// `NIM_SETVERSION` is deliberately never called (see the module doc).
 pub fn shell_notify_icon(verb: u32, nid: &NotifyIconData) -> bool {
     unsafe { Shell_NotifyIconW(verb, nid as *const NotifyIconData as *const NOTIFYICONDATAW) != 0 }
 }
 
-/// `trayDelete` (`go\tray.go:118-120`): `NIM_DELETE` with a zero icon. Only the
-/// selftest path calls this; the exit path relies on process teardown.
 pub fn tray_delete(hwnd: HWND) {
     shell_notify_icon(NIM_DELETE, &make_notify_icon_data(hwnd, null_mut()));
 }
 
-/// `messageLoop` (`go\tray.go:123-136`): `GetMessageW` / `TranslateMessage` /
-/// `DispatchMessageW` until `WM_QUIT`.
 pub fn message_loop() {
     let mut msg = MsgT::default();
     loop {
         let r = unsafe { GetMessageW(&mut msg as *mut MsgT as *mut MSG, null_mut(), 0, 0) };
         if r == -1 {
-            return; // GetMessage error
+            return;
         }
         if r == 0 {
-            return; // WM_QUIT
+            return;
         }
         unsafe {
             TranslateMessage(&msg as *const MsgT as *const MSG);
@@ -471,20 +354,8 @@ pub fn message_loop() {
     }
 }
 
-/// `WM_LBUTTONDBLCLK` (0x0203). Kept local: `win32.rs` owns the re-export
-/// list and is outside this change. The shell sends this to the callback
-/// window on a notify-icon double-click; a single left click is deliberately
-/// not an actionable message.
 const WM_LBUTTONDBLCLK: u32 = 0x0203;
 
-/// `trayMouseMessage` (`go\tray.go:149-157`): the mouse/context message from a
-/// `Shell_NotifyIcon` callback, or [`WM_NULL`] when neither word is an
-/// actionable message (menu-opening or main-window-opening).
-///
-/// `LOWORD(lParam)` is read first because that is what the shell sends without
-/// `NIM_SETVERSION`; `LOWORD(wParam)` is a defensive fallback. Only the low word
-/// is read, so `lParam`'s sign bit (Go passed `uintptr`, Win32 passes `LPARAM`)
-/// cannot matter. The first match wins, so one callback cannot fire both arms.
 pub fn tray_mouse_message(wparam: WPARAM, lparam: LPARAM) -> u16 {
     let low = (lparam as usize & 0xFFFF) as u16;
     if is_dispatchable_tray_message(low) {
@@ -497,29 +368,19 @@ pub fn tray_mouse_message(wparam: WPARAM, lparam: LPARAM) -> u16 {
     WM_NULL as u16
 }
 
-/// `opensTrayMenu` (`go\tray.go:160-162`): unchanged Go rule.
 pub fn opens_tray_menu(m: u16) -> bool {
     m == WM_RBUTTON_UP as u16 || m == WM_CONTEXT_MENU as u16
 }
 
-/// Pure predicate for the Rust-only double-click route: a left double-click
-/// opens the main window through the same seam as the menu's `Open Potflix`.
 #[must_use]
 pub fn opens_main_window(m: u16) -> bool {
     m == WM_LBUTTONDBLCLK as u16
 }
 
-/// The one extraction rule shared by both `WM_APP_TRAY` dispatch arms.
 fn is_dispatchable_tray_message(m: u16) -> bool {
     opens_tray_menu(m) || opens_main_window(m)
 }
 
-/// `wndProc` (`go\tray.go:164-184`).
-///
-/// # Safety
-///
-/// Called by `user32` as a window procedure: `hwnd` must be the tray window this
-/// module created.
 unsafe extern "system" fn wnd_proc(
     hwnd: HWND,
     msg: u32,
@@ -532,8 +393,6 @@ unsafe extern "system" fn wnd_proc(
     }
     match msg {
         WM_APP_TRAY => {
-            // TrackPopupMenu pumps messages, so a queued callback while the
-            // popup is up must not re-enter either dispatch arm.
             if !tray_menu_is_open() {
                 let m = tray_mouse_message(wparam, lparam);
                 if opens_tray_menu(m) {
@@ -580,9 +439,6 @@ unsafe extern "system" fn wnd_proc(
     }
 }
 
-/// The credits dialog body: a short unofficial/attribution statement plus
-/// every source and its URL. Kept here, not in Settings or the main window,
-/// so neither screenshot changes.
 pub fn credits_text() -> &'static str {
     "Potflix is unofficial and is not affiliated with these services.\n\
      All metadata and artwork belong to their respective owners.\n\
@@ -599,14 +455,10 @@ pub fn credits_text() -> &'static str {
      EpisoDate - https://www.episodate.com/"
 }
 
-/// The credits handler: one modal information box, no navigation and no
-/// window state change. A null owner makes it application-modal.
 fn show_credits() {
     crate::win32::message_box(null_mut(), credits_text(), CREDITS_TITLE);
 }
 
-/// Route one popup selection. The credits arm is injected so a headless test
-/// can prove the routing without opening a real message box.
 fn dispatch_menu_selection(selection: usize, credits: impl FnOnce()) {
     match selection {
         MENU_ITEM_OPEN => show_main_window(),
@@ -617,12 +469,6 @@ fn dispatch_menu_selection(selection: usize, credits: impl FnOnce()) {
     }
 }
 
-/// The tray popup's items in display order: the label and the stable dispatch
-/// id. Ids, labels, order and dispatch are the Go contract (`go\tray.go`) --
-/// `Open` and `Exit` exactly as shipped -- plus the Rust-only `Fix match...`
-/// and `Credits` rows between them. Only the PAINT is new (owner-drawn dark
-/// instead of the stock white popup). `dwItemData` carries the index into
-/// this table.
 pub fn tray_menu_items() -> [(&'static str, usize); 4] {
     [
         ("Open Potflix", MENU_ITEM_OPEN),
@@ -632,15 +478,10 @@ pub fn tray_menu_items() -> [(&'static str, usize); 4] {
     ]
 }
 
-/// Menu-item height: the body type size plus vertical padding, at `dpi`.
-/// Width is measured from the label; see [`measure_menu_item`].
 pub fn menu_item_height(dpi: i32) -> i32 {
     crate::window::scale_px(dpi, crate::window::FS_BODY + 2 * 6)
 }
 
-/// Measure one owner-drawn item's text width at `dpi` with a screen DC, like
-/// [`crate::window::measure_scan_status_width`]: `None` when no DC/font is
-/// available (the caller then falls back to a fixed width).
 #[must_use]
 pub fn menu_text_width(dpi: i32, label: &str) -> Option<i32> {
     use windows_sys::Win32::Foundation::SIZE;
@@ -650,7 +491,6 @@ pub fn menu_text_width(dpi: i32, label: &str) -> Option<i32> {
     if label.is_empty() {
         return Some(0);
     }
-    // SAFETY: a screen DC + a created font, both released below.
     unsafe {
         let hdc = GetDC(null_mut());
         if hdc.is_null() {
@@ -675,9 +515,6 @@ pub fn menu_text_width(dpi: i32, label: &str) -> Option<i32> {
     }
 }
 
-/// Fill a `MEASUREITEMSTRUCT` for item-data `index`: label width plus the
-/// check-margin and horizontal padding, at `dpi`. Pure math around
-/// [`menu_text_width`]; falls back to a fixed width when unmeasurable.
 pub fn measure_menu_item(mis: &mut MEASUREITEMSTRUCT, index: usize, dpi: i32) {
     let items = tray_menu_items();
     let label = items.get(index).map_or("", |(s, _)| *s);
@@ -687,19 +524,10 @@ pub fn measure_menu_item(mis: &mut MEASUREITEMSTRUCT, index: usize, dpi: i32) {
     mis.itemHeight = menu_item_height(dpi) as u32;
 }
 
-/// Paint one owner-drawn item from its `DRAWITEMSTRUCT`: palette fill (hover =
-/// raised + accent bar), palette text in the ClearType body font. Restores
-/// every selected GDI object; draws only inside `rcItem`.
-///
-/// # Safety
-///
-/// `dis` must point to a live `DRAWITEMSTRUCT` from `WM_DRAWITEM` (its `hDC`
-/// and `rcItem` are read; nothing is retained).
 pub unsafe fn draw_menu_item(dis: *const DRAWITEMSTRUCT) {
     use windows_sys::Win32::Graphics::Gdi::{
         CreateSolidBrush, DeleteObject, DrawTextW, FillRect, SelectObject, SetBkMode, SetTextColor,
     };
-    // SAFETY: caller guarantees a live struct; all GDI objects are released.
     unsafe {
         let dis = &*dis;
         if dis.CtlType != ODT_MENU {
@@ -767,24 +595,6 @@ pub unsafe fn draw_menu_item(dis: *const DRAWITEMSTRUCT) {
     }
 }
 
-/// `showTrayMenu` (`go\tray.go:186-214`): one popup, `Open Potflix` = 2,
-/// `Fix match...` = 3 (Rust-only, grayed while nothing plays),
-/// `Exit Potflix` = 1, and the selection dispatch.
-///
-/// Rust-only paint: the popup interior is pinned dark (`SetMenuInfo` /
-/// `MIM_BACKGROUND`) and every item is `MFT_OWNERDRAW`, measured in
-/// `WM_MEASUREITEM` and painted in `WM_DRAWITEM` by this tray window.
-///
-/// Re-entry: `TrackPopupMenu` pumps messages, so a queued `WM_APP_TRAY`
-/// re-enters this function on the same thread. The [`TRAY_MENU_OPEN`] guard
-/// refuses the nested entry the way the picker dialog refuses a nested open,
-/// so the outer menu's `HMENU` never leaks.
-///
-/// # Safety
-///
-/// `hwnd` must be a window handle created by [`create_tray_window`] on the
-/// calling thread: the popup is owned by that window and the final
-/// `PostMessageW` targets it.
 pub unsafe fn show_tray_menu(hwnd: HWND) {
     if !try_enter_tray_menu() {
         log_line("tray menu re-entered while open; ignoring");
@@ -848,9 +658,6 @@ pub unsafe fn show_tray_menu(hwnd: HWND) {
     }
 }
 
-/// Calls the installed clear seam, or the M1 stub when none is installed
-/// (Go `clearActivity`, `go\tray.go:24-29`; the app installs the dc-bound
-/// override at `go\main.go:197-200`).
 pub fn clear_activity() {
     match CLEAR_ACTIVITY.get() {
         Some(clear) => clear(),
@@ -858,20 +665,10 @@ pub fn clear_activity() {
     }
 }
 
-/// `onExit` body (`go\tray.go:216-219`): log the request, then route through
-/// the existing quit path. Split from [`on_exit`] so tests prove the quit
-/// without posting a real quit. The Discord clear no longer runs here: the
-/// app's quit tail clears after stopping the poll thread, so no in-flight
-/// `set_activity` write races the exit clear.
 pub fn on_exit_steps() {
     log_line("exit requested (tray menu)");
 }
 
-/// `onExit` (`go\tray.go:216-220`): log and request quit -- never
-/// `process::exit` inside the menu dispatch. The caller (`show_tray_menu`)
-/// then destroys the menu, the message loop returns, and the app tail stops
-/// the poll thread, clears with ordering, deletes the icon and closes
-/// Discord.
 pub fn on_exit() {
     on_exit_steps();
     request_quit();
@@ -884,30 +681,20 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    /// Tests that flip `TRAY_MENU_OPEN` serialize on this lock. libtest runs
-    /// tests in parallel; the re-entry test would otherwise change the gate
-    /// under the dispatch test.
     static TRAY_STATE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-    /// `SHOW_MAIN_WINDOW` is a `OnceLock`: exactly one test owns it. The
-    /// seam target must be a plain `fn`, so the counter is a static.
     static SHOW_CALLS: AtomicUsize = AtomicUsize::new(0);
 
     fn counting_show_main_window() {
         SHOW_CALLS.fetch_add(1, Ordering::SeqCst);
     }
 
-    /// `go\tray_test.go:11-17` -- exactly what a real right-click delivers
-    /// without `NIM_SETVERSION`: wParam = trayUID (1), lParam = WM_RBUTTONUP.
     #[test]
     fn tray_mouse_message_legacy_shape() {
         let got = tray_mouse_message(TRAY_UID as usize, WM_RBUTTON_UP as isize);
         assert_eq!(got, WM_RBUTTON_UP as u16);
     }
 
-    /// `go\tray_test.go:19-27` -- the defensive shape: the message in
-    /// LOWORD(wParam) with lParam holding coordinates (LOWORD 0x0064 is not a
-    /// menu message, so only the wParam fallback can match).
     #[test]
     fn tray_mouse_message_v4_shape() {
         let coords: LPARAM = 0x00C80064;
@@ -915,14 +702,12 @@ mod tests {
         assert_eq!(got, WM_CONTEXT_MENU as u16);
     }
 
-    /// `go\tray_test.go:29-41` -- a callback carrying no menu message opens no
-    /// menu: hover, WM_NULL, and a coordinates-only payload.
     #[test]
     fn tray_mouse_message_non_mouse_opens_no_menu() {
         let cases: [(&str, WPARAM, LPARAM); 3] = [
-            ("hover", 1, 0x0200),           // WM_MOUSEMOVE
-            ("zero", 0, 0),                 // WM_NULL
-            ("coords-only", 0, 0x00C80064), // coordinate payload, no message
+            ("hover", 1, 0x0200),
+            ("zero", 0, 0),
+            ("coords-only", 0, 0x00C80064),
         ];
         for (name, wparam, lparam) in cases {
             let got = tray_mouse_message(wparam, lparam);
@@ -933,9 +718,6 @@ mod tests {
         }
     }
 
-    /// A left double-click is the one left-button callback the tray acts on.
-    /// Without `NIM_SETVERSION` the shell puts it in LOWORD(lParam); single
-    /// left clicks stay inert so a click never parks or unparks the window.
     #[test]
     fn left_double_click_is_extracted_but_single_clicks_are_not() {
         const WM_LBUTTONDOWN: u16 = 0x0201;
@@ -957,11 +739,6 @@ mod tests {
         }
     }
 
-    /// The real tray wndproc opens the main window exactly once for the
-    /// shell's legacy double-click callback (wParam = trayUID, lParam =
-    /// WM_LBUTTONDBLCLK), opens no popup, and ignores single clicks.
-    /// Calling the wndproc with that payload is the synchronous equivalent of
-    /// PostMessageW(hwnd, WM_APP_TRAY, TRAY_UID, 0x0203) reaching this proc.
     #[test]
     fn left_double_click_dispatches_one_show_and_no_menu() {
         const WM_LBUTTONDOWN: LPARAM = 0x0201;
@@ -978,8 +755,6 @@ mod tests {
             "one test owns the show seam"
         );
 
-        // SAFETY: these WM_APP_TRAY payloads touch no window. The double-click
-        // reaches the installed counter; single clicks reach neither arm.
         unsafe {
             wnd_proc(
                 null_mut(),
@@ -1008,9 +783,6 @@ mod tests {
         }
     }
 
-    /// The `TaskbarCreated` dispatch is a pure predicate on the registered id:
-    /// the registered message re-adds, anything else (including 0 = never
-    /// registered) does not.
     #[test]
     fn taskbar_created_dispatch_is_the_registered_id() {
         assert!(is_taskbar_created_msg(0xC000, 0xC000));
@@ -1019,9 +791,6 @@ mod tests {
         assert!(!is_taskbar_created_msg(0x8001, 0xC000));
     }
 
-    /// `RegisterWindowMessageW("TaskbarCreated")` resolves to a real broadcast
-    /// id on this machine (0xC000+ range), proving the name the handler waits
-    /// on is the name the shell broadcasts.
     #[test]
     fn taskbar_created_registers() {
         let name: Vec<u16> = "TaskbarCreated"
@@ -1034,8 +803,6 @@ mod tests {
         assert!(id >= 0xC000, "TaskbarCreated id = {id:#x}");
     }
 
-    /// The `cbSize`-from-`Sizeof` rule (`go\tray.go:103`): the value the struct
-    /// carries must be the compiled size, or `NIM_ADD` fails.
     #[test]
     fn notify_icon_data_cb_size_is_the_compiled_size() {
         let nid = make_notify_icon_data(null_mut(), null_mut());
@@ -1044,7 +811,6 @@ mod tests {
         assert_eq!(size_of::<NotifyIconData>(), size_of::<NOTIFYICONDATAW>());
     }
 
-    /// The rest of the add payload (`go\tray.go:101-111`).
     #[test]
     fn notify_icon_data_carries_the_go_add_payload() {
         let nid = make_notify_icon_data(1usize as HWND, 2usize as HICON);
@@ -1060,10 +826,6 @@ mod tests {
         assert_eq!(nid.sz_tip[TRAY_TIP.len()], 0);
     }
 
-    /// The embedded blob is the repo's icon: a valid multi-size ICO. The
-    /// ICONDIR header pins the shape (reserved 0, type 1, count >= 1) and the
-    /// first entry parses inside the file — never a byte count, so a future
-    /// icon change cannot break the test.
     #[test]
     fn embedded_icon_is_the_repo_icon() {
         assert!(
@@ -1088,19 +850,18 @@ mod tests {
         );
     }
 
-    /// Every bounds check `go\tray.go:75-86` makes, on synthetic headers.
     #[test]
     fn icon_entry_traps_are_checked() {
         assert_eq!(parse_icon_entry(&[]), Err(IconError::TooShort(0)));
         assert_eq!(parse_icon_entry(&[0u8; 21]), Err(IconError::TooShort(21)));
 
-        let no_frames = [0u8; 22]; // frame count 0
+        let no_frames = [0u8; 22];
         assert_eq!(parse_icon_entry(&no_frames), Err(IconError::FrameCount(0)));
 
         let mut before_directory = [0u8; 22];
-        before_directory[4] = 1; // count 1
-        before_directory[14] = 4; // dwBytesInRes 4
-        before_directory[18] = 6; // dwImageOffset 6 < 6+16
+        before_directory[4] = 1;
+        before_directory[14] = 4;
+        before_directory[18] = 6;
         assert_eq!(
             parse_icon_entry(&before_directory),
             Err(IconError::BadEntry {
@@ -1111,8 +872,8 @@ mod tests {
         );
 
         let mut zero_size = [0u8; 22];
-        zero_size[4] = 1; // count 1
-        zero_size[18] = 22; // a valid offset, but dwBytesInRes 0
+        zero_size[4] = 1;
+        zero_size[18] = 22;
         assert_eq!(
             parse_icon_entry(&zero_size),
             Err(IconError::BadEntry {
@@ -1123,9 +884,9 @@ mod tests {
         );
 
         let mut past_end = [0u8; 22];
-        past_end[4] = 1; // count 1
-        past_end[14] = 8; // dwBytesInRes 8
-        past_end[18] = 20; // 20 + 8 > 22
+        past_end[4] = 1;
+        past_end[14] = 8;
+        past_end[18] = 20;
         assert_eq!(
             parse_icon_entry(&past_end),
             Err(IconError::BadEntry {
@@ -1136,7 +897,6 @@ mod tests {
         );
     }
 
-    /// The menu ids and flags the popup is built from (`go\tray.go:193-206`).
     #[test]
     fn menu_shape_matches_go() {
         assert_eq!(TRAY_CLASS_NAME, "PotflixTrayWnd");
@@ -1153,9 +913,6 @@ mod tests {
         assert_eq!(NIM_DELETE, 2);
     }
 
-    /// The owner-drawn popup keeps the Go contract: same order, same labels,
-    /// same dispatch ids for `Open`/`Exit`, with the Rust-only picker and
-    /// credits rows between them; `dwItemData` is the index into this table.
     #[test]
     fn menu_model_matches_go() {
         let items = tray_menu_items();
@@ -1170,8 +927,6 @@ mod tests {
         assert_eq!(MENU_ITEM_EXIT, 1);
     }
 
-    /// The credits body names every source, its URL and the attribution
-    /// statement. Headless: the text is the whole payload of the dialog.
     #[test]
     fn credits_text_names_every_source() {
         let text = credits_text();
@@ -1193,8 +948,6 @@ mod tests {
         assert_eq!(CREDITS_TITLE, "Potflix credits");
     }
 
-    /// The Credits row reaches its handler and returns without panicking.
-    /// The message box itself is injected with a no-op so this runs headless.
     #[test]
     fn credits_menu_item_routes_without_panicking() {
         let handler: fn() = show_credits;
@@ -1206,8 +959,6 @@ mod tests {
         assert_eq!(shown, 1, "an unknown id must reach no handler");
     }
 
-    /// The picker row's enable rule mirrors the player: enabled while
-    /// something plays, grayed with nothing playing.
     #[test]
     fn fix_match_row_tracks_now_playing() {
         use app_support::config::{NowPlaying, set_live_now_playing};
@@ -1220,8 +971,6 @@ mod tests {
         assert!(!fix_match_tray_enabled());
     }
 
-    /// The owner-draw measure path sizes every item positively at 96 and 144
-    /// DPI and grows with the label: a zero-size item would be untouchable.
     #[test]
     fn menu_measure_sizes_items() {
         for dpi in [96, 144] {
@@ -1236,18 +985,12 @@ mod tests {
                 assert!(mis.itemWidth > 0, "item {i} width at {dpi}dpi");
                 assert!(mis.itemHeight > 0, "item {i} height at {dpi}dpi");
             }
-            // Unknown index still sizes (fallback width): the menu never
-            // collapses on a bad `dwItemData`.
             let mut mis: MEASUREITEMSTRUCT = unsafe { core::mem::zeroed() };
             measure_menu_item(&mut mis, 99, dpi);
             assert!(mis.itemWidth > 0 && mis.itemHeight > 0);
         }
     }
 
-    /// The tray Exit path no longer diverges: `on_exit` logs, requests quit
-    /// through the existing `WM_APP_QUIT` -> `PostQuitMessage` path and
-    /// returns, so `show_tray_menu` destroys the menu and the app tail runs
-    /// its ordered shutdown (stop poll, clear, delete icon, close Discord).
     #[test]
     fn exit_requests_quit_and_returns() {
         reset_quit();
@@ -1258,9 +1001,6 @@ mod tests {
         assert!(!quit_requested(), "quit flag resets");
     }
 
-    /// The `TrackPopupMenu` re-entry guard: a queued `WM_APP_TRAY` while the
-    /// popup is open must be refused the way the picker dialog refuses a
-    /// nested open, or the outer `HMENU` leaks.
     #[test]
     fn tray_menu_reentry_guard_refuses_nested_open() {
         let _state = TRAY_STATE_LOCK
@@ -1279,9 +1019,6 @@ mod tests {
         leave_tray_menu();
     }
 
-    /// The clear seam still fires when driven directly (the app quit tail
-    /// drives it after stopping the poll thread; the Exit dispatch itself no
-    /// longer clears, so no in-flight `set_activity` races it).
     #[test]
     fn installed_clear_fires_when_driven_directly() {
         let hits = Arc::new(AtomicUsize::new(0));

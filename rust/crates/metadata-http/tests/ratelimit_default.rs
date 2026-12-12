@@ -2,9 +2,6 @@ use std::time::Duration;
 
 use metadata_http::{current_rate_profile, rate_interval_for_host};
 
-/// Proves the package default is 1x (turbo): a resolver constructed without an
-/// explicit profile runs at the published intervals. It reads only, never
-/// calls `set_rate_profile`.
 #[test]
 fn rate_limiter_initial_profile_is_turbo() {
     let profile = current_rate_profile();

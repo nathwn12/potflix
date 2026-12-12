@@ -2,11 +2,8 @@ use crate::types::{
     Episode, Kind, Media, join_genres, millis_length, normalize_url, runtime_length,
 };
 
-/// The `media` object of the schema-2 record in `TestCacheSchema2IsMiss`.
 const LEGACY_SCHEMA2: &str = r#"{"source":"tvmaze","sourceId":"1","kind":1,"title":"Show","fetchedAt":"2026-01-01T00:00:00Z"}"#;
 
-/// The schema-3 record of `TestCacheLegacyPositiveNoNewFields`: a pre-existing
-/// positive file with no `notFound`/`checkedAt` and no enriched fields.
 const LEGACY_POSITIVE: &str = r#"{"source":"tvmaze","sourceId":"9","kind":1,"title":"Legacy Show","episodes":[{"season":2,"number":1,"title":"Pilot"}],"fetchedAt":"2026-01-01T00:00:00Z"}"#;
 
 #[test]
@@ -35,8 +32,6 @@ fn cache_round_trip() {
     assert_eq!(got, media, "round-trip mismatch");
 }
 
-/// A schema-2 record's `media` object still decodes field for field; the schema
-/// gate that makes it a MISS is the cache's, not the type's.
 #[test]
 fn schema_2_legacy_media_object() {
     let m: Media = serde_json::from_str(LEGACY_SCHEMA2).expect("decode");
@@ -73,7 +68,6 @@ fn legacy_positive_no_new_fields() {
     assert_eq!(serde_json::to_string(&m).unwrap(), LEGACY_POSITIVE);
 }
 
-/// The retired 64 KiB reader cap: a 256 KiB synopsis round-trips exactly.
 #[test]
 fn large_entry_round_trip() {
     let synopsis = "s".repeat(256 * 1024);
@@ -104,9 +98,6 @@ fn large_entry_round_trip() {
     assert_eq!(got.episodes[0].synopsis.len(), 256 * 1024);
 }
 
-/// Every optional tag, verbatim -- the tags `cache_test.go` never exercises.
-/// The record carries `"kind":1` as an integer and the exact camelCase/lowercase
-/// names the cache reads; a single wrong tag invalidates every cached record.
 #[test]
 fn every_optional_tag_verbatim() {
     let media = Media {
@@ -154,9 +145,6 @@ fn media_without_an_episode_count_loads_zero() {
         "an old cache record has no episodeCount key"
     );
 }
-
-// Additions: no Go test covers these helpers directly, and the brief names each
-// one's exact behaviour, so each is pinned here.
 
 #[test]
 fn join_genres_trims_and_drops_blanks() {

@@ -14,9 +14,6 @@ fn serial() -> MutexGuard<'static, ()> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// Proves the per-host limiter still throttles real provider hosts: N
-/// acquisitions for a fake host with a known interval must be spaced by
-/// (almost) the full interval.
 #[test]
 fn rate_limiter_spacing() {
     const HOST: &str = "test-ratelimit.example";
@@ -53,8 +50,6 @@ fn rate_limiter_spacing() {
     reset_rate_limiter();
 }
 
-/// Proves any host without a configured interval (tests, loopback fakes,
-/// future sources) is never throttled.
 #[test]
 fn rate_limiter_unknown_host_ungated() {
     let _guard = serial();
@@ -72,7 +67,6 @@ fn rate_limiter_unknown_host_ungated() {
     reset_rate_limiter();
 }
 
-/// Proves the limiter can be switched off outright.
 #[test]
 fn rate_limiter_disabled() {
     const HOST: &str = "test-ratelimit-disabled.example";

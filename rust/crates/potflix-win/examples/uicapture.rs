@@ -19,10 +19,6 @@ fn utf16(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-/// Seed a local, deterministic cover image for one fixture URL. The visual
-/// proof must show actual decoded pixels, not a blank tile; it must not depend
-/// on a network fetch. The fixture is a colour gradient, deliberately not a
-/// logo, badge or playback glyph, so an overlay would be visible against it.
 fn seed_cover(url: &str) -> Result<(), String> {
     const W: i32 = 240;
     const H: i32 = 360;
@@ -58,7 +54,6 @@ fn seed_cover(url: &str) -> Result<(), String> {
         .map_err(|e| format!("seed cover: {e}"))
 }
 
-/// Pump this thread's queue for `ms` milliseconds.
 fn pump(ms: u64) {
     let end = std::time::Instant::now() + std::time::Duration::from_millis(ms);
     while std::time::Instant::now() < end {
@@ -73,14 +68,9 @@ fn pump(ms: u64) {
     }
 }
 
-/// Create a private desktop and move this thread onto it. Returns
-/// `(new, previous)` as address-sized values (raw handles are not `Send`);
-/// the caller restores `previous` and closes `new`.
 fn enter_hidden_desktop(tag: &str) -> Result<(usize, usize), String> {
     let name = utf16(&format!("potflix-cap-{tag}"));
     let prev = unsafe { GetThreadDesktop(GetCurrentThreadId()) } as isize;
-    // SAFETY: name is a live null-terminated desktop name; no security attrs.
-    // `GENERIC_ALL` (0x10000000) like the proven runner script.
     let desk = unsafe {
         CreateDesktopW(
             name.as_ptr(),
@@ -94,7 +84,6 @@ fn enter_hidden_desktop(tag: &str) -> Result<(usize, usize), String> {
     if desk.is_null() {
         return Err("CreateDesktopW failed".into());
     }
-    // SAFETY: this thread owns no windows yet, so the switch is legal.
     if unsafe { SetThreadDesktop(desk) } == 0 {
         unsafe { CloseDesktop(desk) };
         return Err("SetThreadDesktop failed (thread owns a window?)".into());
@@ -102,7 +91,6 @@ fn enter_hidden_desktop(tag: &str) -> Result<(usize, usize), String> {
     Ok((desk as usize, prev as usize))
 }
 
-/// Leave the private desktop and destroy it.
 fn leave_hidden_desktop(desk: usize, prev: usize) {
     unsafe {
         SetThreadDesktop(prev as *mut c_void);
@@ -110,8 +98,6 @@ fn leave_hidden_desktop(desk: usize, prev: usize) {
     }
 }
 
-/// A realistic play anchor for the preview captures: twelve minutes into the
-/// runtime, so the time strip shows a partial bar instead of a finished one.
 fn preview_start_ms() -> i64 {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -135,7 +121,6 @@ fn view_of(s: &str) -> Result<window::View, String> {
     }
 }
 
-/// Mean/min/max/uniform of a BGRA buffer; `uniform == true` fails the proof.
 fn measure(px: &[u8]) -> (u8, u8, f64, bool) {
     let mut min = 255u8;
     let mut max = 0u8;
@@ -159,14 +144,10 @@ fn measure(px: &[u8]) -> (u8, u8, f64, bool) {
     (min, max, mean, uniform)
 }
 
-/// Create a 32bpp top-down DIB section; returns `(dc, bitmap, bits_ptr)`.
-/// The caller selects, paints, then deletes. Unlike `CreateCompatibleBitmap`
-/// (a DDB with no CPU-visible bits), a DIB section's pixels are readable.
 fn create_dib(w: i32, h: i32) -> Result<(isize, isize, *const u8), String> {
     use windows_sys::Win32::Graphics::Gdi::{
         BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS,
     };
-    // SAFETY: DC/bitmap/DIB created here, released by the caller.
     unsafe {
         let screen = windows_sys::Win32::Graphics::Gdi::GetDC(std::ptr::null_mut());
         let mem = CreateCompatibleDC(screen);
@@ -177,7 +158,7 @@ fn create_dib(w: i32, h: i32) -> Result<(isize, isize, *const u8), String> {
         let mut info: BITMAPINFO = std::mem::zeroed();
         info.bmiHeader.biSize = core::mem::size_of::<BITMAPINFOHEADER>() as u32;
         info.bmiHeader.biWidth = w;
-        info.bmiHeader.biHeight = -h; // top-down: row 0 is the top.
+        info.bmiHeader.biHeight = -h;
         info.bmiHeader.biPlanes = 1;
         info.bmiHeader.biBitCount = 32;
         info.bmiHeader.biCompression = BI_RGB;
@@ -198,7 +179,6 @@ fn create_dib(w: i32, h: i32) -> Result<(isize, isize, *const u8), String> {
     }
 }
 
-/// Save an `HBITMAP` as PNG through the GDI+ image encoder (no new crate).
 fn save_png(hbm: isize, path: &str) -> Result<(), String> {
     use windows_sys::Win32::Graphics::GdiPlus::{
         GdipCreateBitmapFromHBITMAP, GdipDisposeImage, GdipSaveImageToFile, GdiplusShutdown,
@@ -210,7 +190,6 @@ fn save_png(hbm: isize, path: &str) -> Result<(), String> {
         data3: 0x11D3,
         data4: [0x9A, 0x73, 0x00, 0x00, 0xF8, 0x1E, 0xF3, 0x2E],
     };
-    // SAFETY: flat GDI+ calls with live handles; everything released below.
     unsafe {
         let mut token: usize = 0;
         let input = GdiplusStartupInput {
@@ -242,11 +221,7 @@ fn save_png(hbm: isize, path: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Capture `hwnd`'s client area with `PrintWindow` (flag 2, then flag 0) into a
-/// fresh bitmap; returns `(pixels, w, h, hbitmap)` for the first non-blank
-/// capture, else an error.
 fn print_window(hwnd: HWND, w: i32, h: i32) -> Result<(Vec<u8>, isize), String> {
-    // SAFETY: DCs/bitmaps created and selected within this call.
     unsafe {
         let (mem, bmp, bits) = create_dib(w, h)?;
         let mem = mem as *mut c_void;
@@ -293,7 +268,6 @@ fn client_size(hwnd: HWND) -> (i32, i32) {
         right: 0,
         bottom: 0,
     };
-    // SAFETY: `rc` is a live RECT.
     unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetClientRect(hwnd, &mut rc) };
     (rc.right - rc.left, rc.bottom - rc.top)
 }
@@ -379,7 +353,6 @@ fn mode_window(args: &[String]) -> Result<(), String> {
         let (px, hbm) = print_window(hwnd, w, h)?;
         let extra = format!("dpi={dpi} awareness={aware} client={w}x{h}");
         report_and_save("window", &px, hbm, &out, &extra)?;
-        // SAFETY: bitmap/DC released after the save.
         unsafe {
             DeleteObject(hbm as *mut c_void);
         }
@@ -397,13 +370,11 @@ fn mode_menu(args: &[String]) -> Result<(), String> {
         let owner = tw.hwnd as usize;
         let out2 = out.clone();
         let watcher = std::thread::spawn(move || -> Result<(), String> {
-            // SAFETY: this thread owns no windows, so the switch is legal.
             if unsafe { SetThreadDesktop(desk as *mut c_void) } == 0 {
                 return Err("watcher SetThreadDesktop failed".into());
             }
             let cls = utf16("#32768");
             for _ in 0..100 {
-                // SAFETY: class string is live.
                 let menu_hwnd = unsafe { FindWindowW(cls.as_ptr(), std::ptr::null()) };
                 if !menu_hwnd.is_null() {
                     std::thread::sleep(std::time::Duration::from_millis(400));
@@ -412,7 +383,6 @@ fn mode_menu(args: &[String]) -> Result<(), String> {
                     match print_window(menu_hwnd, w, h) {
                         Ok((px, hbm)) => {
                             let res = report_and_save("menu", &px, hbm, &out2, "");
-                            // SAFETY: bitmap released after the save.
                             unsafe { DeleteObject(hbm as *mut c_void) };
                             res?;
                         }
@@ -422,13 +392,9 @@ fn mode_menu(args: &[String]) -> Result<(), String> {
                 }
                 std::thread::sleep(std::time::Duration::from_millis(100));
             }
-            // SAFETY: cross-desktop post to our own window; ends tracking.
             unsafe { win32::PostMessageW(owner as HWND, win32::WM_CANCELMODE, 0, 0) };
             Ok(())
         });
-        // SAFETY: `owner` is our tray window on this thread; the modal
-        // `TrackPopupMenu` loop dispatches our own messages until the watcher
-        // cancels tracking (selection 0 = cancel = no dispatch).
         unsafe { tray::show_tray_menu(owner as HWND) };
         watcher.join().map_err(|_| "watcher panicked".to_string())?
     })();
@@ -436,26 +402,6 @@ fn mode_menu(args: &[String]) -> Result<(), String> {
     r
 }
 
-/// `fixmatch <out_unmatched.png> <out_matched.png>` -- capture the REAL "Fix
-/// match" picker dialog in BOTH states on the hidden desktop.
-///
-/// The picker has no `paint_to_hdc` twin: it is stock STATIC/EDIT/BUTTON/
-/// LISTBOX controls painted by the dialog manager, not a GDI paint function,
-/// so there is no offscreen entry point to reuse. This captures the live
-/// dialog with `PrintWindow` instead, the same way `mode_menu` captures the
-/// tray popup: seed `live_now_playing`, run the public `open_fix_match()`
-/// modal on this thread, and let a watcher thread on the same hidden desktop
-/// wait for `fix_match_dialog_hwnd()`, capture it, and close it with
-/// `WM_CLOSE` (which ends the modal loop).
-///
-/// State 1 (unmatched/Search screen) runs with no override store; state 2
-/// (matched screen) pre-seeds a provider-free movie latch for the same fake
-/// path. A scratch `LOCALAPPDATA` (restored afterwards) keeps the seed out of
-/// owner state. No provider is ever contacted: the Search screen lists only
-/// after the user clicks Search, and the Matched screen reads the local store.
-/// The expected screen is asserted by client height (Search >= 400px -- 496
-/// for a movie, 588 for a series; Matched ~= 244px at 96 DPI), so the two PNGs
-/// can never silently show the same state.
 fn mode_fixmatch(args: &[String]) -> Result<(), String> {
     let out_un = args
         .get(2)
@@ -468,7 +414,6 @@ fn mode_fixmatch(args: &[String]) -> Result<(), String> {
     let scratch = std::env::temp_dir().join(format!("potflix-cap-fixmatch-{}", std::process::id()));
     std::fs::create_dir_all(&scratch).map_err(|e| format!("scratch dir: {e}"))?;
     let prev_localappdata = std::env::var_os("LOCALAPPDATA");
-    // SAFETY: this harness owns its process environment for its own lifetime.
     unsafe { std::env::set_var("LOCALAPPDATA", &scratch) };
     let (desk, prev) = enter_hidden_desktop("fixmatch")?;
     let r = (|| {
@@ -486,7 +431,6 @@ fn mode_fixmatch(args: &[String]) -> Result<(), String> {
             raw_title: "Dune.Part.Two.2024.1080p.mkv - PotPlayer".to_string(),
             path: path.clone(),
         }));
-        // State 1: no store file on the scratch root -> the Search screen.
         capture_fix_match_once(desk, &out_un, "fixmatch-unmatched", true)?;
         let mut store = metadata::overrides::Store::empty_at(metadata::overrides::default_path());
         store
@@ -508,7 +452,6 @@ fn mode_fixmatch(args: &[String]) -> Result<(), String> {
         Ok(())
     })();
     leave_hidden_desktop(desk, prev);
-    // SAFETY: restoring this process's own environment (see above).
     unsafe {
         match prev_localappdata {
             Some(v) => std::env::set_var("LOCALAPPDATA", v),
@@ -518,12 +461,6 @@ fn mode_fixmatch(args: &[String]) -> Result<(), String> {
     r
 }
 
-/// Run the public picker modal once and capture its dialog: a watcher thread
-/// on the same hidden desktop waits for the dialog, captures it with
-/// `PrintWindow`, and closes it, which ends the modal loop on this thread.
-/// `want_tall` selects the expected screen by client height (Search is the
-/// tall screen, Matched the short one); a mismatch fails, so both states are
-/// proven distinct.
 fn capture_fix_match_once(
     desk: usize,
     out: &str,
@@ -533,7 +470,6 @@ fn capture_fix_match_once(
     let out2 = out.to_string();
     let tag2 = tag.to_string();
     let watcher = std::thread::spawn(move || -> Result<(), String> {
-        // SAFETY: this thread owns no windows, so the switch is legal.
         if unsafe { SetThreadDesktop(desk as *mut c_void) } == 0 {
             return Err("watcher SetThreadDesktop failed".into());
         }
@@ -551,14 +487,11 @@ fn capture_fix_match_once(
                     Ok((px, hbm)) => {
                         let extra = format!("dpi={dpi} client={w}x{h}");
                         let res = report_and_save(tag2.as_str(), &px, hbm, &out2, &extra);
-                        // SAFETY: bitmap released after the save.
                         unsafe { DeleteObject(hbm as *mut c_void) };
                         res?;
                     }
                     Err(e) => return Err(e),
                 }
-                // SAFETY: our dialog; WM_CLOSE runs its teardown path, which
-                // ends the modal loop on the main thread.
                 unsafe { win32::PostMessageW(dlg, win32::WM_CLOSE, 0, 0) };
                 return Ok(());
             }
@@ -589,7 +522,6 @@ fn mode_offscreen(args: &[String]) -> Result<(), String> {
     }
     let w = window::scale_px(dpi, window::MAIN_CLIENT_W);
     let h = window::scale_px(dpi, window::MAIN_CLIENT_H);
-    // SAFETY: DIB created and released within this block.
     unsafe {
         let (mem, bmp, bits) = create_dib(w, h)?;
         let mem = mem as *mut c_void;
@@ -611,9 +543,6 @@ fn mode_offscreen(args: &[String]) -> Result<(), String> {
     }
 }
 
-/// Keyboard-traversal trace through the REAL wndproc: Tab/Shift+Tab order per
-/// view, Enter/Space activation shape, Esc behavior. Captured, printed, and
-/// asserted (a full Tab cycle must return to its start).
 fn mode_trace() -> Result<(), String> {
     let (desk, prev) = enter_hidden_desktop("trace")?;
     let r = (|| {
@@ -671,13 +600,6 @@ fn mode_trace() -> Result<(), String> {
     r
 }
 
-/// `hold <view> [empty]` -- render one view on the hidden desktop and HOLD the
-/// window open so an external runner (`scripts\desktop-headless.ps1`) can drive
-/// and capture it. The window is the REAL one: same `create_main_window`, same
-/// wndproc, same paint.
-///
-/// `empty` clears the folder list (used with a scratch `LOCALAPPDATA`), so the
-/// empty state is a real state and not a mock.
 fn mode_hold(args: &[String]) -> Result<(), String> {
     let view = view_of(&args.get(2).cloned().unwrap_or("main".into()))?;
     let empty = args.get(3).is_some_and(|a| a == "empty");
@@ -700,8 +622,6 @@ fn mode_hold(args: &[String]) -> Result<(), String> {
             st.scroll_top = 0;
         }
         if dune || real_art {
-            // Same Dune fixture as `cardmedia`, but on the visible desktop so
-            // an external capturer can hold and shot the real window.
             let raw = "Dune.Part.Two.2024.1080p.mkv - PotPlayer".to_string();
             let res = presence::Resolved {
                 series: "Dune: Part Two".to_string(),
@@ -735,7 +655,6 @@ fn mode_hold(args: &[String]) -> Result<(), String> {
         }
     }
     if let Some(url) = real_art_url.as_deref() {
-        // No fixture seed: the shipped artwork fetch fills the cache itself.
         potflix_win::artwork::ensure_async(url);
         for _ in 0..120 {
             if potflix_win::artwork::is_cached(url) {
@@ -757,7 +676,6 @@ fn mode_hold(args: &[String]) -> Result<(), String> {
         "HOLD class-icon=0x{:X}",
         potflix_win::brand::class_icon(hwnd) as usize
     );
-    // SAFETY: ShowWindow/UpdateWindow only affect `hwnd`.
     unsafe {
         win32::ShowWindow(hwnd, win32::SW_SHOW);
         win32::UpdateWindow(hwnd);
@@ -769,9 +687,6 @@ fn mode_hold(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// `facts` -- the redesign's own measurements, read from the real code path:
-/// the class-icon handle, the face each brand font actually selects, the action
-/// grid's numbers, and the palette's contrast ratios.
 fn mode_facts() -> Result<(), String> {
     let (desk, prev) = enter_hidden_desktop("facts")?;
     let r = (|| {
@@ -819,7 +734,6 @@ fn mode_facts() -> Result<(), String> {
             potflix_win::brand::face_of(hdc, ui),
             potflix_win::brand::UI_FAMILY
         );
-        // SAFETY: the fonts and DC were created above.
         unsafe {
             windows_sys::Win32::Graphics::Gdi::DeleteObject(display);
             windows_sys::Win32::Graphics::Gdi::DeleteObject(ui);
@@ -890,12 +804,7 @@ fn mode_facts() -> Result<(), String> {
     r
 }
 
-/// Capture `hwnd`'s CLIENT area with `PrintWindow` (client-only first, then
-/// full-content fallbacks). The plain full-window capture paints the caption
-/// into a client-sized bitmap and crops the bottom; client-only keeps the
-/// media composition whole.
 fn print_client(hwnd: HWND, w: i32, h: i32) -> Result<(Vec<u8>, isize), String> {
-    // SAFETY: DCs/bitmaps created and selected within this call.
     unsafe {
         let (mem, bmp, bits) = create_dib(w, h)?;
         let mem = mem as *mut c_void;
@@ -918,12 +827,6 @@ fn print_client(hwnd: HWND, w: i32, h: i32) -> Result<(Vec<u8>, isize), String> 
     }
 }
 
-/// `cardmedia <out.png> <w> <h> <movie|series> [tooltip]`: the REAL Card view
-/// with a seeded live preview, resized to a client size and captured. Proves
-/// the compact (480x270), default (460x680) and desktop (1440x900) media
-/// compositions through the production window, composer and paint path. Uses
-/// the client-only capture; the shared `print_window` keeps the full-window
-/// path the existing modes pin.
 fn mode_cardmedia(args: &[String]) -> Result<(), String> {
     let out = args
         .get(2)
@@ -1041,21 +944,6 @@ fn mode_cardmedia(args: &[String]) -> Result<(), String> {
     r
 }
 
-/// `cardpaint <out.png> <w> <h> <movie|series> [tooltip]`: the EXACT client
-/// image of the Card view at a client size, through the production paint path.
-/// Used beside `cardmedia` (the real window capture) so a title-bar crop can
-/// never be mistaken for a layout defect.
-///
-/// State flags, all through production transitions: `empty` (cold start, no
-/// recorded object), `results` / `selected` (a searched list; `selected` also
-/// runs `select_candidate` -- the pick transition), `pick=<n>` (which row that
-/// selection lands on: 1 is the series row, the wide title stress case),
-/// `advanced` (the disclosure open), `surface=<member|profile|activity>` (which
-/// narrow preview surface is shown; the Activity pane carries the synopsis, so
-/// its empty/selected states get their own render). Proof set for the
-/// 1180x700 / 463x703 pair: `cardpaint <out> 1180 700 series selected pick=1`,
-/// the same at `463 703`, `cardpaint <out> <w> <h> series empty`, and
-/// `cardpaint <out> 463 703 series advanced selected`.
 fn mode_cardpaint(args: &[String]) -> Result<(), String> {
     let out = args
         .get(2)
@@ -1241,7 +1129,6 @@ fn mode_cardpaint(args: &[String]) -> Result<(), String> {
         }
         let dpi = window::window_dpi(hwnd);
         let (mem, bmp, bits) = create_dib(w, h)?;
-        // SAFETY: the DIB and its DC are live for the paint; both are released.
         unsafe {
             let mem = mem as *mut c_void;
             let old = SelectObject(mem, bmp as *mut c_void);

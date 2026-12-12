@@ -566,10 +566,6 @@ fn gate_force_next() {
     assert!(v.send, "forced decide should send, got {v}");
 }
 
-/// F1: a running card can be handed back by the tracker while the player read is
-/// not ready (ct<=0, presence.go). The heartbeat is due, but the not-ready read
-/// must keep the card's existing anchor instead of resetting the elapsed clock
-/// to 0:00 and emitting a full-duration countdown.
 #[test]
 fn gate_not_ready_heartbeat_keeps_anchor() {
     let mut g = Gate::default();
@@ -598,8 +594,6 @@ fn gate_not_ready_heartbeat_keeps_anchor() {
     );
 }
 
-/// F2: intervals run on a monotonic clock. A backward wall-clock step must not
-/// make the heartbeat delta negative and stall self-healing for the step.
 #[test]
 fn gate_backward_clock_step_does_not_stall_heartbeat() {
     let idle = Activity {
@@ -620,9 +614,6 @@ fn gate_backward_clock_step_does_not_stall_heartbeat() {
     assert!(v.send, "heartbeat stalled after a backward step, got {v}");
 }
 
-/// Proves the pristine-card pause path: a builder-produced paused card
-/// (paused=true, no small_image icon) sends once with NO timestamps and then
-/// stays parked and quiet.
 #[test]
 fn gate_pause_flag_parks_icon_free_card() {
     let mut g = Gate::default();
@@ -653,7 +644,6 @@ fn gate_pause_flag_parks_icon_free_card() {
     );
 }
 
-/// The constants the tests reason about are the gate's own (`gate.go:20-30`).
 #[test]
 fn gate_timing_constants() {
     assert_eq!(HEARTBEAT_MS, 30_000);
@@ -664,8 +654,6 @@ fn gate_timing_constants() {
     assert_eq!(REASON_RATE_LIMITED, "rate-limited");
 }
 
-/// T2-B: a single correction sends immediately when the window permits -- it
-/// never waits for the 30 s heartbeat.
 #[test]
 fn gate_rate_single_correction_sends_immediately() {
     let mut g = Gate::default();
@@ -689,9 +677,6 @@ fn gate_rate_single_correction_sends_immediately() {
     assert!(v.send, "single correction should send immediately, got {v}");
 }
 
-/// T2-B: 6 content changes inside 20 s send 5 and hold the latest; the hold
-/// flushes on the first poll after the window with the newest lines, and the
-/// intermediate card never goes out.
 #[test]
 fn gate_rate_burst_coalesces_to_latest() {
     let mut g = Gate::default();
@@ -734,8 +719,6 @@ fn gate_rate_burst_coalesces_to_latest() {
     assert!(!v.send, "flushed card repeat must not duplicate, got {v}");
 }
 
-/// T2-B: an identical payload is never sent from the hold -- a revert to the
-/// last-sent card drops the hold instead of flushing it.
 #[test]
 fn gate_rate_revert_drops_hold_without_duplicate() {
     let mut g = Gate::default();
@@ -783,8 +766,6 @@ fn gate_rate_revert_drops_hold_without_duplicate() {
     );
 }
 
-/// T2-B: a paused card held by the window still parks -- it flushes once after
-/// the window and then stays quiet.
 #[test]
 fn gate_rate_paused_flush_parks() {
     let mut g = Gate::default();

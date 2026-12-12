@@ -7,8 +7,6 @@ use crate::resolver::Source;
 use crate::testsupport::{FakeServer, Request, Response, TempDir, http_client, resolver_with};
 use crate::tvmaze::TvmazeSource;
 
-/// `TestTVMazeSeason`: the lowercased `q`, the season lookup, and the resolver
-/// carrying the matched episode title.
 #[test]
 fn tvmaze_resolves_one_season() {
     let server = FakeServer::start(|req: &Request| match req.path.as_str() {
@@ -61,7 +59,6 @@ fn tvmaze_resolves_one_season() {
         ]
     );
 
-    // A movie query is gated before the wire.
     source
         .find(
             &Cancel::background(),
@@ -87,8 +84,6 @@ fn tvmaze_resolves_one_season() {
     );
 }
 
-/// `TestTVMazeAbsoluteAndNotFound`: absolute numbering renumbers in air order,
-/// and an empty search is a definitive miss.
 #[test]
 fn tvmaze_absolute_renumbers_and_missing_is_a_miss() {
     let server = FakeServer::start(|req: &Request| match req.path.as_str() {
@@ -120,7 +115,6 @@ fn tvmaze_absolute_renumbers_and_missing_is_a_miss() {
         .expect("Find")
         .expect("absolute media");
     assert_eq!(media.episodes.len(), 3);
-    // Air order is (1,1) (1,2) (2,1); absolute 3 is the third entry.
     assert_eq!(
         media
             .episodes
@@ -156,9 +150,6 @@ fn tvmaze_absolute_renumbers_and_missing_is_a_miss() {
     assert!(miss.is_none(), "not-found = {miss:?}, want None");
 }
 
-/// `TestTVMazeSearchRankingReZero`: the live misranking -- the "Break Time"
-/// spinoff (weight 80) listed above the main show (weight 98) -- still resolves
-/// to the main show.
 #[test]
 fn tvmaze_search_ranking_picks_the_main_show() {
     let server = FakeServer::start(|req: &Request| match req.path.as_str() {
@@ -190,8 +181,6 @@ fn tvmaze_search_ranking_picks_the_main_show() {
     assert_eq!(media.title, "Re:ZERO -Starting Life in Another World-");
 }
 
-/// `TestTVMazeLowConfidenceFallsThrough`: a best similarity below ~0.5 is a
-/// not-found so the resolver tries the next source.
 #[test]
 fn tvmaze_low_confidence_falls_through() {
     let server = FakeServer::start(|_req: &Request| {
@@ -215,8 +204,6 @@ fn tvmaze_low_confidence_falls_through() {
     assert!(media.is_none(), "low-confidence = {media:?}, want None");
 }
 
-/// `TestTVMazeEnrichment`: genres/length/urls, the matched episode URL on the
-/// Media, and the resolver's View-Episode/View-Show buttons.
 #[test]
 fn tvmaze_enrichment_carries_genres_length_and_urls() {
     let server = FakeServer::start(|req: &Request| match req.path.as_str() {
@@ -285,8 +272,6 @@ fn tvmaze_enrichment_carries_genres_length_and_urls() {
     }
 }
 
-/// DBS 2026 regression (measured 2026-10-15): TVmaze ranks id2368 (2015)
-/// first for `dragon ball super`, but a 2026 query must land on id93969.
 #[test]
 fn tvmaze_year_prefers_beerus_over_2015_series() {
     let server = FakeServer::start(|req: &Request| match req.path.as_str() {
@@ -316,10 +301,6 @@ fn tvmaze_year_prefers_beerus_over_2015_series() {
     assert_eq!(media.year, 2026);
 }
 
-/// TVmaze rejection (measured 2026-10-15): a shows-only search returns fuzzy
-/// rows and zero exact matches for films -- `inception` must miss, not become
-/// `Deception`. The query year even matches Deception's, proving no year can
-/// rescue a title miss; only the title check can.
 #[test]
 fn tvmaze_rejects_fuzzy_film_match_despite_year() {
     let server = FakeServer::start(|req: &Request| match req.path.as_str() {

@@ -6,69 +6,36 @@ use crate::{
     unknown_code_state, with_state_time,
 };
 
-/// Details-line preset id: the shipped default.
 pub const CARD_DETAILS_DEFAULT: &str = "default";
 
-/// Details-line preset id: the clean title. RETIRED (T5-B): it repeats the
-/// activity header, so it is no longer offered ([`card_presets`]) and stored
-/// specs carrying it migrate to [`CARD_DETAILS_DEFAULT`] (see
-/// [`CardSpec::migrated`]). The composer still renders it for old in-flight
-/// specs, and [`CardSpec::normalized`] still accepts it.
 pub const CARD_DETAILS_TITLE: &str = "title";
 
-/// Details-line preset id: the episode label. RETIRED: it renders
-/// byte-identical to [`CARD_DETAILS_DEFAULT`] for both kinds (the default
-/// already is the episode title for series and the synopsis-led line for
-/// movies), so it is no longer offered ([`card_presets`]) and stored specs
-/// carrying it migrate to [`CARD_DETAILS_DEFAULT`] (see
-/// [`CardSpec::migrated`]). The composer still renders it for old in-flight
-/// specs, and [`CardSpec::normalized`] still accepts it.
 pub const CARD_DETAILS_EPISODE: &str = "episode";
 
-/// Details-line preset id: the series name. RETIRED (T5-B): same as
-/// [`CARD_DETAILS_TITLE`] -- repeats the header, no longer offered, stored
-/// specs migrate to [`CARD_DETAILS_DEFAULT`].
 pub const CARD_DETAILS_SERIES: &str = "series";
 
-/// State-line preset id: the shipped default.
 pub const CARD_STATE_DEFAULT: &str = "default";
 
-/// State-line preset id: the play-state tag.
 pub const CARD_STATE_TAG: &str = "tag";
 
-/// State-line preset id: the synopsis.
 pub const CARD_STATE_SYNOPSIS: &str = "synopsis";
 
-/// State-line preset id: nothing.
 pub const CARD_STATE_NONE: &str = "none";
 
-/// The stored choice of one preset per body line (`cardspec.go:41-44`).
-///
-/// The serde shape is the stored config contract the app crate embeds as
-/// `Card presence.CardSpec` (`go\config.go:22-30`): Go's
-/// `json:"details,omitempty"` / `json:"state,omitempty"`, i.e. an empty line is
-/// OMITTED from the JSON and an absent line loads as empty (then normalizes to
-/// the default).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CardSpec {
-    /// Details-line preset id.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub details: String,
-    /// State-line preset id.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub state: String,
 }
 
-/// One named choice in the [`card_presets`] set (`cardspec.go:47-50`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CardPreset {
-    /// The stored preset id.
     pub id: String,
-    /// The short owner-drawn button label.
     pub label: String,
 }
 
-/// Today's shipped output: both lines on default (`cardspec.go:53`).
 pub fn default_card_spec() -> CardSpec {
     CardSpec {
         details: CARD_DETAILS_DEFAULT.to_string(),
@@ -77,8 +44,6 @@ pub fn default_card_spec() -> CardSpec {
 }
 
 impl CardSpec {
-    /// Maps empty/unknown ids back to the default line, so a zero value (or a
-    /// stored typo) can never reach the renderer (`cardspec.go:59`).
     pub fn normalized(&self) -> CardSpec {
         let mut out = self.clone();
         match out.details.as_str() {
@@ -93,15 +58,6 @@ impl CardSpec {
         out
     }
 
-    /// T5-B migration for stored specs, extended to the retired Episode
-    /// preset: the retired Details presets ([`CARD_DETAILS_TITLE`]/
-    /// [`CARD_DETAILS_SERIES`], which repeat the activity header, and
-    /// [`CARD_DETAILS_EPISODE`], which renders byte-identical to the default
-    /// for both kinds) reset to the default line. Kept ids, unknown ids and
-    /// every state line survive byte-for-byte, so the migration can never lose
-    /// an unrelated spec. The store applies this on load and on save; the
-    /// renderer keeps composing retired ids for old in-flight specs, so only
-    /// the persisted value changes.
     pub fn migrated(&self) -> CardSpec {
         let mut out = self.clone();
         match out.details.as_str() {
@@ -113,28 +69,15 @@ impl CardSpec {
         out
     }
 
-    /// Whether both lines are the shipped default (`cardspec.go:75`).
     pub fn is_default(&self) -> bool {
         let n = self.normalized();
         n.details == CARD_DETAILS_DEFAULT && n.state == CARD_STATE_DEFAULT
     }
 
-    /// Returns the (details, state) body lines for the given inputs under this
-    /// spec (`cardspec.go:147`). The shipped per-kind mapping: movie EMPTY over
-    /// the runtime alone, series EMPTY over `SxxEyy · Episode`. No body line
-    /// ever repeats the activity header: the header carries the media title,
-    /// so a line identical to it blanks. Year and genres never reach a movie
-    /// line; the synopsis is never a body line under the default. The idle
-    /// card keeps its shipped lines under any spec.
     pub fn render(&self, raw_title: &str, a: Option<&Action>, r: &Resolved) -> (String, String) {
         self.render_kind(raw_title, a, r, r.is_movie)
     }
 
-    /// [`CardSpec::render`] with an explicit kind: `is_movie` drives the
-    /// per-kind branches instead of the stored `r.is_movie` flag, so anime
-    /// (`is_movie=false`, even with a year set) resolves through the series
-    /// branch. The push path passes the stored flag; the Card-view preview
-    /// passes the live kind.
     pub fn render_kind(
         &self,
         raw_title: &str,
@@ -155,8 +98,6 @@ impl CardSpec {
         let spec = self.normalized();
         let mut details = compose_details_for(raw_title, r, is_movie, &spec.details);
         let mut state = compose_state_for(raw_title, a, r, is_movie, &spec.state);
-        // A movie with no runtime has no line to carry a marker: both body
-        // lines stay empty (owner decision 2026-12-06).
         if !is_movie
             && a.is_some_and(|x| x.paused)
             && spec.state == CARD_STATE_DEFAULT
@@ -176,14 +117,6 @@ impl CardSpec {
     }
 }
 
-/// The small named set per line (`cardspec.go:83`): 1 stored Details value
-/// and 4 State choices. Details keeps only Default (the per-kind default
-/// line: empty for both TV and movies); the stored value stays
-/// for compatibility but the Card view offers no Details row. Episode
-/// rendered byte-identical to Default for both kinds, so it is retired
-/// alongside Title and Series (which repeated the activity header, T5-B).
-/// Labels stay short so the owner-drawn preset buttons ellipsize cleanly at
-/// any DPI.
 pub fn card_presets() -> (Vec<CardPreset>, Vec<CardPreset>) {
     let details = vec![CardPreset {
         id: CARD_DETAILS_DEFAULT.to_string(),
@@ -210,9 +143,6 @@ pub fn card_presets() -> (Vec<CardPreset>, Vec<CardPreset>) {
     (details, states)
 }
 
-/// Mirrors [`build_activity`](crate::build_activity)'s idle gate
-/// (`cardspec.go:99-107`): the title carries no media name. The idle card
-/// ("Browsing"/"Idle") is never restyled by presets.
 pub(crate) fn is_idle_title(raw_title: &str) -> bool {
     let raw = raw_title.strip_suffix(SUFFIX).unwrap_or(raw_title);
     raw.trim().is_empty() || raw == APP_NAME

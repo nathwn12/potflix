@@ -69,8 +69,6 @@ fn run(corpus: &str, out: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Mirrors `java.nio.file.Files.readAllLines`: split on `\n`, `\r\n` or `\r`,
-/// with no trailing empty element.
 fn split_lines(s: &str) -> Vec<&str> {
     let b = s.as_bytes();
     let mut out = Vec::new();

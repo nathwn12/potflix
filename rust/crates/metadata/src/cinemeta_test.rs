@@ -13,8 +13,6 @@ const MOVIE_META: &str = r#"{"meta":{"name":"Inception","year":"2010","runtime":
 const SERIES_CATALOG: &str = r#"{"metas":[{"id":"tt0903747","name":"Breaking Bad","releaseInfo":"2008-2013","poster":"https://images.metahub.space/poster/small/tt0903747/img"}]}"#;
 const SERIES_META: &str = r#"{"meta":{"name":"Breaking Bad","year":"2008","genre":["Drama","Crime"],"description":"A chemistry teacher turns to cooking crystal meth.","poster":"https://images.metahub.space/poster/small/tt0903747/img","videos":[{"name":"Pilot","season":1,"number":1,"overview":"Walter White learns he has cancer.","thumbnail":"https://episodes.metahub.space/tt0903747/s1e1/img"}]}}"#;
 
-/// A fake Cinemeta addon serving the canned catalog/meta pairs, recording
-/// every request path so a test can prove the meta leg was never touched.
 fn fake_addon(paths: Arc<Mutex<Vec<String>>>) -> FakeServer {
     FakeServer::start(move |req: &Request| {
         paths.lock().unwrap().push(req.path.clone());
@@ -41,8 +39,6 @@ fn movie_query(title: &str, year: i32) -> Query {
     }
 }
 
-/// The catalog-then-meta round trip maps name/year/runtime/genres/synopsis/
-/// poster, and the resolver carries the movie answer.
 #[test]
 fn cinemeta_finds_movie_by_validated_title() {
     let paths: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
@@ -103,8 +99,6 @@ fn cinemeta_finds_movie_by_validated_title() {
     );
 }
 
-/// The iTunes failure, inverted: a catalog whose best title does not match
-/// the query is a definitive miss, and the meta leg is never fetched.
 #[test]
 fn cinemeta_rejects_wrong_title_without_meta_fetch() {
     let paths: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
@@ -133,9 +127,6 @@ fn cinemeta_rejects_wrong_title_without_meta_fetch() {
     );
 }
 
-/// Year NEVER rejects: a known query year that disagrees with the pick's
-/// release year still answers with the essentials -- the meta leg IS fetched
-/// and the pick's year rides along as a display field.
 #[test]
 fn cinemeta_year_mismatch_still_answers() {
     let paths: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
@@ -157,8 +148,6 @@ fn cinemeta_year_mismatch_still_answers() {
     );
 }
 
-/// Series round trip: the episode table arrives in the meta call and the
-/// resolver carries the number-exact episode title.
 #[test]
 fn cinemeta_resolves_series_episode() {
     let paths: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
@@ -181,7 +170,6 @@ fn cinemeta_resolves_series_episode() {
     assert_eq!(media.episodes.len(), 1);
     assert_eq!(media.episodes[0].title, "Pilot");
 
-    // A movie query is served by the movie leg, never the series table.
     let movie = source
         .find(&Cancel::background(), &movie_query("Inception", 2010))
         .expect("movie Find")
@@ -202,9 +190,6 @@ fn cinemeta_resolves_series_episode() {
     );
 }
 
-/// Duplicate exact titles: the live catalog carries two string-exact
-/// "Inception" rows, and the year-less one sorts first. A known query year
-/// must still land on the right id.
 #[test]
 fn cinemeta_year_disambiguates_duplicate_exact_titles() {
     let server = FakeServer::start(|req: &Request| {
@@ -227,8 +212,6 @@ fn cinemeta_year_disambiguates_duplicate_exact_titles() {
     assert_eq!(media.year, 2010);
 }
 
-/// No meta year veto: details that disagree with a known query year are still
-/// a card, never a miss -- the essentials win over the nice-to-have year.
 #[test]
 fn cinemeta_meta_year_disagreement_still_answers() {
     let server = FakeServer::start(|req: &Request| {
@@ -249,9 +232,6 @@ fn cinemeta_meta_year_disagreement_still_answers() {
     assert_eq!(media.title, "Inception");
 }
 
-/// LIVE: the real Cinemeta endpoint answers `Inception` -- the title the old
-/// iTunes leg mismatched -- with year, runtime, genres, synopsis and poster.
-/// Real network, real input; a mock proves nothing here.
 #[test]
 #[ignore = "live network; run with --ignored"]
 fn cinemeta_live_inception_round_trip() {
@@ -280,8 +260,6 @@ fn cinemeta_live_inception_round_trip() {
     );
 }
 
-/// DBS 2026 regression (measured 2026-10-15): the catalog ranks the perfect-
-/// title 2015 series first, but a 2026 query must land on Beerus.
 #[test]
 fn cinemeta_year_prefers_beerus_over_2015_series() {
     let server = FakeServer::start(|req: &Request| {
@@ -318,10 +296,6 @@ fn cinemeta_year_prefers_beerus_over_2015_series() {
     assert_eq!(media.year, 2026);
 }
 
-/// A romaji query the token scorer cannot verify against the English display
-/// name: the title winner is a look-alike special, and the catalog's own top
-/// row (`Attack on Titan` for `Shingeki no Kyojin`) answers only because its
-/// episode table carries the wanted S2E1 -- a genuinely different show cannot.
 #[test]
 fn cinemeta_series_catalog_top_row_answers_romaji_query() {
     let server = FakeServer::start(|req: &Request| {
@@ -377,9 +351,6 @@ fn cinemeta_series_catalog_top_row_answers_romaji_query() {
     );
 }
 
-/// The other side of the top-row rule: a genuinely different show loses.
-/// Neither row's table carries the wanted episode, so the source is a
-/// definitive miss -- never a wrong card.
 #[test]
 fn cinemeta_series_wrong_rows_still_lose() {
     let server = FakeServer::start(|req: &Request| {
@@ -413,9 +384,6 @@ fn cinemeta_series_wrong_rows_still_lose() {
     );
 }
 
-/// A junk-laden movie title below the title floor still answers when the
-/// catalog's own top row carries the salvage year; the same row carrying a
-/// different year is a definitive miss and the meta leg is never touched.
 #[test]
 fn cinemeta_movie_junk_title_year_seeds_top_row() {
     let paths: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
@@ -468,8 +436,6 @@ fn cinemeta_movie_junk_title_year_seeds_top_row() {
     );
 }
 
-/// Never-a-veto: a query year matching NOTHING still returns the best title
-/// match (the 2015 series) rather than `Ok(None)`.
 #[test]
 fn cinemeta_year_matching_nothing_keeps_best_title() {
     let server = FakeServer::start(|req: &Request| {
@@ -501,9 +467,6 @@ fn cinemeta_year_matching_nothing_keeps_best_title() {
     assert_eq!(media.source_id, "tt4644488", "media = {media:?}");
 }
 
-/// `Blade Runner 2049 (2017)` salvages the parenthesised 2017 (the bare 2049
-/// belongs to the title) and the movie leg answers the 2049 row, never the
-/// 1982 original.
 #[test]
 fn cinemeta_blade_runner_2049_parenthesised_year_matches() {
     use metadata_core::parse::parse_raw;

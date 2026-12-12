@@ -4,33 +4,24 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// 5 MB: `go\debuglog.go:21`.
 pub const DEFAULT_LOG_CAP_BYTES: u64 = 5 * 1024 * 1024;
 
-/// `potflix-debug.log` + `.1` + `.2`: `go\debuglog.go:22`.
 pub const DEFAULT_LOG_MAX_FILES: usize = 3;
 
-/// The log file name, beside the executable (`go\main.go:119`).
 pub const LOG_FILE_NAME: &str = "potflix-debug.log";
 
-/// The directory holding the running binary, or `"."` when it cannot be read --
-/// `go\main.go`'s `exeDir()` fallback, so a log path always resolves.
 pub fn exe_dir_or_dot() -> PathBuf {
     crate::clientid::exe_dir().unwrap_or_else(|| PathBuf::from("."))
 }
 
-/// The production log path: `<exe dir>\potflix-debug.log`.
 pub fn default_log_path() -> PathBuf {
     exe_dir_or_dot().join(LOG_FILE_NAME)
 }
 
-/// `format_hms(9, 5, 3) == "09:05:03"`: Go's layout `15:04:05` (24-hour,
-/// zero-padded, colon-separated).
 pub fn format_hms(hour: u32, minute: u32, second: u32) -> String {
     format!("{hour:02}:{minute:02}:{second:02}")
 }
 
-/// The local `HH:mm:ss` for this instant, in the Go format.
 pub fn timestamp_now() -> String {
     let seconds = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -40,9 +31,6 @@ pub fn timestamp_now() -> String {
     format_hms(hour, minute, second)
 }
 
-/// Seconds since the epoch split into UTC `(hour, minute, second)`. The fallback
-/// when the C runtime cannot map the instant (it always can on Windows); it
-/// keeps the timestamp well-formed rather than panicking in a logger.
 fn utc_hms(seconds: i64) -> (u32, u32, u32) {
     let day = seconds.rem_euclid(86_400);
     (
@@ -52,8 +40,6 @@ fn utc_hms(seconds: i64) -> (u32, u32, u32) {
     )
 }
 
-/// The C runtime's `struct tm`, in UCRT order (all fields are `int`; only the
-/// first three are read). `time_t` is 64-bit on this target.
 #[repr(C)]
 struct CrtTm {
     tm_sec: i32,
@@ -69,12 +55,9 @@ struct CrtTm {
 
 #[link(name = "ucrt")]
 unsafe extern "C" {
-    /// Thread-safe `localtime`: `errno_t _localtime64_s(struct tm*, const __time64_t*)`,
-    /// 0 on success.
     fn _localtime64_s(tm: *mut CrtTm, time: *const i64) -> i32;
 }
 
-/// The local `(hour, minute, second)` for a Unix timestamp.
 fn local_hms(seconds: i64) -> Option<(u32, u32, u32)> {
     let mut tm = CrtTm {
         tm_sec: 0,
@@ -87,9 +70,6 @@ fn local_hms(seconds: i64) -> Option<(u32, u32, u32)> {
         tm_yday: 0,
         tm_isdst: 0,
     };
-    // SAFETY: `tm` is a live, correctly sized `struct tm` and `seconds` is a live
-    // `__time64_t`; `_localtime64_s` writes only into `tm` and reports failure
-    // through its return value instead of panicking.
     let rc = unsafe { _localtime64_s(&mut tm, &seconds) };
     if rc != 0 {
         return None;
@@ -97,11 +77,6 @@ fn local_hms(seconds: i64) -> Option<(u32, u32, u32)> {
     Some((tm.tm_hour as u32, tm.tm_min as u32, tm.tm_sec as u32))
 }
 
-/// The port's single debug log (`go\debuglog.go`'s `logger`).
-///
-/// The handle is opened on construction and appended to; a failed open leaves
-/// the logger inert. `log` and `close` take `&self` because the Go logger is
-/// shared by pointer and mutates under its own mutex.
 pub struct Logger {
     inner: Mutex<Inner>,
 }
@@ -115,9 +90,6 @@ struct Inner {
 }
 
 impl Logger {
-    /// Opens `path` for append (creating it), capped at `cap_bytes` with
-    /// `max_files` rotation slots. A zero cap disables rotation (unbounded), the
-    /// Go tests' `cap 0` case.
     pub fn new(path: impl Into<PathBuf>, cap_bytes: u64, max_files: usize) -> Logger {
         let mut inner = Inner {
             path: path.into(),
@@ -132,7 +104,6 @@ impl Logger {
         }
     }
 
-    /// The production logger: beside the executable, 5 MB x 3.
     pub fn beside_exe() -> Logger {
         Logger::new(
             default_log_path(),
@@ -141,18 +112,14 @@ impl Logger {
         )
     }
 
-    /// The log path.
     pub fn path(&self) -> PathBuf {
         self.inner.lock().expect("logger mutex").path.clone()
     }
 
-    /// The current file's byte size, as the logger tracks it.
     pub fn size(&self) -> u64 {
         self.inner.lock().expect("logger mutex").size
     }
 
-    /// Appends `HH:mm:ss msg` + newline, rotating first when the line would push
-    /// the file past the cap. A closed or never-opened logger is a no-op.
     pub fn log(&self, message: &str) {
         let line = format!("{} {message}\n", timestamp_now());
 
@@ -170,13 +137,11 @@ impl Logger {
         }
     }
 
-    /// Releases the file handle. Rotation hooks are not needed elsewhere.
     pub fn close(&self) {
         let mut inner = self.inner.lock().expect("logger mutex");
         inner.file = None;
     }
 
-    /// `potflix-debug.log.N`.
     pub fn rotated_path(&self, index: usize) -> PathBuf {
         let path = self.inner.lock().expect("logger mutex").path.clone();
         rotated_path_of(&path, index)
@@ -200,9 +165,6 @@ impl Inner {
         }
     }
 
-    /// Shifts `.N-1` -> `.N`, drops the oldest, and starts a fresh file. A single
-    /// slot (`max_files < 2`) has nowhere to rotate to, so it just reopens.
-    /// Failures are ignored, as in Go: a log must never fail the app.
     fn rotate_locked(&mut self) {
         self.file = None;
         if self.max_files < 2 {
@@ -232,7 +194,6 @@ mod tests {
     use super::*;
     use crate::testutil::Scratch;
 
-    /// The `HH:mm:ss` shape, without a regex crate.
     fn assert_hms_prefix(line: &str) {
         let bytes = line.as_bytes();
         assert!(bytes.len() >= 8, "line too short: {line:?}");

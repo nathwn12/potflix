@@ -7,7 +7,6 @@ use metadata_http::cancel::Cancel;
 
 const POLL: Duration = Duration::from_millis(10);
 
-/// A parent scope plus the child scopes derived from it.
 pub(crate) struct CancelLink {
     parent: Cancel,
     children: Arc<Mutex<Vec<Cancel>>>,
@@ -15,7 +14,6 @@ pub(crate) struct CancelLink {
 }
 
 impl CancelLink {
-    /// Starts watching `parent`.
     pub(crate) fn new(parent: &Cancel) -> CancelLink {
         let children: Arc<Mutex<Vec<Cancel>>> = Arc::new(Mutex::new(Vec::new()));
         let done = Arc::new(AtomicBool::new(false));
@@ -45,8 +43,6 @@ impl CancelLink {
         }
     }
 
-    /// Registers `child` so a parent cancel reaches it. A child registered
-    /// after the parent (or the link) is done is cancelled at once.
     pub(crate) fn add(&self, child: Cancel) {
         if self.parent.err().is_some() || self.done.load(Ordering::SeqCst) {
             child.cancel();
@@ -55,7 +51,6 @@ impl CancelLink {
         self.children.lock().unwrap().push(child);
     }
 
-    /// Stops the watcher (all children were cancelled or completed).
     pub(crate) fn finish(&self) {
         self.done.store(true, Ordering::SeqCst);
         self.children.lock().unwrap().clear();

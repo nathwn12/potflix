@@ -30,31 +30,9 @@ fn context_from_path_cases() {
     }
 }
 
-/// A `Season <N>` FOLDER whose number exceeds `i32::MAX` keeps the whole
-/// number, exactly as Go does.
-///
-/// Go's season-folder pattern is `^Season\s*(\d+)$` -- the digit run is
-/// UNBOUNDED (`go\internal\metadata\context.go:21`) -- and `ContextFromPath`
-/// reads it with `atoi` (`go\internal\metadata\context.go:127`), which is
-/// `strconv.Atoi` (`go\internal\metadata\parse.go:200`) onto a 64-bit `int`.
-/// `Query.Season` is likewise `int` (`go\internal\metadata\types.go:27`), so the
-/// value survives to `ResolveQuery`'s query -- and `Absolute` stays false
-/// because the season is non-zero (`go\internal\metadata\context.go:227`).
-///
-/// Verified against the frozen reference: a `go test` harness over an untouched
-/// copy of `go\` prints `ContextFromPath("2SERIES\Show\Season 2147483648\
-/// 01.mkv") = ("Show", 2147483648)` and `ResolveQuery(01.mkv, ...) = kind=1
-/// title="Show" season=2147483648 episode=1 absolute=false` (the drive-less
-/// spelling exercises the same pass: neither tree needs a volume component).
-///
-/// The port parsed that capture into `i32`, so `parse()` failed and the number
-/// collapsed to 0 -- which ALSO flipped `Absolute` to true. Values above
-/// `i64::MAX` clamp the way Go's dropped `ErrRange` clamps
-/// (`strconv.ParseInt` returns `MaxInt64`).
 #[test]
 fn season_folder_above_i32_max_matches_go() {
     const PATH: &str = r"2SERIES\Show\Season 2147483648\01.mkv";
-    // Go prints these with `%d`; the reference values are quoted above.
     const GO_SEASON: &str = "2147483648";
     const GO_CLAMPED: &str = "9223372036854775807";
 
@@ -85,7 +63,6 @@ fn season_folder_above_i32_max_matches_go() {
         q.absolute
     );
 
-    // Above i64::MAX Go's dropped ErrRange clamps to MaxInt64, never 0.
     let over = r"2SERIES\Show\Season 99999999999999999999\01.mkv";
     let (show, season) = context_from_path(over);
     assert_eq!(show, "Show", "ContextFromPath({over:?}) show");
@@ -98,7 +75,6 @@ fn season_folder_above_i32_max_matches_go() {
 
 #[test]
 fn resolve_query_cases() {
-    // bare number takes folder show
     let got = resolve_query("01.mkv", ZENTARO_PATH);
     let want = Query {
         kind: Kind::SERIES,
@@ -109,7 +85,6 @@ fn resolve_query_cases() {
     };
     assert_eq!(got, want, "ResolveQuery(01.mkv, zentaro)");
 
-    // extra filename stays unknown
     let got = resolve_query(
         "Deleted Scenes.mkv",
         r"M:\1ARCHIVE\Show\Extras\Deleted Scenes.mkv",
@@ -120,7 +95,6 @@ fn resolve_query_cases() {
         "ResolveQuery(Deleted Scenes.mkv, extras path) = {got:?}"
     );
 
-    // mr harbor filename and path
     let got = resolve_query(MR_HARBOR_FILE, MR_HARBOR_PATH);
     let want = Query {
         kind: Kind::SERIES,
@@ -150,7 +124,6 @@ fn resolve_query_cases() {
         "ResolveQuery(1.mkv, deleted-scenes)"
     );
 
-    // short season leaf fills season
     let got = resolve_query("05.mkv", r"M:\2FILMS\Show\S02\05.mkv");
     let want = Query {
         kind: Kind::SERIES,
@@ -161,7 +134,6 @@ fn resolve_query_cases() {
     };
     assert_eq!(got, want, "ResolveQuery(05.mkv, S02 path)");
 
-    // bonus phrase folder stays unknown; the show above the leaf still resolves
     for leaf in ["Making Of", "Gag Reel", "Behind the Story", "TV Spots"] {
         let path = format!(r"M:\1ARCHIVE\Show\{leaf}\01.mkv");
         let got = resolve_query("01.mkv", &path);

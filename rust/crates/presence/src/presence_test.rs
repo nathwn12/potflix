@@ -8,7 +8,6 @@ use crate::{
     trim_word, with_state_time,
 };
 
-/// One poll of the transition matrix.
 struct Sample {
     title: &'static str,
     status: PlayStatus,
@@ -16,7 +15,6 @@ struct Sample {
     now: i64,
 }
 
-/// One expectation: `tag` is `""` for no emit.
 #[derive(Clone, Copy)]
 struct Want {
     tag: &'static str,
@@ -56,9 +54,6 @@ fn stop_w() -> Want {
     }
 }
 
-/// Reproduces the contract's `decision ...` log line (events.go's
-/// `eventDecision` shape). The tracker itself does not log; this is the test's
-/// rendering of each poll, so the matrix produces a readable decision log.
 fn decision_line(s: &Sample, a: Option<&Action>) -> String {
     match a {
         None => format!(
@@ -82,8 +77,6 @@ fn decision_line(s: &Sample, a: Option<&Action>) -> String {
     }
 }
 
-/// Runs one sequence and reports every mismatch (Go's `t.Errorf` + `continue`),
-/// with the decision log attached.
 fn run_sequence(name: &str, samples: &[Sample], wants: &[Want]) {
     assert_eq!(
         samples.len(),
@@ -512,8 +505,6 @@ fn run_debounce() {
     );
 }
 
-/// F2: the trailing-edge debounce runs on the monotonic clock too, so a backward
-/// wall-clock step cannot strand a held seek until the wall clock catches up.
 #[test]
 fn run_debounce_backward_clock_step() {
     const X: &str = "X - PotPlayer";
@@ -609,16 +600,10 @@ fn with_state_time_cases() {
     assert!(n <= 128, "state length {n} exceeds the 128 limit: {got:?}");
 }
 
-/// `String.length()`: UTF-16 code units, the unit the Java-exact
-/// `titleclean::trunc` limit is measured in.
 fn java_units(s: &str) -> usize {
     s.encode_utf16().count()
 }
 
-/// F3: the paused marker must never be truncated. A 120-unit context plus the
-/// 9-unit " · Paused" marker is 129 units; the old concatenate-then-truncate
-/// rendered the state as "... - Paus...". The budgeted context keeps the marker
-/// whole and the total within 128.
 #[test]
 fn paused_marker_survives_context_cap() {
     let ctx = "x".repeat(120);
@@ -996,10 +981,6 @@ fn build_activity_resolved_rich() {
     );
 }
 
-/// Discord rejects `large_image` longer than 300 chars (`code=4000`), which a
-/// Kitsu-signed Backblaze URL can exceed. The composer must omit the
-/// over-budget image entirely (no branded fallback), never truncate it (a cut
-/// signed URL is a broken link) and never emit the oversized field.
 #[test]
 fn large_image_over_300_is_omitted() {
     const TV_RAW: &str = "Show.S01E02.Pilot.1080p.mkv - PotPlayer";
@@ -1143,10 +1124,6 @@ fn trim_word_cases() {
     assert_eq!(trim_word("", 128), "", "trim_word empty");
 }
 
-/// The punctuation rule every truncated card line owes: an ellipsis-terminated
-/// cut ends on a word character (never `,` `;` `:` `-` `–` `—` `·` or blank),
-/// and the cut lands on a word boundary (the source resumes at whitespace, at
-/// a stripped cut mark, or not at all).
 fn assert_clean_cut(full: &str, got: &str) {
     assert!(
         got.ends_with('\u{2026}'),
@@ -1173,8 +1150,6 @@ fn assert_clean_cut(full: &str, got: &str) {
     );
 }
 
-/// A truncated `trim_word` line strips the cut punctuation too: `word, next`
-/// cut at the space ends `word…`, never `word,…`.
 #[test]
 fn trim_word_strips_cut_punctuation() {
     let s = format!("{}stop, {}", "filler ".repeat(20), "rest ".repeat(20));
@@ -1184,8 +1159,6 @@ fn trim_word_strips_cut_punctuation() {
     assert_eq!(got, want, "trim_word cut");
 }
 
-/// Owner mapping: the movie body is title/playback; the synopsis is tooltip
-/// only.
 #[test]
 fn movie_default_state_skips_synopsis() {
     const MOVIE_RAW: &str = "Dragon.Ball.Movie.1990.1080p.mkv - PotPlayer";
@@ -1219,9 +1192,6 @@ fn movie_default_state_skips_synopsis() {
     assert_eq!(got.large_text, "", "no synopsis on the Discord wire");
 }
 
-/// T4: the default series state is the synopsis line (tag plus synopsis when
-/// no `SxxExx` code is known): the synopsis no longer stays off the card.
-/// The tooltip keeps the whole note.
 #[test]
 fn series_default_state_is_code_plus_episode() {
     const TV_RAW: &str = "Show.S02E04.Episode.1080p.mkv - PotPlayer";
@@ -1268,11 +1238,6 @@ fn series_default_state_is_code_plus_episode() {
     assert_eq!(got.name, "Show", "header = the series title");
 }
 
-/// The owner's RPC contract for the two representative cases: MOVIE header is
-/// the movie title over `<year> · <genres>` + runtime; EPISODE header is the
-/// series title over `SxxEyy · Episode`; Watching on the wire; artwork
-/// preserved; no icon assets anywhere; the work synopsis only in the artwork
-/// tooltip, capped and explicitly ellipsized, episode prose nowhere.
 #[test]
 fn media_rpc_contract_movie_and_episode() {
     const MOVIE_RAW: &str = "Dune.Part.Two.2024.1080p.mkv - PotPlayer";
@@ -1348,7 +1313,6 @@ fn media_rpc_contract_movie_and_episode() {
     );
 }
 
-/// line ends on a whole word with U+2026, never mid-word with no terminator.
 #[test]
 fn movie_tooltip_stays_empty_even_for_an_overlong_synopsis() {
     const MOVIE_RAW: &str = "Movie.mkv - PotPlayer";
@@ -1600,10 +1564,6 @@ fn build_activity_resolved_buttons() {
     );
 }
 
-/// The clean-card proof: no buttons on any card. The legacy filename-only
-/// builder keeps its pristine no-icon shape (it is not the shipped path); the
-/// per-kind composer carries the registered logo asset plus the Playing/Paused
-/// status text in the small slot, and the timer anchors stay intact.
 #[test]
 fn pristine_card_no_icons_no_buttons() {
     const TV_RAW: &str = "Show.S01E02.Pilot.1080p.mkv - PotPlayer";
@@ -1747,8 +1707,6 @@ fn smart_trim_synopsis_word_ellipsis() {
     );
 }
 
-/// No boundary anywhere (single token, no spaces): the tail still signals the
-/// cut with a single trailing U+2026 within budget, never a silent hard cut.
 #[test]
 fn smart_trim_synopsis_nospace_ellipsis() {
     let s = "y".repeat(300);
@@ -1813,9 +1771,6 @@ fn idle_card_budget() {
     );
 }
 
-/// The synopsis-bearing State line (the explicit Synopsis preset) trims the
-/// longest note well below its tooltip: the same synopsis fills the 128-unit
-/// tooltip but lands on the card state inside the 72-unit budget.
 #[test]
 fn synopsis_before_after_longest() {
     const MOVIE_RAW: &str = "Dune.Part.Two.2024.1080p.mkv - PotPlayer";
@@ -1864,9 +1819,6 @@ fn synopsis_before_after_longest() {
     );
 }
 
-/// The explicit Synopsis preset keeps the series State line within the
-/// 72-unit [`STATE_SYNOPSIS_BUDGET`] in running and paused shapes. Movie State
-/// is runtime-only under every preset, so its prefix is the runtime alone.
 #[test]
 fn synopsis_state_budget_72() {
     const TV_RAW: &str = "Show.S01E02.Pilot.1080p.mkv - PotPlayer";
@@ -1988,9 +1940,6 @@ fn synopsis_state_budget_72() {
     );
 }
 
-/// The explicit Synopsis preset trims the series State line to the 72-unit
-/// budget. The Discord hover slot is empty on every lane: the full synopsis
-/// lives in Potflix's own local hover/focus panel, never in `large_text`.
 #[test]
 fn synopsis_state_trims_series_and_wire_tooltip_is_empty() {
     const TV_RAW: &str = "Show.S01E02.Pilot.1080p.mkv - PotPlayer";
@@ -2109,8 +2058,6 @@ fn synopsis_state_trims_series_and_wire_tooltip_is_empty() {
     );
 }
 
-/// Proves LargeText no longer duplicates the series title (name, already the card
-/// header) when a synopsis exists.
 #[test]
 fn wire_hover_slot_never_duplicates_the_header() {
     const TV_RAW: &str = "Show.S01E02.Pilot.1080p.mkv - PotPlayer";
@@ -2144,8 +2091,6 @@ fn wire_hover_slot_never_duplicates_the_header() {
     assert_eq!(got.large_text, "", "no synopsis on the Discord wire");
 }
 
-/// Without a synopsis the artwork tooltip is omitted (no title fallback): the
-/// tooltip slot is the synopsis channel only. The idle card carries no assets.
 #[test]
 fn hover_tooltip_fallback_without_synopsis() {
     const TV_RAW: &str = "Show.S01E02.Pilot.1080p.mkv - PotPlayer";
@@ -2196,9 +2141,6 @@ fn hover_tooltip_fallback_without_synopsis() {
     assert_eq!(idle.large_image, "", "idle card carries no branded artwork");
 }
 
-/// A signed 396-char Kitsu-style URL that no backfill replaced is omitted: over
-/// Discord's 300-char `large_image` budget, dropped whole (never truncated,
-/// never replaced by the branded mark).
 #[test]
 fn unreplaced_signed_artwork_is_omitted() {
     const TV_RAW: &str = "Show.S01E02.Pilot.1080p.mkv - PotPlayer";
@@ -2227,14 +2169,6 @@ fn unreplaced_signed_artwork_is_omitted() {
     assert_eq!(got.large_image, "", "over-budget signed artwork");
 }
 
-/// T1: the one `SxxExx` formatter. Season+number renders `S01E02`; an
-/// absolute-only episode renders `E02` and never fabricates a season -- and a
-/// season-0 number never grows one either: the AniList absolute shape
-/// `(season 0, number = absolute)` renders `E05`, not `S00E05`. When the two
-/// numbers disagree (`season 0, number != absolute`) the absolute number wins
-/// (`E05` for `(0, 7, 5)`). A tag
-/// already matching `SxxExx` passes through; a missing number omits
-/// the code.
 #[test]
 fn episode_code_formatter() {
     use crate::episode_code;
@@ -2310,8 +2244,6 @@ fn episode_code_formatter() {
     );
 }
 
-/// Owner mapping: the header is the series title; the episode code and title
-/// live together on the state line, and no body line repeats the header.
 #[test]
 fn series_default_details_show_plus_code() {
     const TV_RAW: &str = "Show.S01E02.Confrontation.1080p.mkv - PotPlayer";
@@ -2357,9 +2289,6 @@ fn series_default_details_show_plus_code() {
     assert!(n <= 128, "header length {n} exceeds 128: {:?}", got.name);
 }
 
-/// Owner mapping: the header is the series title, falling back to the clean
-/// filename title when the lookup misses, and truncating at 128. The episode
-/// title and code never appear in the header, and line 1 blanks.
 #[test]
 fn series_default_details_fallbacks_and_truncation() {
     const TV_RAW: &str = "Show.S01E02.Confrontation.1080p.mkv - PotPlayer";
@@ -2422,9 +2351,6 @@ fn series_default_details_fallbacks_and_truncation() {
     );
 }
 
-/// Unresolved `Show.S01E02.1080p.mkv` (no episode title, spaced tag `S1 E2`):
-/// the header is the show title (and line 1 blanks); the state line carries the
-/// tag alone.
 #[test]
 fn series_default_details_skips_spaced_tag() {
     const RAW: &str = "Show.S01E02.1080p.mkv - PotPlayer";
@@ -2469,9 +2395,6 @@ fn series_default_details_skips_spaced_tag() {
     );
 }
 
-/// T4: series default state is the synopsis line (`SxxExx` code plus the
-/// synopsis, the synopsis-preset shape), keeps the paused marker, and the
-/// synopsis preset keeps its `-` join. Details stays the episode title.
 #[test]
 fn series_default_state_prefers_episode_title() {
     const TV_RAW: &str = "Show.S01E02.Confrontation.1080p.mkv - PotPlayer";
@@ -2524,9 +2447,6 @@ fn series_default_state_prefers_episode_title() {
     );
 }
 
-/// The retired `episode` preset still renders the episode title alone for old
-/// in-flight specs (it is byte-identical to the default) -- the `S01E02 · Title`
-/// code prefix is gone. Without a canonical title it keeps the default line.
 #[test]
 fn episode_preset_is_title_only() {
     const TV_RAW: &str = "Show.S01E02.Confrontation.1080p.mkv - PotPlayer";
@@ -2576,8 +2496,6 @@ fn episode_preset_is_title_only() {
     );
 }
 
-/// T1: absolute-only renders `E02`, a number-less special omits the code, and
-/// a movie card ignores episode-code data entirely.
 #[test]
 fn absolute_special_and_movie_code_shapes() {
     const TV_RAW: &str = "Show.S01E02.Confrontation.1080p.mkv - PotPlayer";
@@ -2637,11 +2555,6 @@ fn absolute_special_and_movie_code_shapes() {
     assert_eq!(got.large_text, "", "movie tooltip empty without a synopsis");
 }
 
-/// T4 (red first): the series default State is the synopsis line -- the
-/// `SxxExx` code plus the synopsis (the synopsis-preset shape) -- while the
-/// header carries the show and line 1 blanks. The code appears once, in the
-/// state only. Without a synopsis the line falls to the tag, then the
-/// clean title; it never carries the episode title twice.
 #[test]
 fn series_default_state_carries_code_plus_title() {
     const TV_RAW: &str = "Death.Note.S01E03.Dealings.1080p.mkv - PotPlayer";
@@ -2856,8 +2769,6 @@ fn series_default_state_carries_code_plus_title() {
     assert_eq!(card.state, "", "minimal stays empty");
 }
 
-/// Owner mapping: movie details is year/genres, never the synopsis (which
-/// is tooltip-only).
 #[test]
 fn movie_t5a_details_is_synopsis_never_title() {
     const MOVIE_RAW: &str = "Dune.Part.Two.2024.1080p.mkv - PotPlayer";
@@ -3024,9 +2935,6 @@ fn movie_t5a_details_fallbacks_skip_missing_never_title() {
     );
 }
 
-/// The movie default puts identity on line 1 and playback on line 2:
-/// `<year> · <genres>` over the runtime alone, never the synopsis (which is
-/// tooltip-only) and never the title repeated on line 2.
 #[test]
 fn movie_default_details_and_state_never_repeat() {
     const MOVIE_RAW: &str = "Dune.Part.Two.2024.1080p.mkv - PotPlayer";
@@ -3297,11 +3205,6 @@ fn movie_t5a_tv_t4_unchanged() {
     );
 }
 
-/// Owner regression (2026-10-28): the Discord header must read exactly
-/// `Watching <media title>` -- the movie title for a film, the series title for
-/// an episode -- and never `Watching Potflix`. The episode keeps
-/// `SxxEyy · Episode Title` as its secondary state, and no body line repeats
-/// the header (the composer's existing no-repeat invariant).
 #[test]
 fn activity_header_is_the_media_title_never_the_app_name() {
     const MOVIE_RAW: &str = "Dune.Part.Two.2024.1080p.mkv - PotPlayer";
@@ -3380,8 +3283,6 @@ fn activity_header_is_the_media_title_never_the_app_name() {
     );
 }
 
-/// One best card, movie leg: details is `<year> · <genres>` and carries no
-/// title; state is the runtime alone.
 #[test]
 fn movie_card_is_year_and_genres_over_runtime() {
     const MOVIE_RAW: &str = "Dune.Part.Two.2024.1080p.mkv - PotPlayer";
@@ -3419,8 +3320,6 @@ fn movie_card_is_year_and_genres_over_runtime() {
     );
 }
 
-/// A long genre list never reaches a movie line: genres are excluded from
-/// every card line, so budget trimming never runs for movies.
 #[test]
 fn movie_genres_never_reach_details_even_over_budget() {
     const MOVIE_RAW: &str = "Movie.2019.1080p.mkv - PotPlayer";
@@ -3469,8 +3368,6 @@ fn movie_genres_never_reach_details_even_over_budget() {
     }
 }
 
-/// One best card, series leg: details stays EMPTY (the header carries the
-/// series); over budget the episode title drops whole before the code.
 #[test]
 fn series_card_keeps_code_and_drops_title_over_budget() {
     const TV_RAW: &str = "Show.S01E02.1080p.mkv - PotPlayer";
@@ -3507,9 +3404,6 @@ fn series_card_keeps_code_and_drops_title_over_budget() {
     );
 }
 
-/// Paused keeps the `· Paused` marker on the runtime (movie) or episode (TV)
-/// line, and no timestamps ride at all. A movie with no runtime has no line to
-/// carry a marker, so both body lines stay empty.
 #[test]
 fn paused_marks_last_populated_line_without_timestamps() {
     let paused = Action {
@@ -3572,8 +3466,6 @@ fn paused_marks_last_populated_line_without_timestamps() {
     }
 }
 
-/// UNKNOWN: the cleaned title plus the parsed code if any; no art, no prose,
-/// no timestamps.
 #[test]
 fn unknown_card_is_title_and_code_only() {
     let run_act = Action {
@@ -3624,8 +3516,6 @@ fn unknown_card_is_title_and_code_only() {
     assert!(!got.name.is_empty(), "the cleaned title survives");
 }
 
-/// The Discord hover slot is empty on every lane and for every synopsis shape:
-/// work-level, episode-pinned, short or long. The full note stays local.
 #[test]
 fn wire_hover_slot_is_empty_for_every_synopsis_shape() {
     const MOVIE_RAW: &str = "Dune.Part.Two.2024.1080p.mkv - PotPlayer";

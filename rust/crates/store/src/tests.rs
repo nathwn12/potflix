@@ -4,11 +4,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::thread;
 
-/// Temp directories are named for the session that created them and remove
-/// themselves (the live store handle shares with delete, so that always works).
 const TEMP_PREFIX: &str = "pflxstore-ses_eceb4be7dffeRcOAPnHvDSq5Ed";
 
-/// A temp directory that removes itself, whatever the test did to it.
 struct TempDir {
     dir: PathBuf,
 }
@@ -46,7 +43,6 @@ fn test_value(i: usize) -> Vec<u8> {
     format!("value-{i:04}-payload!!").into_bytes()
 }
 
-/// Opens a store in a fresh temp dir; the dir and the store clean up themselves.
 fn open_test(name: &str, opts: Options) -> (Db, TempDir, PathBuf) {
     let dir = TempDir::new();
     let path = dir.join(name);
@@ -54,9 +50,6 @@ fn open_test(name: &str, opts: Options) -> (Db, TempDir, PathBuf) {
     (db, dir, path)
 }
 
-/// Parses the file's frames from the locked format and returns the file offset
-/// after each complete frame. Deliberately a second, independent reading of the
-/// format, so a bug in replay does not also become the test's expectation.
 fn frame_ends(path: &Path) -> Vec<u64> {
     let raw = fs::read(path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
     assert!(
@@ -103,7 +96,7 @@ fn file_size(path: &Path) -> u64 {
 fn dump(db: &Db) -> Map<Vec<u8>, Vec<u8>> {
     let mut out = Map::new();
     db.for_each(|k, v| {
-        out.insert(k.to_vec(), v.to_vec()); // non-empty Vec, so an empty value compares equal
+        out.insert(k.to_vec(), v.to_vec());
         true
     })
     .expect("for_each");
@@ -209,7 +202,7 @@ fn reopen_snapshot_and_delta() {
         want.insert(test_key(i), test_value(i));
     }
     db.commit().expect("Commit");
-    let before = db.stats(); // snapshot boundary, then a delta on top of it
+    let before = db.stats();
     db.compact().expect("Compact");
     assert_eq!(
         db.stats().compactions,
@@ -312,7 +305,7 @@ fn torn_tail_repair() {
 #[test]
 fn corrupt_frame_drops_rest() {
     const RECORDS: usize = 20;
-    const DAMAGED: usize = 4; // zero-based frame index
+    const DAMAGED: usize = 4;
 
     let dir = TempDir::new();
     let path = dir.join("index.pflx");
@@ -330,7 +323,7 @@ fn corrupt_frame_drops_rest() {
     if DAMAGED > 0 {
         payload_start = ends[DAMAGED - 1] as usize;
     }
-    payload_start += 9; // frame header: tag + payloadLen + crc
+    payload_start += 9;
     raw[payload_start] ^= 0x40;
     fs::write(&path, &raw).expect("write");
 
@@ -422,7 +415,7 @@ fn compaction() {
         .expect("Open");
 
         const CHURN: usize = 5000;
-        const LIVE: usize = 400; // every key is rewritten ~12 times
+        const LIVE: usize = 400;
         let mut want: Map<Vec<u8>, Vec<u8>> = Map::new();
         for i in 0..CHURN {
             let k = test_key(i % LIVE);
@@ -700,8 +693,6 @@ fn compaction_and_removal_with_shared_open() {
     let _ = reopened.close();
 }
 
-/// The records the Go generator wrote: `k4` was put then tombstoned, `k2` was
-/// overwritten, `k5` holds a zero-length value.
 const GO_FIXTURE_RECORDS: [(&str, &str); 4] =
     [("k1", "v1"), ("k2", "v2"), ("k3", "v3"), ("k5", "")];
 
@@ -714,8 +705,6 @@ fn fixture(name: &str) -> PathBuf {
         .join(name)
 }
 
-/// Opens a Go-written fixture and returns its records as `(key, value)` pairs in
-/// sorted key order -- the same shape the Go generator printed.
 fn fixture_records(path: &Path) -> Vec<(String, String)> {
     let db = open(path, Options::default()).expect("open the Go-written fixture");
     let mut pairs = Vec::new();
@@ -784,10 +773,6 @@ fn go_written_fixtures_carry_the_locked_header() {
     }
 }
 
-/// The strongest form of the gate: the same operations, from this crate, must
-/// produce the SAME BYTES as the Go implementation -- both the append-log shape
-/// (tombstone and overwrite frames included) and the compacted shape (sorted
-/// put frames only).
 #[test]
 fn rust_reproduces_the_go_written_bytes() {
     fn ops(db: &Db) {
@@ -834,10 +819,6 @@ fn rust_reproduces_the_go_written_bytes() {
     );
 }
 
-/// Extra, non-committed signal: the REAL Go-written multi-MB store at
-/// `%LOCALAPPDATA%\Potflix\meta.idx`. Read-only -- it never opens the store for
-/// append and never truncates. `cargo test -p store --release -- --ignored
-/// --nocapture meta_idx_probe`.
 #[test]
 #[ignore = "reads the owner's real cache read-only; run explicitly with --ignored"]
 fn meta_idx_probe() {

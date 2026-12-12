@@ -12,27 +12,20 @@ use crate::artwork::{cap_synopsis, strip_html};
 use crate::serdeutil::null_default;
 use crate::urlutil::query_escape;
 
-/// The provider's default host.
 pub const KITSU_DEFAULT_BASE: &str = "https://kitsu.io/api/edge";
 
-/// Kitsu's JSON:API answers `406 Not Acceptable` unless the request carries
-/// this `Accept` (sent via [`HttpClient::get_with_accept`]).
 const KITSU_ACCEPT: &str = "application/vnd.api+json";
 
-/// How many search candidates one lookup ranks.
 const KITSU_SEARCH_LIMIT: u32 = 10;
 
-/// The one episode page's size (Kitsu's page maximum is 20).
 const KITSU_EPISODE_LIMIT: u32 = 20;
 
-/// `kitsuSource`.
 pub struct KitsuSource {
     base: String,
     client: HttpClient,
 }
 
 impl KitsuSource {
-    /// A source pointed at `base` (`""` means [`KITSU_DEFAULT_BASE`]).
     pub fn new(base: impl Into<String>, client: HttpClient) -> KitsuSource {
         KitsuSource {
             base: base.into(),
@@ -83,7 +76,6 @@ struct KitsuAnimeAttrs {
     slug: String,
     #[serde(rename = "canonicalTitle", default, deserialize_with = "null_default")]
     canonical_title: String,
-    /// `TV`, `movie`, `OVA`, `ONA`, `special`, `music`: the entry's own form.
     #[serde(default, deserialize_with = "null_default")]
     subtype: String,
     #[serde(default)]
@@ -144,11 +136,6 @@ struct KitsuEpisodesResp {
     data: Vec<KitsuEpisodeEntry>,
 }
 
-/// The entry's display title: English wins (`en`), the canonical title rides
-/// second, romaji (`en_jp`) is the last resort. Returns the display title
-/// plus every non-empty spelling for alias-aware matching, so a romaji query
-/// still finds the English-titled main series instead of a romaji-named
-/// special.
 fn display_and_aliases(attrs: &KitsuAnimeAttrs) -> (String, Vec<String>) {
     let canonical = attrs.canonical_title.trim();
     let en = attrs
@@ -177,10 +164,6 @@ fn display_and_aliases(attrs: &KitsuAnimeAttrs) -> (String, Vec<String>) {
     (display, aliases)
 }
 
-/// `kitsuPoster`: the documented `original` is the full-size image, so it
-/// wins when present and usable. Live Kitsu originals are often signed
-/// Backblaze URLs that no Discord card can carry; there the resized `large`
-/// is the largest USABLE variant and wins instead.
 fn kitsu_poster(poster: Option<&KitsuPoster>) -> String {
     let Some(poster) = poster else {
         return String::new();
@@ -218,9 +201,6 @@ fn build_episode(attrs: &KitsuEpisodeAttrs) -> Option<Episode> {
 }
 
 impl KitsuSource {
-    /// The `/anime?filter[text]` rows for `title`, ONE request, in the
-    /// provider's own relevance order. Rows without an id, attributes or a
-    /// title are dropped.
     fn search_rows(
         &self,
         cancel: &Cancel,
@@ -259,10 +239,6 @@ impl KitsuSource {
         Ok(rows)
     }
 
-    /// One validated search pick: the title-ranked best, with a known query
-    /// year preferring any challenger that both carries it and fully covers
-    /// the query title. `Ok(None)` is a definitive miss. Year never gates:
-    /// it may only ride along as a display field.
     fn pick(
         &self,
         cancel: &Cancel,
@@ -301,8 +277,6 @@ impl KitsuSource {
         Ok(rows.get(take).cloned())
     }
 
-    /// The one episode page holding the requested Number (the first page when
-    /// the query carries none). Native numbering is kept verbatim.
     fn episodes(&self, cancel: &Cancel, id: &str, want: i32) -> Result<Vec<Episode>, Error> {
         let offset = if want > 0 {
             (want - 1) as u32 / KITSU_EPISODE_LIMIT * KITSU_EPISODE_LIMIT
@@ -342,9 +316,6 @@ impl crate::resolver::Source for KitsuSource {
         crate::resolver::SearchPath::Anime
     }
 
-    /// `Find`: series only (movies never reach the anime legs through the
-    /// resolver, and a series-only source self-gates a ruled-out kind before
-    /// touching the wire).
     fn find(&self, cancel: &Cancel, q: &Query) -> Result<Option<Media>, Error> {
         if q.kind == Kind::MOVIE || q.title.is_empty() {
             return Ok(None);
@@ -362,11 +333,6 @@ impl crate::resolver::Source for KitsuSource {
         Ok(Some(media))
     }
 
-    /// The manual search's rows: the same ONE `/anime?filter[text]` request,
-    /// each entry whose title clears the matcher's floor as its own pickable
-    /// row, with an EMPTY episode table (no episode page is fetched). The
-    /// entry's own `subtype` decides the kind: `movie` is a movie, everything
-    /// else a series.
     fn find_all(&self, cancel: &Cancel, q: &Query) -> Result<Vec<Media>, Error> {
         if q.title.is_empty() {
             return Ok(Vec::new());
@@ -400,9 +366,6 @@ impl crate::resolver::Source for KitsuSource {
     }
 }
 
-/// The candidate-ready [`Media`] for one Kitsu entry: identity, year, cover,
-/// length and page URL, with the kind the caller derives from `subtype`. The
-/// episode table is the caller's to fill.
 fn kitsu_media(anime: &KitsuAnime, attrs: &KitsuAnimeAttrs, title: String, kind: Kind) -> Media {
     Media {
         source: "kitsu".to_string(),

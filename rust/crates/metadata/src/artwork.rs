@@ -1,13 +1,5 @@
-/// `maxSynopsisUnits` caps a synopsis at 128 UTF-16 code units (Discord's
-/// asset-text cap, so the LargeText hover tooltip carries the short synopsis
-/// whole); `cap_synopsis` backs off to a word/sentence boundary so the card
-/// never shows a cut-off word. The unit is the UTF-16 code unit -- Discord's
-/// asset-text cap and every presence slot budget (`NAME`/`DETAILS`/`STATE`/
-/// `LARGE_TEXT_BUDGET` in the presence crate) use the same unit.
 pub const MAX_SYNOPSIS_UNITS: usize = 128;
 
-/// `firstNonEmpty`: the first string that is non-empty after trimming
-/// whitespace, or `""` when all are blank.
 pub fn first_non_empty(candidates: &[&str]) -> String {
     for candidate in candidates {
         let trimmed = candidate.trim();
@@ -18,9 +10,6 @@ pub fn first_non_empty(candidates: &[&str]) -> String {
     String::new()
 }
 
-/// `htmlEntities` decodes the entities providers emit in summaries, in the
-/// Replacer's order (`&amp;` is applied before `&lt;`, so an escaped entity
-/// survives as text).
 const HTML_ENTITIES: [(&str, &str); 6] = [
     ("&nbsp;", " "),
     ("&amp;", "&"),
@@ -30,13 +19,6 @@ const HTML_ENTITIES: [(&str, &str); 6] = [
     ("&gt;", ">"),
 ];
 
-/// `stripHTML` drops `<tags>` (each replaced with one space so words on either
-/// side never join), decodes the common entities, collapses all whitespace runs
-/// (including newlines) to single spaces, and trims.
-///
-/// Entity decoding runs AFTER tag stripping, so literal `&lt;p&gt;` text
-/// survives as `<p>`; a bare `<` with no following `>` is literal text, not a
-/// tag (a bare "a < b" comparison).
 pub fn strip_html(s: &str) -> String {
     if s.trim().is_empty() {
         return String::new();
@@ -71,15 +53,6 @@ pub fn strip_html(s: &str) -> String {
     decoded.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// `capSynopsis` trims `s` to ~[`MAX_SYNOPSIS_UNITS`] UTF-16 code units,
-/// preferring to end at the last sentence boundary (`.` `!` `?` followed by a
-/// space or the end) in the back half, else at the last word boundary past the
-/// halfway mark, else hard at the cap. Input at or under the cap is returned
-/// trimmed as-is.
-///
-/// Named reading: Go's `unicode.IsSpace` is read as Rust's `char::is_whitespace`
-/// (the `White_Space` property); the two differ only for the U+200B-family
-/// zero-width characters no synopsis carries.
 pub fn cap_synopsis(s: &str) -> String {
     let s = s.trim();
     if s.encode_utf16().count() <= MAX_SYNOPSIS_UNITS {

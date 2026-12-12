@@ -1,11 +1,7 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-/// The oldest instant `SystemTime` represents on every supported platform:
-/// Windows' FILETIME epoch, 1601-01-01T00:00:00Z.
 const MIN_REPRESENTABLE_SECS: i64 = -11_644_473_600;
 
-/// The instant a `checkedAt` string names, or `None` when it is not RFC3339 UTC
-/// text (which includes the empty string a Rust-written positive record omits).
 pub fn parse_rfc3339(s: &str) -> Option<SystemTime> {
     let bytes = s.as_bytes();
     if bytes.len() < 20 || bytes[4] != b'-' || bytes[7] != b'-' || bytes[10] != b'T' {
@@ -65,7 +61,6 @@ pub fn parse_rfc3339(s: &str) -> Option<SystemTime> {
     base.checked_add(Duration::from_nanos(u64::from(nanos)))
 }
 
-/// `time.RFC3339Nano` for a UTC instant.
 pub fn format_rfc3339(at: SystemTime) -> String {
     let (secs, nanos) = match at.duration_since(UNIX_EPOCH) {
         Ok(d) => (d.as_secs() as i64, d.subsec_nanos()),
@@ -97,7 +92,6 @@ pub fn format_rfc3339(at: SystemTime) -> String {
     }
 }
 
-/// `time.Now().UTC()` as its RFC3339Nano text.
 pub fn now_rfc3339() -> String {
     format_rfc3339(SystemTime::now())
 }
@@ -113,7 +107,6 @@ fn ascii_digits(bytes: &[u8]) -> Option<i64> {
     Some(value)
 }
 
-/// Days from 1970-01-01 for a proleptic Gregorian date.
 fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     let year = if month <= 2 { year - 1 } else { year };
     let era = if year >= 0 { year } else { year - 399 } / 400;
@@ -124,7 +117,6 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     era * 146_097 + day_of_era - 719_468
 }
 
-/// The proleptic Gregorian date for days from 1970-01-01.
 fn civil_from_days(days: i64) -> (i64, i64, i64) {
     let days = days + 719_468;
     let era = if days >= 0 { days } else { days - 146_096 } / 146_097;

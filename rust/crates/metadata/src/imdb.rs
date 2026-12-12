@@ -17,32 +17,19 @@ use crate::artwork::{cap_synopsis, strip_html};
 use crate::resolver::SearchPath;
 use crate::serdeutil::null_default;
 
-/// The provider's default host (GraphQL endpoint is the host root).
 pub const IMDB_DEFAULT_BASE: &str = "https://api.graphql.imdb.com";
 
-/// IMDb's browser headers: CloudFront 403s the shared metadata UA without
-/// them (measured 2026-11-02: default UA -> 403, browser UA + Origin +
-/// Referer -> 200). Read-only search, no credentials.
 pub const IMDB_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
 const IMDB_ORIGIN: &str = "https://www.imdb.com";
 const IMDB_REFERER: &str = "https://www.imdb.com/";
 
-/// The read-only search query. `titleType` is requested in both common
-/// shapes (`text` and `id`) so the kind mapping survives a server-side
-/// rename; the parser accepts either. `options:{searchTerm:}` is required:
-/// a bare `searchTerm:` arg fails GraphQL validation.
 pub const IMDB_QUERY: &str = "query ($search: String!) { mainSearch(first: 10, options: {searchTerm: $search}) { edges { node { entity { __typename ... on Title { id titleText { text } titleType { id text } releaseYear { year } plot { plotText { plainText } } primaryImage { url } runtime { seconds } genres { genres { text } } } } } } } }";
 
-/// The POST transport for IMDb: `http.go`'s idempotent wire shape with the
-/// browser headers CloudFront requires. Same limiter, same bounded 429
-/// retries, same caps -- only the headers differ.
 pub struct ImdbClient {
     agent: ureq::Agent,
 }
 
 impl ImdbClient {
-    /// A client whose whole-request budget is `timeout`; zero takes
-    /// [`DEFAULT_HTTP_TIMEOUT`].
     pub fn new(timeout: Duration) -> ImdbClient {
         let timeout = if timeout.is_zero() {
             DEFAULT_HTTP_TIMEOUT
@@ -64,8 +51,6 @@ impl ImdbClient {
         }
     }
 
-    /// Read-only GraphQL search POST with IMDb's browser headers and the
-    /// shared idempotent 429 retries.
     pub fn post_search<T: serde::Serialize>(
         &self,
         cancel: &Cancel,
@@ -126,14 +111,12 @@ impl Default for ImdbClient {
     }
 }
 
-/// `imdbSource`.
 pub struct ImdbSource {
     base: String,
     client: ImdbClient,
 }
 
 impl ImdbSource {
-    /// A source pointed at `base` (`""` means [`IMDB_DEFAULT_BASE`]).
     pub fn new(base: impl Into<String>, client: ImdbClient) -> ImdbSource {
         ImdbSource {
             base: base.into(),
@@ -262,7 +245,6 @@ struct ImdbResp {
     data: Option<ImdbData>,
 }
 
-/// The title-type text from either `text` or `id`, whichever carries one.
 fn title_type_text(kind: Option<&ImdbTitleType>) -> String {
     let Some(kind) = kind else {
         return String::new();
@@ -273,10 +255,6 @@ fn title_type_text(kind: Option<&ImdbTitleType>) -> String {
     kind.id.trim().to_string()
 }
 
-/// `movie` anywhere in the type means movie (covers `movie`, `tvMovie`,
-/// `videoMovie` spellings); everything else (`tvSeries`, `tvMiniSeries`,
-/// `tvSpecial`, missing) is a series. The search layer re-ranks by kind
-/// anyway, so an unknown type never blocks a row.
 fn kind_for_type(type_text: &str) -> Kind {
     if type_text.to_lowercase().contains("movie") {
         Kind::MOVIE
@@ -463,10 +441,6 @@ impl crate::resolver::Source for ImdbSource {
         SearchPath::Regular
     }
 
-    /// `Find`: the one-POST `mainSearch` answer, title-validated. Movies
-    /// answer at once (no episode table); series rows carry no table here,
-    /// so a series query with an episode number falls through to the next
-    /// leg while the search rows still offer the pick.
     fn find(&self, cancel: &Cancel, q: &Query) -> Result<Option<Media>, Error> {
         if q.title.is_empty() {
             return Ok(None);
@@ -504,9 +478,6 @@ impl crate::resolver::Source for ImdbSource {
         Ok(Some(imdb_media(&entity, title, kind)))
     }
 
-    /// The manual search's rows: the same one-POST answer, each Title
-    /// clearing the floor as its own pickable entry with an empty episode
-    /// table. The entry's own title-type decides the kind.
     fn find_all(&self, cancel: &Cancel, q: &Query) -> Result<Vec<Media>, Error> {
         if q.title.is_empty() {
             return Ok(Vec::new());
@@ -546,7 +517,6 @@ mod tests {
         ImdbClient::new(std::time::Duration::from_secs(5))
     }
 
-    /// Recorded `mainSearch` fixture: a movie Title and a series Title.
     const GRAPHQL_FIXTURE: &str = r#"{"data":{"mainSearch":{"edges":[{"node":{"entity":{"__typename":"Title","id":"tt1375666","titleText":{"text":"Inception"},"titleType":{"id":"movie","text":"Movie"},"releaseYear":{"year":2010},"plot":{"plotText":{"plainText":"A skilled thief steals secrets."}},"primaryImage":{"url":"https://art/inception.jpg"},"runtime":{"seconds":8880},"genres":{"genres":[{"text":"Sci-Fi"},{"text":"Thriller"}]}}}},{"node":{"entity":{"__typename":"Title","id":"tt0903747","titleText":{"text":"Breaking Bad"},"titleType":{"id":"tvSeries","text":"TV Series"},"releaseYear":{"year":2008},"plot":{"plotText":{"plainText":"A chemistry teacher turns bad."}},"primaryImage":{"url":"https://art/breaking.jpg"},"runtime":{"seconds":2700},"genres":{"genres":[{"text":"Drama"}]}}}}]}}}"#;
 
     fn server() -> FakeServer {
@@ -561,7 +531,6 @@ mod tests {
         let server = server();
         let source = ImdbSource::new(server.url(), test_client());
         let cancel = Cancel::background();
-        // Movie want: the movie Title answers as a movie.
         let movie_q = Query {
             kind: Kind::MOVIE,
             title: "Inception".to_string(),
@@ -611,8 +580,6 @@ mod tests {
         assert_eq!(source.path(), SearchPath::Regular);
     }
 
-    /// LIVE: the real IMDb GraphQL endpoint answers `Dune Part Two` with
-    /// year, poster and synopsis. Real network, real input.
     #[test]
     #[ignore = "live network; run with --ignored"]
     fn imdb_live_dune_round_trip() {

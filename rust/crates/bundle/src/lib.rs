@@ -17,27 +17,16 @@ use reparse_other::dir_has_reparse_attribute;
 #[cfg(windows)]
 use reparse_windows::dir_has_reparse_attribute;
 
-/// `FormatName` identifies bundle payloads; `FormatVersion` is the bundle
-/// envelope version (distinct from the cache schema carried per entry).
 pub const FORMAT_NAME: &str = "potflix-metadata";
 
-/// The current bundle envelope version (`bundle.go:39`).
 pub const FORMAT_VERSION: i32 = 1;
 
-/// `maxBundleBytes` caps how much `import` will read: a larger bundle is
-/// refused so a hostile or huge file cannot exhaust memory (`bundle.go:43`).
-const MAX_BUNDLE_BYTES: usize = 64 << 20; // 64 MB
+const MAX_BUNDLE_BYTES: usize = 64 << 20;
 
-/// `maxBundleTotalBytes` caps the aggregate bytes `export` will carry: beyond
-/// it `export` fails rather than growing the bundle without bound
-/// (`bundle.go:50`).
-const MAX_BUNDLE_TOTAL_BYTES: u64 = 64 << 20; // 64 MB
+const MAX_BUNDLE_TOTAL_BYTES: u64 = 64 << 20;
 
-/// `NoteText` is the export header note; it states the privacy scope of a
-/// bundle in prose (`bundle.go:54`).
 pub const NOTE_TEXT: &str = "This bundle contains metadata only: titles, synopsis, genres, length, button URLs and poster URLs. It contains no media files, no library paths, and no credentials.";
 
-/// The bundle envelope header (`bundle.go:57`). Field order is the wire order.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Header {
     #[serde(default)]
@@ -48,7 +37,6 @@ pub struct Header {
     pub schema: i32,
     #[serde(default)]
     pub app_version: String,
-    /// Go's `time.Time`, carried as its RFC3339 JSON text.
     #[serde(default)]
     pub exported_at: String,
     #[serde(default)]
@@ -57,30 +45,20 @@ pub struct Header {
     pub note: String,
 }
 
-/// One cache file carried inside a bundle (`bundle.go:69`). `media` is opaque:
-/// it is passed through without interpretation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Entry {
-    /// The 16-hex cache filename, e.g. `"ab12cd34ef56ab78.json"`.
     #[serde(default)]
     pub file: String,
     #[serde(default)]
     pub key: String,
     #[serde(default)]
     pub schema: i32,
-    /// Opaque passthrough (Go's `json.RawMessage`).
     #[serde(default)]
     pub media: Option<Box<RawValue>>,
-    /// Carried verbatim: the record's freshness stamp rides the bundle so an
-    /// export/import round-trip preserves the entry's remaining TTL instead of
-    /// resetting it. Absent in bundles written before the positive TTL, which
-    /// still parse (`default`) and import as undated — and therefore stale —
-    /// records.
     #[serde(default)]
     pub checked_at: String,
 }
 
-/// The export/import envelope (`bundle.go:77`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Bundle {
     #[serde(default)]
@@ -89,7 +67,6 @@ pub struct Bundle {
     pub entries: Vec<Entry>,
 }
 
-/// Reports an `export` call (`bundle.go:83`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ExportStats {
     pub entries: i32,
@@ -97,7 +74,6 @@ pub struct ExportStats {
     pub bytes: i64,
 }
 
-/// Reports an `import` call (`bundle.go:90`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ImportStats {
     pub added: i32,
@@ -107,8 +83,6 @@ pub struct ImportStats {
     pub total: i32,
 }
 
-/// The crate's error: Go's `error` return, carrying the same message text so a
-/// caller can assert the limit or the refusal the way the Go tests did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Error {
     message: String,
@@ -148,9 +122,6 @@ impl From<serde_json::Error> for Error {
     }
 }
 
-/// `cacheRecord` mirrors the cache envelope the store carries: the record's own
-/// key, schema, media and freshness stamp. Media stays raw so its bytes survive
-/// an export/import round-trip unchanged (`bundle.go:102`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct CacheRecord {
     #[serde(default)]
@@ -163,9 +134,6 @@ struct CacheRecord {
     checked_at: String,
 }
 
-/// `requireDir` refuses an empty cache directory (`bundle.go:112`): every
-/// function here takes the directory explicitly, and an empty one would
-/// otherwise resolve to the metadata package's DEFAULT cache directory.
 fn require_dir(dir: &str) -> Result<(), Error> {
     if dir.trim().is_empty() {
         return Err(Error::new("bundle: no cache directory given"));
@@ -173,8 +141,6 @@ fn require_dir(dir: &str) -> Result<(), Error> {
     Ok(())
 }
 
-/// `validCacheName` reports whether `name` is a cache filename: 16 lowercase
-/// hex chars plus `".json"` (`bundle.go:124`).
 fn valid_cache_name(name: &str) -> bool {
     const SUFFIX: &str = ".json";
     if name.len() != 16 + SUFFIX.len() || !name.ends_with(SUFFIX) {
@@ -185,8 +151,6 @@ fn valid_cache_name(name: &str) -> bool {
         .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(c))
 }
 
-/// `checkBundleDir` refuses a cache directory that is itself a reparse point
-/// (`bundle.go:144`); a missing directory is not a refusal.
 fn check_bundle_dir(dir: &str) -> Result<(), Error> {
     let Ok(meta) = std::fs::symlink_metadata(dir) else {
         return Ok(());
@@ -199,8 +163,6 @@ fn check_bundle_dir(dir: &str) -> Result<(), Error> {
     Ok(())
 }
 
-/// `isReparsePoint` reports whether `path` is itself a reparse point, checked
-/// without following it (`bundle.go:161`).
 fn is_reparse_point(path: &Path) -> bool {
     let Ok(meta) = std::fs::symlink_metadata(path) else {
         return false;
@@ -208,9 +170,6 @@ fn is_reparse_point(path: &Path) -> bool {
     meta.file_type().is_symlink() || dir_has_reparse_attribute(path)
 }
 
-/// `Export` reads every entry in the live cache under `dir` and writes one
-/// indented bundle to `w` (`bundle.go:182`). Entries are sorted by key so two
-/// exports of the same cache are byte-identical over their entries.
 pub fn export<W: Write>(
     dir: &str,
     w: &mut W,
@@ -270,9 +229,6 @@ pub fn export<W: Write>(
     Ok(st)
 }
 
-/// `Import` merges a bundle from `r` into the live cache under `dir`:
-/// fill-missing-only (`bundle.go:260`). It NEVER replaces an entry the cache
-/// already holds.
 pub fn import<R: Read>(dir: &str, r: &mut R, schema: i32) -> Result<ImportStats, Error> {
     let mut st = ImportStats::default();
     require_dir(dir)?;
@@ -329,8 +285,6 @@ pub fn import<R: Read>(dir: &str, r: &mut R, schema: i32) -> Result<ImportStats,
     Ok(st)
 }
 
-/// `Count` returns how many entries the live cache under `dir` holds
-/// (`bundle.go:322`).
 pub fn count(dir: &str) -> Result<i32, Error> {
     require_dir(dir)?;
     let mut n = 0i32;
@@ -344,9 +298,6 @@ pub fn count(dir: &str) -> Result<i32, Error> {
     Ok(n)
 }
 
-/// `Clear` empties the live cache under `dir` and removes the legacy per-key
-/// cache files the store replaced, plus `.tmp-` orphans, directly inside `dir`
-/// (`bundle.go:347`). It never recurses and never removes `dir` itself.
 pub fn clear(dir: &str) -> Result<i32, Error> {
     require_dir(dir)?;
     check_bundle_dir(dir)?;
@@ -355,9 +306,6 @@ pub fn clear(dir: &str) -> Result<i32, Error> {
     Ok(cleared)
 }
 
-/// `removeLegacyCacheFiles` deletes the legacy per-key cache files directly
-/// inside `dir` -- never another file, never a subdirectory, and never through
-/// a reparse point (`bundle.go:370`).
 fn remove_legacy_cache_files(dir: &str) -> Result<(), Error> {
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
@@ -376,7 +324,7 @@ fn remove_legacy_cache_files(dir: &str) -> Result<(), Error> {
         }
         let full = entry.path();
         if is_reparse_point(&full) {
-            continue; // never delete through a reparse point
+            continue;
         }
         match std::fs::remove_file(&full) {
             Ok(()) => {}

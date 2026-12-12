@@ -7,11 +7,8 @@ use metadata_core::context::resolve_query;
 use metadata_core::parse::parse_raw;
 use metadata_http::cancel::Cancel;
 
-/// `lookupTimeout` bounds the online fetch across all providers.
 const LOOKUP_TIMEOUT: Duration = Duration::from_secs(90);
 
-/// `effectiveDir`: mirrors the resolver's default cache dir so the printed dir
-/// is the dir actually used.
 fn effective_dir(dir: &str) -> String {
     if dir.trim().is_empty() {
         default_cache_dir()
@@ -20,9 +17,6 @@ fn effective_dir(dir: &str) -> String {
     }
 }
 
-/// `cacheSource`: scans the cache dir's legacy per-key `.json` files (kept in
-/// place as the migration's recovery copy) for the entry holding `series` and
-/// reports its provider name. `""` when the entry is absent.
 fn cache_source(dir: &str, series: &str) -> String {
     if series.is_empty() {
         return String::new();

@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 use crate::report::{Entry, REASON_NO_COVER, REASON_NO_TITLE, Report, Totals};
 use crate::time::Time;
 
-/// A temporary directory removed on drop (`t.TempDir`).
 pub(crate) struct TempDir(PathBuf);
 
 impl TempDir {
@@ -35,8 +34,6 @@ impl Drop for TempDir {
     }
 }
 
-/// Go's `sampleReport`, with the two timestamps the Go test used
-/// (2026-10-12T21:30:00Z and 2026-10-12T20:00:00Z).
 pub(crate) fn sample_report() -> Report {
     Report {
         generated_at: Time::from_unix(1_791_840_600, 0),
@@ -74,19 +71,14 @@ pub(crate) fn sample_report() -> Report {
     }
 }
 
-/// Go's `pinIdentity(...)`: the identity terms supplied verbatim, in the order
-/// given (the pinned lists are NOT sorted -- the real source sorts itself).
 pub(crate) fn terms(list: &[&str]) -> Vec<String> {
     list.iter().map(|s| (*s).to_string()).collect()
 }
 
-/// `report_test.go`'s `pad2`.
 pub(crate) fn pad2(i: usize) -> String {
     format!("{i:02}")
 }
 
-/// Splits a URL into (base, query) and percent-decodes the query, standing in
-/// for Go's `url.Parse` + `Values.Get` (there is no URL crate in the graph).
 pub(crate) fn parse_query(url: &str) -> (String, HashMap<String, String>) {
     let (base, query) = match url.split_once('?') {
         Some((base, query)) => (base.to_string(), query.to_string()),

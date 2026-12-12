@@ -8,10 +8,6 @@ use crate::animeschedule::AnimescheduleSource;
 use crate::resolver::Source;
 use crate::testsupport::{FakeServer, Request, Response, TempDir, http_client, resolver_with};
 
-/// Defect 1: an HTTP-200 error document (`{"errors":...,"data":null}`) or a
-/// null payload (`{"anime":null}`) must return `Err` -- a transient failure
-/// the chain retries and the search reports -- never `Ok(None)`, which would
-/// persist a 30-day negative and suppress the failed leg.
 #[test]
 fn provider_error_document_is_transient() {
     let anilist = FakeServer::start(|_req: &Request| {
@@ -60,8 +56,6 @@ fn provider_error_document_is_transient() {
         .expect_err("animeschedule null payload must be Err, got Ok");
 }
 
-/// `TestAniList`: one GraphQL POST, the search variable echoed, and the
-/// episode number/title/URL mapping.
 #[test]
 fn anilist_posts_the_query_and_maps_streaming_episodes() {
     let seen_search: Arc<Mutex<String>> = Arc::new(Mutex::new(String::new()));
@@ -97,7 +91,6 @@ fn anilist_posts_the_query_and_maps_streaming_episodes() {
         .expect("Find")
         .expect("expected media, got nil");
     assert_eq!(*seen_search.lock().unwrap(), "One Piece");
-    // english is empty so the canonical title falls back to romaji.
     assert_eq!(media.title, "One Piece");
     assert_eq!(media.year, 1999);
     assert_eq!(media.source_id, "21");
@@ -134,7 +127,6 @@ fn anilist_posts_the_query_and_maps_streaming_episodes() {
     assert_eq!(violations.lock().unwrap().len(), 0, "{violations:?}");
 }
 
-/// `anilistStub`: a source serving one canned `streamingEpisodes` list.
 fn anilist_stub(streaming: &str) -> (FakeServer, AnilistSource) {
     let body = format!(
         "{{\"data\":{{\"Page\":{{\"media\":[{{\"id\":1,\"title\":{{\"romaji\":\"Show\",\"english\":\"Show\"}},\"seasonYear\":2020,\"streamingEpisodes\":[{streaming}]}}]}}}}}}"
@@ -144,9 +136,6 @@ fn anilist_stub(streaming: &str) -> (FakeServer, AnilistSource) {
     (server, source)
 }
 
-/// Episode artwork is the series cover, never the episode still: a
-/// `streamingEpisodes[].thumbnail` is a frame of the episode being watched
-/// (spoiler plus burned-in subtitles), so it must never stand in as art.
 #[test]
 fn anilist_episode_artwork_is_the_series_cover_never_the_still() {
     let still = "https://example.com/episode-still.jpg";
@@ -192,8 +181,6 @@ fn anilist_numbers(media: &Media) -> Vec<i32> {
         .collect()
 }
 
-/// `TestAniListNumberParsing`: Numbers come from the embedded "Episode N" title,
-/// not the slice index.
 #[test]
 fn anilist_numbers_come_from_the_title_regex() {
     struct Case {
@@ -287,8 +274,6 @@ fn anilist_numbers_come_from_the_title_regex() {
     }
 }
 
-/// `TestAniListShowURL`: `idMal` present -> myanimelist.net ShowURL; absent ->
-/// the AniList `siteUrl` fallback, https-forced.
 #[test]
 fn anilist_show_url_prefers_mal() {
     let with_mal = r#"{"data":{"Page":{"media":[{"id":21355,"idMal":12189,"title":{"romaji":"Re Zero","english":"Re:ZERO"},"seasonYear":2016,"genres":["Action","Adventure"],"duration":24,"siteUrl":"https://anilist.co/anime/21355","streamingEpisodes":[{"title":"Episode 1 - Pilot","url":"http://example.com/ep1","site":"Crunchyroll","thumbnail":""}]}]}}}"#;
@@ -334,9 +319,6 @@ fn anilist_show_url_prefers_mal() {
     assert_eq!(media2.show_url, "https://anilist.co/anime/1");
 }
 
-/// The DBS regression: a `Page` carries the 2015 series (`id21175`) first and
-/// the 2026 `Dragon Ball Super: Beerus` release (`id206814`) second. A query
-/// with year 2026 must select `id206814`, never the server's top pick.
 #[test]
 fn anilist_year_2026_selects_beerus_over_the_2015_series() {
     let body = r#"{"data":{"Page":{"media":[
@@ -361,8 +343,6 @@ fn anilist_year_2026_selects_beerus_over_the_2015_series() {
     assert_eq!(media.source_id, "206814", "title = {:?}", media.title);
 }
 
-/// Year is a nice-to-have, never a veto: a year matching no candidate keeps
-/// the best title match instead of returning a miss.
 #[test]
 fn anilist_unmatched_year_keeps_the_best_title_match() {
     let body = r#"{"data":{"Page":{"media":[
@@ -387,8 +367,6 @@ fn anilist_unmatched_year_keeps_the_best_title_match() {
     assert_eq!(media.source_id, "21175", "title = {:?}", media.title);
 }
 
-/// A film query surfaces no anime candidates: `inception` returns `Ok(None)`,
-/// not a wrong anime.
 #[test]
 fn anilist_empty_page_is_a_miss_not_a_wrong_anime() {
     let body = r#"{"data":{"Page":{"media":[]}}}"#;
@@ -408,10 +386,6 @@ fn anilist_empty_page_is_a_miss_not_a_wrong_anime() {
     assert!(found.is_none(), "film query must miss, got {found:?}");
 }
 
-/// AoT regression (measured 2026-10-15): ranking by the english-then-romaji
-/// display name alone scores the main series ("Attack on Titan") 0 against a
-/// romaji query, so the romaji-named special wins. The romaji alias must
-/// count, and the display title stays English.
 #[test]
 fn anilist_romaji_query_selects_main_series_with_english_title() {
     let body = r#"{"data":{"Page":{"media":[
@@ -440,12 +414,6 @@ fn anilist_romaji_query_selects_main_series_with_english_title() {
     assert_eq!(media.title, "Attack on Titan", "media = {media:?}");
 }
 
-/// An entry with an empty `english` displays romaji: synonyms are matching
-/// material only, never display text (the Gintama 20760 review: an unverified
-/// first synonym stood in as English). This test pinned the old
-/// first-synonym fallback; the new behaviour is the intended one per that
-/// review, so it now asserts romaji display plus a synonym query still
-/// matching the same entry.
 #[test]
 fn anilist_empty_english_falls_back_to_romaji_synonyms_stay_for_matching() {
     let body = r#"{"data":{"Page":{"media":[
@@ -490,13 +458,6 @@ fn anilist_empty_english_falls_back_to_romaji_synonyms_stay_for_matching() {
     );
 }
 
-/// Gintama 20760 regression (review of the alias-aware change, live shape
-/// measured 2026-10-15): `Media(id:20760)` carries `english` null, a FIRST
-/// synonym of `Shinsengumi Douran-hen, Kabuki Chou Shitennou-hen`, and the
-/// English title third (`Gintama: The Best of Gintama on Theater 2D`). The
-/// first-synonym fallback displays romaji arc names and drops `Gintama` from
-/// the card. Synonyms stay for MATCHING, but the display title must be
-/// verified English, otherwise romaji.
 #[test]
 fn anilist_null_english_displays_romaji_not_first_synonym() {
     let body = r#"{"data":{"Page":{"media":[
@@ -504,7 +465,6 @@ fn anilist_null_english_displays_romaji_not_first_synonym() {
     ]}}}"#;
     let server = FakeServer::start(move |_req: &Request| Response::json(body));
     let source = AnilistSource::new(server.url(), http_client());
-    // By romaji: the card must show the romaji title, never the first synonym.
     let media = source
         .find(
             &Cancel::background(),
@@ -522,7 +482,6 @@ fn anilist_null_english_displays_romaji_not_first_synonym() {
         media.title, "Gintama: Yorinuki Gintama-san on Theater 2D",
         "the first synonym must never stand in as English: {media:?}"
     );
-    // By the English (third) synonym: synonyms still match, display unchanged.
     let server2 = FakeServer::start(move |_req: &Request| Response::json(body));
     let source2 = AnilistSource::new(server2.url(), http_client());
     let media2 = source2
@@ -544,12 +503,6 @@ fn anilist_null_english_displays_romaji_not_first_synonym() {
     );
 }
 
-/// Monster/2019 over-correction (live shape measured 2026-10-15, re-verified
-/// live 2026-10-15: `search:"Monster"` returns `Monster` (`19`, 2004) AND
-/// `Golden Kamuy 2nd Season OVA` (`124756`, 2019) whose synonyms include
-/// `"Monster"`). Query `Monster` + year 2019 must keep `19`: the OVA's
-/// canonical titles (`Golden Kamuy 2nd Season OVA`) never cover `Monster`,
-/// so only an arbitrary synonym authorizes the override.
 #[test]
 fn anilist_year_override_ignores_synonym_only_coverage() {
     let body = r#"{"data":{"Page":{"media":[
@@ -578,13 +531,6 @@ fn anilist_year_override_ignores_synonym_only_coverage() {
     assert_eq!(media.title, "Monster", "media = {media:?}");
 }
 
-/// Yamato under-correction (live shape measured 2026-10-15:
-/// `search:"Space Battleship Yamato"` returns the 1977 movie (`711`,
-/// english `Space Battleship Yamato`) before the 1974 TV series (`1650`,
-/// english `Star Blazers: The Quest for Iscandar`, romaji `Uchuu Senkan
-/// Yamato`, synonym `Space Battleship Yamato`). Query + year 1974 must
-/// select `1650`: the alias-only cover is corroborated by the distinctive
-/// token `yamato`, which the canonical romaji title carries.
 #[test]
 fn anilist_year_override_allows_corroborated_alias_coverage() {
     let body = r#"{"data":{"Page":{"media":[
@@ -616,14 +562,6 @@ fn anilist_year_override_allows_corroborated_alias_coverage() {
     );
 }
 
-/// DBZ Kai over-narrowing (live shape measured 2026-10-15:
-/// `search:"DBZ Kai"` returns `Dragon Ball Kai` (`6033`, english `Dragon
-/// Ball Z Kai`, 2009) before `Dragon Ball Kai (2014)` (`20635`, english
-/// `Dragon Ball Z Kai: The Final Chapters`, 2014); both carry the `DBZ Kai`
-/// synonym, and the correct entry's canonical titles overlap the query only
-/// on `kai`). Query + year 2014 must select `20635`: `kai` is a content
-/// token, so the alias-only cover is corroborated. The length floor rejected
-/// `kai` and stranded the query on the 2009 series.
 #[test]
 fn anilist_year_override_allows_short_content_token_corroboration() {
     let body = r#"{"data":{"Page":{"media":[

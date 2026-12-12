@@ -26,9 +26,6 @@ fn show_query(season: i64, episode: i32) -> Query {
     }
 }
 
-/// `TestResolveNonBlockingThenMemory`: `resolve` returns at once on a miss even
-/// while the fetch is stuck, then serves from memory once the fetch lands
-/// without a second fetch.
 #[test]
 fn resolve_non_blocking_then_memory() {
     let block = crate::resolver::Done::new();
@@ -72,8 +69,6 @@ fn resolve_non_blocking_then_memory() {
     );
 }
 
-/// `TestResolveSingleFlight`: two concurrent Resolves on a miss fire exactly one
-/// fetch.
 #[test]
 fn resolve_single_flight() {
     let fake = FakeSource {
@@ -129,8 +124,6 @@ fn resolve_single_flight() {
     assert_eq!(calls.load(Ordering::SeqCst), 1, "exactly one fetch");
 }
 
-/// `TestMatchEpisodeNeverPositional`: Numbers 51..66 must never answer Number 1
-/// via a positional index; Number 51 itself must still match.
 #[test]
 fn match_episode_never_positional() {
     let eps = mislabeled_media().episodes;
@@ -162,11 +155,6 @@ fn match_episode_never_positional() {
     assert_eq!(matched.title, "Theatrical Malice");
 }
 
-/// Season-aware absolute matching: a table carrying earlier seasons that
-/// numbers the wanted season continuously (S2E1 == 26) or flattens it into
-/// season 0 answers by TOTAL number; a table that cannot establish that total
-/// (a single-season absolute list, or the wrong season's table) stays a miss
-/// and never fabricates a match.
 #[test]
 fn match_episode_season_aware_absolute() {
     let eps = vec![
@@ -226,10 +214,6 @@ fn match_episode_season_aware_absolute() {
     );
 }
 
-/// A season-0 special whose number collides with the absolute fallback total
-/// never binds as a genuinely absent season episode: S3E1 missing from a
-/// table that already carries S3 stays a miss, while the flattened case (no
-/// rows at all for the wanted season) still answers through season 0.
 #[test]
 fn match_episode_refuses_season_zero_special_for_present_season() {
     let eps = vec![
@@ -283,10 +267,6 @@ fn match_episode_refuses_season_zero_special_for_present_season() {
     );
 }
 
-/// The repair cooldown: a `not_found` record written by the PRE-repair build
-/// (schema 8) is a whole-record miss for the repaired build, so it no longer
-/// suppresses a lookup that can now succeed -- the provider is called and the
-/// winner replaces the stale miss.
 #[test]
 fn stale_schema_negative_never_suppresses_a_fresh_lookup() {
     let dir = TempDir::new();
@@ -295,7 +275,7 @@ fn stale_schema_negative_never_suppresses_a_fresh_lookup() {
     let key = cache_key(&q);
     let data = serde_json::to_vec(&CacheFile {
         key: key.clone(),
-        schema: 8, // the schema the pre-repair build wrote; CACHE_SCHEMA is 9
+        schema: 8,
         not_found: true,
         checked_at: now_rfc3339(),
         ..CacheFile::default()
@@ -325,8 +305,6 @@ fn stale_schema_negative_never_suppresses_a_fresh_lookup() {
     );
 }
 
-/// `TestCrossSourceFallthrough`: the mislabeled first source is skipped and the
-/// second source carrying Number 1 answers.
 #[test]
 fn cross_source_fallthrough() {
     let first = FakeSource::with_media("fake-first", mislabeled_media());
@@ -353,8 +331,6 @@ fn cross_source_fallthrough() {
     assert_eq!(second_calls.load(Ordering::SeqCst), 1, "fallthrough");
 }
 
-/// `TestCrossSourceNotFound`: no source having the Number must return
-/// Found=false (never a wrong title).
 #[test]
 fn cross_source_not_found() {
     let first = FakeSource::with_media("fake-first", mislabeled_media());
@@ -377,8 +353,6 @@ fn cross_source_not_found() {
     assert_ne!(res.episode, "The Result of the Battle for Priestella");
 }
 
-/// `TestOrderedSourcesTVMazeFirst`: TVmaze first for Absolute and for
-/// !Absolute series queries.
 #[test]
 fn ordered_sources_tvmaze_first() {
     let dir = TempDir::new();
@@ -423,8 +397,6 @@ fn ordered_sources_tvmaze_first() {
     }
 }
 
-/// `TestResolutionButtonsSeriesAndMovie`: button labels, https forcing, the <=2
-/// cap, and the anime/movie variants.
 #[test]
 fn resolution_buttons_series_and_movie() {
     let series = FakeSource::with_media(
@@ -555,9 +527,6 @@ fn resolution_buttons_series_and_movie() {
     assert_eq!(res3.buttons[0].url, "https://itunes.apple.com/movie/id123");
 }
 
-/// `TestNegativePersistedAndColdHitNoNetwork`: a not-found lookup persists a
-/// negative entry and a second lookup in a NEW resolver serves the miss with
-/// zero provider calls.
 #[test]
 fn negative_persisted_and_cold_hit_no_network() {
     let dir = TempDir::new();
@@ -604,8 +573,6 @@ fn negative_persisted_and_cold_hit_no_network() {
     assert_eq!(counting_calls.load(Ordering::SeqCst), 0);
 }
 
-/// `TestNegativeForceReattemptsAndReplaces`: force=true bypasses the persisted
-/// miss, re-attempts the provider, and replaces the negative with the positive.
 #[test]
 fn negative_force_reattempts_and_replaces() {
     let dir = TempDir::new();
@@ -638,8 +605,6 @@ fn negative_force_reattempts_and_replaces() {
     assert!(cache_load(&d, &key).is_some());
 }
 
-/// `TestNegativeExpiredReattempted`: an expired negative entry is treated as
-/// absent, so the provider IS called again.
 #[test]
 fn negative_expired_reattempted() {
     let dir = TempDir::new();
@@ -675,8 +640,6 @@ fn negative_expired_reattempted() {
     );
 }
 
-/// `TestProviderErrorPersistsNothing`: a transport error is transient, never a
-/// confirmed not-found.
 #[test]
 fn provider_error_persists_nothing() {
     let dir = TempDir::new();
@@ -712,7 +675,6 @@ fn provider_error_persists_nothing() {
     assert_eq!(calls.load(Ordering::SeqCst), 2, "no negative cached");
 }
 
-/// `TestProviderTimeoutPersistsNothing`: a timed-out fetch persists nothing.
 #[test]
 fn provider_timeout_persists_nothing() {
     let dir = TempDir::new();
@@ -739,8 +701,6 @@ fn provider_timeout_persists_nothing() {
     assert!(!cache_live(&d, &key));
 }
 
-/// `TestFailedForcedRefreshPreservesPositive`: a failed forced refresh leaves an
-/// existing stored positive byte-identical, and the positive still serves.
 #[test]
 fn failed_forced_refresh_preserves_positive() {
     let dir = TempDir::new();
@@ -769,8 +729,6 @@ fn failed_forced_refresh_preserves_positive() {
     assert!(res2.found && res2.episode == "Pilot", "{res2:?}");
 }
 
-/// `TestCancelledBackgroundFetchStoresNothing`: a cancelled/timed-out background
-/// fetch stores no negative record and sets no suppression.
 #[test]
 fn cancelled_background_fetch_stores_nothing() {
     let dir = TempDir::new();
@@ -810,8 +768,6 @@ fn cancelled_background_fetch_stores_nothing() {
     );
 }
 
-/// `TestNegativeBackoffBoundedByTTL`: the in-memory suppression never outlives
-/// the stored TTL expiry.
 #[test]
 fn negative_backoff_bounded_by_ttl() {
     let dir = TempDir::new();
@@ -863,9 +819,6 @@ fn negative_backoff_bounded_by_ttl() {
     );
 }
 
-/// `TestTransientVsDefinitiveMissDistinguishable`: a transient failure returns
-/// the sentinel (wrapping the cause) and stores nothing, while a definitive miss
-/// returns a nil error and stores exactly one negative.
 #[test]
 fn transient_vs_definitive_miss_distinguishable() {
     let dir = TempDir::new();
@@ -917,8 +870,6 @@ fn transient_vs_definitive_miss_distinguishable() {
     assert!(cache_live(&d, &cache_key(&q_missing)));
 }
 
-/// `TestProbedEntryDeletedNotServed`: an entry invalidated after `ProbeCache`
-/// warmed memory is never served from that memory.
 #[test]
 fn probed_entry_deleted_not_served() {
     let dir = TempDir::new();
@@ -996,9 +947,6 @@ fn probed_entry_deleted_not_served() {
     assert!(ncalls.load(Ordering::SeqCst) > 0, "want the fetch");
 }
 
-/// `TestResolverCacheDelete`: the delete removes memory, disk, and the
-/// probed mark under the State lock, so a probe-warmed entry is never served
-/// after its delete and the next lookup re-fetches.
 #[test]
 fn resolver_cache_delete_clears_mem_and_disk() {
     let dir = TempDir::new();
@@ -1031,10 +979,6 @@ fn resolver_cache_delete_clears_mem_and_disk() {
     );
 }
 
-/// A header-valid entry with a corrupt episode payload is live to the shallow
-/// `cache_live` header gate but is never warmed by `probe_cache`. The full
-/// decode in `probe_cache` rejects the payload, so a later lookup misses,
-/// re-fetches, and self-heals the record.
 #[test]
 fn cache_live_header_gate_ignores_corrupt_episodes() {
     let dir = TempDir::new();
@@ -1086,9 +1030,6 @@ fn cache_live_header_gate_ignores_corrupt_episodes() {
     );
 }
 
-/// Finished race workers are reaped from the registry. After a completed
-/// race and a reap pass the registry is empty. Reaping joins only finished
-/// handles, so it never waits on a worker that has not finished.
 #[test]
 fn race_finished_threads_are_reaped() {
     let dir = TempDir::new();
@@ -1118,19 +1059,12 @@ fn race_finished_threads_are_reaped() {
     );
 }
 
-/// `Source` is object-safe: the chain holds `Arc<dyn Source>`.
 #[test]
 fn source_trait_is_object_safe() {
     let sources: Vec<Arc<dyn Source>> = vec![FakeSource::new("x").shared()];
     assert_eq!(sources[0].name(), "x");
 }
 
-/// Completeness beats order and year never gates: the first source answers
-/// the requested episode with NO synopsis (and a year disagreeing with the
-/// query), the second answers the same episode WITH a synopsis (also
-/// year-disagreeing). The lookup must settle on the second source's complete
-/// record -- the bare match must not settle it, and neither year mismatch may
-/// skip its provider.
 #[test]
 fn chain_prefers_complete_record_over_bare_match() {
     fn answer(name: &str, year: i32, ep_synopsis: &str) -> Media {
@@ -1191,9 +1125,6 @@ fn chain_prefers_complete_record_over_bare_match() {
     );
 }
 
-/// The same completeness preference for movies: a bare title must not settle
-/// the lookup when a later source has the title AND a synopsis, whatever the
-/// years say.
 #[test]
 fn chain_prefers_complete_movie_over_bare_title() {
     fn answer(name: &str, year: i32, synopsis: &str) -> Media {
@@ -1242,10 +1173,6 @@ fn chain_prefers_complete_movie_over_bare_title() {
     );
 }
 
-/// `LookupNow` carries a total budget (`timeout * 4`, the same order as the
-/// poll path's cap): two providers that each hang past the budget still
-/// resolve in bounded time with a transient outcome, never a 60 s walk and
-/// never a definitive miss.
 #[test]
 fn lookup_now_total_budget_bounds_a_total_miss() {
     let dir = TempDir::new();
@@ -1280,15 +1207,6 @@ fn lookup_now_total_budget_bounds_a_total_miss() {
     );
 }
 
-/// LIVE chain (DoD 3): the REAL provider chain over the REAL network for
-/// `Dragon Ball Super` (year 2026, S1E1) must settle on the 2026 Beerus
-/// entity, never the 2015 series. The series walk (`ordered_sources`:
-/// tvmaze, anilist, tenrai, kitsu, cinemeta) stops at the first COMPLETE
-/// answer -- a number-exact episode match
-/// carrying a synopsis -- so whichever leg answers Beerus-2026-complete
-/// first wins; this asserts the settled record, not the leg, and prints the
-/// winner. Real network, real input; a mock proves nothing here. Ignored by
-/// default because it needs the real network; run it with `--ignored`.
 #[test]
 #[ignore = "live network; run with --ignored"]
 fn chain_live_dbs_selects_beerus_2026_not_the_2015_series() {
@@ -1370,9 +1288,6 @@ fn chain_live_dbs_selects_beerus_2026_not_the_2015_series() {
     }
 }
 
-/// HIGH1/F5: a partial chain (one erroring leg beside clean misses) mints
-/// no definitive negative. The errored source may be the sole carrier, so
-/// the lookup is transient and a later lookup retries the sources.
 #[test]
 fn partial_chain_error_mints_no_definitive_negative() {
     let dir = TempDir::new();
@@ -1415,8 +1330,6 @@ fn partial_chain_error_mints_no_definitive_negative() {
     );
 }
 
-/// A clean all-miss chain still persists a definitive negative, bounded by
-/// the 24-hour NEGATIVE_TTL.
 #[test]
 fn clean_miss_persists_negative_with_short_ttl() {
     assert_eq!(NEGATIVE_TTL, Duration::from_secs(24 * 60 * 60));
@@ -1462,8 +1375,6 @@ fn clean_miss_persists_negative_with_short_ttl() {
     );
 }
 
-/// Defect 3: the resolving total-budget expiry is lookup-unavailable, never
-/// `Cancelled`: indistinguishable-from-user-cancel is booked as not-found.
 #[test]
 fn budget_expiry_is_unavailable() {
     let dir = TempDir::new();
@@ -1494,9 +1405,6 @@ fn budget_expiry_is_unavailable() {
     );
 }
 
-/// A persistent 429 with a huge Retry-After stays inside the client's total
-/// request budget: retry waits share one deadline, and the last 429 is handed
-/// back instead of sleeping ten seconds on every attempt.
 #[test]
 fn retry_after_capped_by_request_budget() {
     use crate::testsupport::http_client;
@@ -1525,10 +1433,6 @@ fn retry_after_capped_by_request_budget() {
     let _ = http_client();
 }
 
-/// The search-only or art-only providers join the DEFAULT art list but never
-/// the title chain. Bangumi is a search leg whose measured p50 exceeds the
-/// automatic-chain budget. `Options` stays backward compatible: no call site
-/// edits.
 #[test]
 fn dormant_art_sources_stay_out_of_the_default_chain() {
     let dir = TempDir::new();
@@ -1558,11 +1462,6 @@ fn dormant_art_sources_stay_out_of_the_default_chain() {
     }
 }
 
-/// The winner returns and persists while the artwork fallback is still
-/// blocked on its latch; releasing the latch lets the one background
-/// thread persist the stable cover. The fallback signals entry by its
-/// call counter and blocks on a [`Done`] latch, so no step sleeps and
-/// hopes: every wait polls a counter or the cache under a deadline.
 #[test]
 fn artwork_backfill_returns_winner_while_fallback_is_blocked() {
     let latch = crate::resolver::Done::new();
@@ -1649,9 +1548,6 @@ fn artwork_backfill_returns_winner_while_fallback_is_blocked() {
     assert_eq!(cached.artwork, "https://example.com/stable.jpg");
 }
 
-/// Latch-gated fake for the race tests: blocks on a Done gate (which also
-/// wakes on cancel), records whether its scope was cancelled, and can
-/// signal right before returning a canned answer.
 struct LatchSource {
     name: String,
     gate: Arc<crate::resolver::Done>,
@@ -1726,8 +1622,6 @@ fn resolver_with_grace(dir: &str, sources: Vec<Arc<dyn Source>>, grace: Duration
     })
 }
 
-/// Race (1): a fast low-priority find settles after the grace while the
-/// high-priority source stays blocked, and the blocked scope is cancelled.
 #[test]
 fn race_fast_low_beats_blocked_high_after_grace() {
     let dir = TempDir::new();
@@ -1756,9 +1650,6 @@ fn race_fast_low_beats_blocked_high_after_grace() {
     }
 }
 
-/// Race (2): a high-priority find arriving within the grace wins over an
-/// earlier low-priority find. The grace is long and latches order the
-/// arrivals, so no timing guess is involved.
 #[test]
 fn race_high_within_grace_beats_earlier_low() {
     let dir = TempDir::new();
@@ -1785,9 +1676,6 @@ fn race_high_within_grace_beats_earlier_low() {
     assert_eq!(res.episode, "High Pilot");
 }
 
-/// Race (3): an all-error chain and a some-error chain with no find are
-/// both transient: no definitive negative is minted and a later lookup
-/// retries the sources.
 #[test]
 fn race_no_find_with_errors_is_transient() {
     let dir = TempDir::new();
@@ -1841,8 +1729,6 @@ fn race_no_find_with_errors_is_transient() {
     );
 }
 
-/// Race (4): a clean all-miss racing chain is definitive: the negative is
-/// persisted and a later lookup serves it without refetching.
 #[test]
 fn race_clean_all_miss_is_definitive() {
     let dir = TempDir::new();

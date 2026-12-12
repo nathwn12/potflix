@@ -17,19 +17,12 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use crate::control::{MSG_GET_PLAY_FILE_NAME, REQUEST_TYPE};
 use crate::window::Handle;
 
-/// `pathQueryClassName`.
 const PATH_QUERY_CLASS_NAME: &str = "PotflixPathQuery";
 
-/// `pathQueryTimeout`.
 const PATH_QUERY_TIMEOUT: Duration = Duration::from_millis(800);
 
-/// The pump's idle sleep (`time.Sleep(5 * time.Millisecond)`, :236).
 const PUMP_SLEEP: Duration = Duration::from_millis(5);
 
-/// Mirrors `COPYDATASTRUCT` (`dwData` `ULONG_PTR`, `cbData` `DWORD`, `lpData`
-/// `PVOID`; 24 bytes on amd64 with the mid padding) -- Go `copyData`,
-/// `pathquery.go:55`. The explicit pad mirrors Go's `_ uint32`; `windows-sys`
-/// carries no binding for this struct, so it is reproduced here.
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct CopyDataStruct {
@@ -39,7 +32,6 @@ struct CopyDataStruct {
     lp_data: *mut c_void,
 }
 
-/// amd64 layout, checked at compile time (`pathquery.go:53-60`).
 #[cfg(target_pointer_width = "64")]
 const _: () = {
     assert!(size_of::<CopyDataStruct>() == 24);
@@ -48,14 +40,6 @@ const _: () = {
     assert!(core::mem::offset_of!(CopyDataStruct, lp_data) == 16);
 };
 
-/// The distinct failures [`current_file`] can report. The messages mirror the Go
-/// `errors.New` strings verbatim (`pathquery.go:182-229`) so a log line matches
-/// across the port.
-///
-/// Go has one more: `player: no PotPlayer window` for `hwnd == 0`
-/// (`pathquery.go:182-184`). The parameter is a
-/// [`Handle`](crate::window::Handle), which cannot be null, so that state is
-/// unrepresentable here rather than checked at run time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PathQueryError {
     RegisterClass,
@@ -79,24 +63,10 @@ impl fmt::Display for PathQueryError {
 
 impl std::error::Error for PathQueryError {}
 
-/// Serialises [`current_file`] so the single package-level reply slot below is
-/// safe to use from the poll loop (Go `pathQueryMu`, `pathquery.go:100`).
 static PATH_QUERY_MU: Mutex<()> = Mutex::new(());
 
-/// The in-flight reply slot, set for the duration of one [`current_file`] call
-/// while [`PATH_QUERY_MU`] is held (Go `pathQueryCh`, `pathquery.go:104`). A
-/// zero-capacity-blocking-free `sync_channel(1)` with a non-blocking `try_send`
-/// is Go's buffered `chan pathQueryResult` + `select`/`default` send.
 static PATH_QUERY_CH: Mutex<Option<mpsc::SyncSender<String>>> = Mutex::new(None);
 
-/// Answers `WM_COPYDATA` with `dwData == MSG_GET_PLAY_FILE_NAME` by copying
-/// `cbData` bytes out of `lpData` and signalling the in-flight call.
-///
-/// The `COPYDATASTRUCT` and the payload are read with a byte move, never by
-/// dereferencing `lParam` as a typed pointer -- Go reaches for kernel32
-/// `RtlMoveMemory` for exactly this (`pathquery.go:106-117`); the identical
-/// primitive here is `ptr::copy_nonoverlapping` (a length-bounded, unaligned
-/// byte move between raw addresses).
 unsafe extern "system" fn path_query_wnd_proc(
     hwnd: HWND,
     msg: u32,
@@ -134,13 +104,8 @@ unsafe extern "system" fn path_query_wnd_proc(
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }
 
-/// Registers the receiver window class exactly once; the failure is cached, as
-/// Go caches it in `pathQueryClassErr` (`pathquery.go:132-160`).
 static PATH_QUERY_CLASS: OnceLock<Result<(), PathQueryError>> = OnceLock::new();
 
-/// Keeps the UTF-16 class-name buffer alive for the life of the process:
-/// `RegisterClassExW` does not copy `lpszClassName` (Go keeps
-/// `pathQueryClassNameP`, `pathquery.go:134`).
 static PATH_QUERY_CLASS_NAME_W: OnceLock<Vec<u16>> = OnceLock::new();
 
 fn class_name_w() -> *const u16 {
@@ -171,8 +136,6 @@ fn ensure_path_query_class() -> Result<(), PathQueryError> {
     })
 }
 
-/// Destroys the message-only receiver window when it leaves scope (Go's
-/// `defer procPathDestroyWindow.Call(receiver)`, `pathquery.go:210`).
 struct ReceiverWindow(HWND);
 
 impl Drop for ReceiverWindow {
@@ -181,8 +144,6 @@ impl Drop for ReceiverWindow {
     }
 }
 
-/// Clears the in-flight reply slot when [`current_file`] returns (Go's
-/// `defer func() { pathQueryCh = nil }()`, `pathquery.go:193`).
 struct ReplySlotGuard;
 
 impl Drop for ReplySlotGuard {
@@ -193,14 +154,6 @@ impl Drop for ReplySlotGuard {
     }
 }
 
-/// Decodes one `WM_COPYDATA` payload: `Some` iff `dw_data` is
-/// [`MSG_GET_PLAY_FILE_NAME`] (0x6020) and `data` is non-empty, trimming a
-/// single trailing NUL; the remaining bytes are the UTF-8 path.
-///
-/// Go returns `string(data)` over arbitrary bytes; Rust's `String` must be valid
-/// UTF-8, so a payload that is not valid UTF-8 decodes to `None` and the caller
-/// treats it as "no path" instead of carrying a mangled path into metadata
-/// lookup. Every other byte is preserved as-is (including embedded NULs).
 pub fn decode_copy_data_string(dw_data: usize, data: &[u8]) -> Option<String> {
     if dw_data != MSG_GET_PLAY_FILE_NAME as usize {
         return None;
@@ -216,10 +169,6 @@ pub fn decode_copy_data_string(dw_data: usize, data: &[u8]) -> Option<String> {
     String::from_utf8(data.to_vec()).ok()
 }
 
-/// Returns the full path of the file PotPlayer (`hwnd`) is playing. An empty
-/// reply, a failed post, or no reply within ~800ms yields `Err` and the caller
-/// treats it as "no path". It is safe for the poll loop: the reply slot is
-/// serialised by [`PATH_QUERY_MU`].
 pub fn current_file(hwnd: Handle) -> Result<String, PathQueryError> {
     let _call = PATH_QUERY_MU.lock().unwrap_or_else(|e| e.into_inner());
 
@@ -305,7 +254,6 @@ mod tests {
 
     #[test]
     fn decode_copy_data_string_empty() {
-        // Go's `nil` and `[]byte{}` are one empty slice in Rust.
         assert_eq!(decode_copy_data_string(0x6020, &[]), None);
     }
 
@@ -317,18 +265,13 @@ mod tests {
 
     #[test]
     fn decode_copy_data_string_non_nul_preserved() {
-        // No trailing NUL: the bytes pass through untouched, including any
-        // embedded NUL.
         let input = "Q:\\Vid\0eos\\movie.mkv";
         let got = decode_copy_data_string(0x6020, input.as_bytes());
         assert_eq!(got.as_deref(), Some(input));
-        // A single trailing NUL is trimmed; a double trailing NUL keeps one.
         let got = decode_copy_data_string(0x6020, b"Q:\\Videos\\movie.mkv\0\0");
         assert_eq!(got.as_deref(), Some("Q:\\Videos\\movie.mkv\0"));
     }
 
-    /// `pathquery_live_test.go`: needs a running PotPlayer, so it is ignored
-    /// unless explicitly requested (`cargo test -p player -- --ignored`).
     #[test]
     #[ignore = "live PotPlayer query: needs a running PotPlayer playing a file"]
     fn live_current_file() {

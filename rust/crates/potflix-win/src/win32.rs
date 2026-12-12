@@ -38,18 +38,12 @@ pub use windows_sys::Win32::System::Ole::OleInitialize;
 pub use windows_sys::Win32::Graphics::Gdi::{
     CreateCompatibleBitmap, CreatePen, FillRect, GetStockObject, InvalidateRect,
 };
-/// Runtime-resolved DPI procs (Windows 10 1607+). A static import would fail
-/// the loader on pre-1607 Windows before any fallback could run, so each proc
-/// is resolved lazily from user32.dll and an absent proc yields the exact
-/// pre-existing fallback (0 DPI, null context, -1 awareness).
 type DpiAwarenessContext = *mut core::ffi::c_void;
 type GetDpiForWindowFn = unsafe extern "system" fn(HWND) -> u32;
 type GetDpiForSystemFn = unsafe extern "system" fn() -> u32;
 type GetThreadDpiAwarenessContextFn = unsafe extern "system" fn() -> DpiAwarenessContext;
 type GetAwarenessFromDpiAwarenessContextFn = unsafe extern "system" fn(DpiAwarenessContext) -> i32;
 
-// 0 = unresolved (or last resolution failed; next call retries). Only a
-// non-null module is stored, so a transient failure is never cached.
 static USER32_MODULE: AtomicUsize = AtomicUsize::new(0);
 static GET_DPI_FOR_WINDOW: OnceLock<Option<GetDpiForWindowFn>> = OnceLock::new();
 static GET_DPI_FOR_SYSTEM: OnceLock<Option<GetDpiForSystemFn>> = OnceLock::new();
@@ -65,8 +59,6 @@ fn user32_module() -> usize {
         return cached;
     }
     let name = utf16_z("user32.dll");
-    // SAFETY: name is a NUL-terminated wide string that outlives both
-    // calls. LoadLibraryW is the fallback when user32 is not yet loaded.
     let module = unsafe {
         let mut module = GetModuleHandleW(name.as_ptr());
         if module.is_null() {
@@ -75,8 +67,6 @@ fn user32_module() -> usize {
         module as usize
     };
     if module != 0 {
-        // Concurrent first callers may both load and store the same
-        // refcounted handle value; benign, and never freed.
         USER32_MODULE.store(module, Ordering::Release);
     }
     module
@@ -87,8 +77,6 @@ fn resolve_dpi_proc<F>(proc_name: &[u8]) -> Option<F> {
     if module == 0 {
         return None;
     }
-    // SAFETY: proc_name is a NUL-terminated ASCII name that outlives the call.
-    // The address is transmuted to F, whose signature matches the named export.
     unsafe {
         let raw = GetProcAddress(module as *mut core::ffi::c_void, proc_name.as_ptr())?;
         let addr = raw as *const () as usize;
@@ -130,13 +118,6 @@ fn get_awareness_from_dpi_awareness_context_proc() -> Option<GetAwarenessFromDpi
         .get_or_init(|| resolve_dpi_proc(b"GetAwarenessFromDpiAwarenessContext\x00"))
 }
 
-/// GetDpiForWindow (user32.dll, Windows 10 1607+), resolved at runtime.
-/// Returns 0 when the proc is absent; callers map 0 to 96 DPI.
-///
-/// # Safety
-/// Caller must pass a valid `HWND` for a live window. The wrapper forwards
-/// `hwnd` without validation; proc resolution is internal and the caller
-/// dereferences no proc pointer.
 #[allow(non_snake_case)]
 pub unsafe fn GetDpiForWindow(hwnd: HWND) -> u32 {
     match get_dpi_for_window_proc() {
@@ -145,12 +126,6 @@ pub unsafe fn GetDpiForWindow(hwnd: HWND) -> u32 {
     }
 }
 
-/// GetDpiForSystem (user32.dll, Windows 10 1607+), resolved at runtime.
-/// Returns 0 when the proc is absent; callers map 0 to 96 DPI.
-///
-/// # Safety
-/// Caller supplies no handles or pointers. Proc resolution is internal and
-/// the caller dereferences no proc pointer.
 #[allow(non_snake_case)]
 pub unsafe fn GetDpiForSystem() -> u32 {
     match get_dpi_for_system_proc() {
@@ -159,13 +134,6 @@ pub unsafe fn GetDpiForSystem() -> u32 {
     }
 }
 
-/// GetThreadDpiAwarenessContext (user32.dll, Windows 10 1607+), resolved at
-/// runtime. Returns null when the proc is absent.
-///
-/// # Safety
-/// Caller supplies no handles or pointers. The returned context must only be
-/// passed to matching DPI APIs; it must not be dereferenced, closed, or used
-/// after its originating thread context changes. Proc resolution is internal.
 #[allow(non_snake_case)]
 pub unsafe fn GetThreadDpiAwarenessContext() -> DpiAwarenessContext {
     match get_thread_dpi_awareness_context_proc() {
@@ -174,14 +142,6 @@ pub unsafe fn GetThreadDpiAwarenessContext() -> DpiAwarenessContext {
     }
 }
 
-/// GetAwarenessFromDpiAwarenessContext (user32.dll, Windows 10 1607+),
-/// resolved at runtime. Returns -1 when the proc is absent.
-///
-/// # Safety
-/// Caller must pass a valid `DPI_AWARENESS_CONTEXT` from
-/// `GetThreadDpiAwarenessContext` or a predefined context constant. The
-/// wrapper forwards it without validation; proc resolution is internal and
-/// the caller dereferences no proc pointer.
 #[allow(non_snake_case)]
 pub unsafe fn GetAwarenessFromDpiAwarenessContext(value: DpiAwarenessContext) -> i32 {
     match get_awareness_from_dpi_awareness_context_proc() {
@@ -195,24 +155,16 @@ pub use windows_sys::Win32::UI::WindowsAndMessaging::{
     SetWindowPos,
 };
 
-/// `SetWindowPos` flags: keep position/size/Z-order/activation and only announce
-/// a frame change; and the `WM_DPICHANGED` move (`SWP_NOZORDER | SWP_NOACTIVATE`).
 pub const SWP_NOSIZE: u32 = 0x0001;
 pub const SWP_NOMOVE: u32 = 0x0002;
 pub const SWP_NOZORDER: u32 = 0x0004;
 pub const SWP_NOACTIVATE: u32 = 0x0010;
 pub const SWP_FRAMECHANGED: u32 = 0x0020;
 
-/// `DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2` (`(HANDLE)-4`), the context this
-/// app declares in its manifest.
 pub const DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2: isize = -4;
 
-/// `GetAwarenessFromDpiAwarenessContext` result for Per-Monitor-V2.
 pub const DPI_AWARENESS_PER_MONITOR_AWARE: i32 = 2;
 
-/// The process's DPI awareness for the calling thread, as
-/// `GetAwarenessFromDpiAwarenessContext(GetThreadDpiAwarenessContext())`.
-/// `-1` when the API answers nothing (pre-1607 Windows).
 #[must_use]
 pub fn dpi_awareness() -> i32 {
     let Some(get_context) = get_thread_dpi_awareness_context_proc() else {
@@ -221,7 +173,6 @@ pub fn dpi_awareness() -> i32 {
     let Some(get_awareness) = get_awareness_from_dpi_awareness_context_proc() else {
         return -1;
     };
-    // SAFETY: both procs read process/thread state only.
     unsafe {
         let ctx = get_context();
         if ctx.is_null() {
@@ -236,14 +187,7 @@ pub use windows_sys::Win32::Graphics::Dwm::{
     DwmSetWindowAttribute,
 };
 
-/// `DwmSetWindowAttribute` for one 4-byte value, best-effort.
-///
-/// On a Windows build that predates an attribute the call returns a failing
-/// HRESULT; it is discarded so an unknown attribute degrades to the stock
-/// chrome instead of aborting window creation.
 fn dwm_set(hwnd: HWND, attr: i32, value: u32) {
-    // SAFETY: `value` is a 4-byte `COLORREF`/`BOOL` that outlives the call; DWM
-    // copies it, and the returned HRESULT needs no cleanup.
     unsafe {
         DwmSetWindowAttribute(
             hwnd,
@@ -254,23 +198,6 @@ fn dwm_set(hwnd: HWND, attr: i32, value: u32) {
     }
 }
 
-/// Paint the OS caption dark so the title bar continues the dark client area
-/// instead of the stock white bar (Rust-only chrome; no layout or behavior).
-///
-/// `dwma_use_immersive_dark_mode` darkens the caption and its buttons;
-/// `dwma_caption_color` pins the bar to `caption` (a `COLORREF`, i.e. an
-/// [`crate::window::rgb`] value) so it matches the client background exactly
-/// rather than the system grey; `dwma_text_color` keeps the title readable on
-/// it; and `dwma_border_color` blends the 1px DWM frame dot. Also passed to the
-/// settings view's window, which shares this class' caption.
-///
-/// This is the WHOLE chrome change: `WS_CAPTION` stays. A custom-drawn caption
-/// (`WS_POPUP` + `WM_NCCALCSIZE` + `WM_NCHITTEST`, per
-/// learn.microsoft.com/windows/win32/dwm/customframe, verified 2026-10-14) would
-/// mean re-implementing drag/resize hit testing, `DwmDefWindowProc` caption
-/// buttons, and Windows 11 snap layouts -- and would put this app's eight
-/// hard-won UI-reentrancy fixes (commit 3503ddb) back in play, since every one
-/// of those messages synchronously re-enters `main_wnd_proc`.
 pub fn apply_dark_caption(hwnd: HWND, caption: u32, text: u32) {
     dwm_set(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, 1);
     dwm_set(hwnd, DWMWA_CAPTION_COLOR, caption);
@@ -281,13 +208,8 @@ pub fn apply_dark_caption(hwnd: HWND, caption: u32, text: u32) {
 pub use windows_sys::Win32::UI::Controls::{DRAWITEMSTRUCT, MEASUREITEMSTRUCT};
 pub use windows_sys::Win32::UI::WindowsAndMessaging::{MENUINFO, SetMenuInfo};
 
-/// `InsertMenuItemW` + `MENUITEMINFOW`: the documented owner-draw recipe is an
-/// `MFT_OWNERDRAW` item carrying `dwItemData`, measured in `WM_MEASUREITEM`
-/// and painted in `WM_DRAWITEM` (learn.microsoft.com/windows/win32/menurc/
-/// using-menus "Creating Owner-Drawn Menu Items", accessed 2026-10-14).
 pub use windows_sys::Win32::UI::WindowsAndMessaging::{InsertMenuItemW, MENUITEMINFOW};
 
-/// `MIIM_*` mask bits and `MFT_*/MFS_*` type/state bits for `MENUITEMINFOW`.
 pub const MIIM_STATE: u32 = 0x0001;
 pub const MIIM_ID: u32 = 0x0002;
 pub const MIIM_STRING: u32 = 0x0040;
@@ -297,18 +219,12 @@ pub const MFT_STRING: u32 = 0x0000;
 pub const MFT_OWNERDRAW: u32 = 0x0100;
 pub const MFS_ENABLED: u32 = 0x0000;
 
-/// `MB_OK` with an information icon: the credits dialog has one dismissal
-/// path and no yes/no decision.
 pub const MB_OK: u32 = 0x0000_0000;
 pub const MB_ICONINFORMATION: u32 = 0x0000_0040;
 
-/// Show a modal message box. `owner` may be null; `text` and `caption` are
-/// copied into NUL-terminated buffers that live across the call.
 pub(crate) fn message_box(owner: HWND, text: &str, caption: &str) {
     let text = utf16_z(text);
     let caption = utf16_z(caption);
-    // SAFETY: both pointers are live, NUL-terminated UTF-16 buffers; Win32
-    // reads them only during the call. A null owner uses MB_APPLMODAL.
     unsafe {
         MessageBoxW(
             owner,
@@ -319,28 +235,17 @@ pub(crate) fn message_box(owner: HWND, text: &str, caption: &str) {
     }
 }
 
-/// `WM_MEASUREITEM` / `WM_DRAWITEM`: sent to the menu-owner window for each
-/// owner-drawn item before display and on every paint.
 pub const WM_MEASUREITEM: u32 = 0x002C;
 pub const WM_DRAWITEM: u32 = 0x002B;
 
-/// `MIM_BACKGROUND | MIM_APPLYTOSUBMENUS`: paint the popup background with
-/// `hbrBack`, and apply the same to submenus.
 pub const MENU_INFO_BACKGROUND: u32 = 2 | 0x8000_0000;
 pub const MF_OWNERDRAW: u32 = 0x0000_0100;
 pub const MF_SEPARATOR: u32 = 0x0000_0800;
-/// `ODS_SELECTED` / `ODS_HOTLIGHT` / `ODS_DISABLED` (`itemState` in
-/// `DRAWITEMSTRUCT`).
 pub const ODS_SELECTED: u32 = 0x0001;
 pub const ODS_DISABLED: u32 = 0x0004;
 pub const ODS_HOTLIGHT: u32 = 0x0040;
-/// `ODS_FOCUS` (`0x0010`): the item has the keyboard focus. The Fix match
-/// dialog's owner-drawn buttons read it for the focus ring.
 pub const ODS_FOCUS: u32 = 0x0010;
-/// `ODT_MENU`: the owner-draw request is a menu item.
 pub const ODT_MENU: u32 = 1;
-/// `ODT_LISTBOX` (`2`) / `ODT_BUTTON` (`4`) / `ODT_STATIC` (`5`): the
-/// owner-draw request kinds the Fix match dialog paints (`WM_DRAWITEM`).
 pub const ODT_LISTBOX: u32 = 2;
 pub const ODT_BUTTON: u32 = 4;
 pub const ODT_STATIC: u32 = 5;
@@ -355,8 +260,6 @@ pub use windows_sys::Win32::Graphics::GdiPlus::{
     SmoothingModeAntiAlias, UnitPixel,
 };
 
-/// `GdiplusStartupInput` (version 1, no debug callback, background thread kept).
-/// Built by hand so the crate does not have to name the bindings' struct.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct GdiplusStartupInput {
@@ -390,9 +293,7 @@ pub const WM_RBUTTON_UP: u32 = 0x0205;
 pub const WM_CONTEXT_MENU: u32 = 0x007B;
 
 pub const WM_APP: u32 = 0x8000;
-/// `Shell_NotifyIconW` callback message (`go\win32.go:47`).
 pub const WM_APP_TRAY: u32 = WM_APP + 1;
-/// Self-posted: stop the message loop (`go\win32.go:48`).
 pub const WM_APP_QUIT: u32 = WM_APP + 2;
 
 pub const NIM_ADD: u32 = 0x00000000;
@@ -412,17 +313,10 @@ pub const GENERIC_WRITE: u32 = 0x40000000;
 pub const FILE_SHARE_READ_WRITE: u32 = 0x00000001 | 0x00000002;
 pub const OPEN_EXISTING: u32 = 3;
 
-/// Go `attachParentProcess = ^uintptr(0)` (`win32.go:75`): `(DWORD)-1`, the
-/// complement form. Spelled as the complement of zero, not as a literal, so the
-/// 32-bit parameter value is provably the same bits Go passes.
 pub const ATTACH_PARENT_PROCESS: u32 = !0;
 
-/// Go `stdOutputHandle = ^uintptr(10)` (`win32.go:77`): `(DWORD)-11`,
-/// `STD_OUTPUT_HANDLE`.
 pub const STD_OUTPUT_HANDLE: u32 = !10;
 
-/// Go `stdErrorHandle = ^uintptr(11)` (`win32.go:78`): `(DWORD)-12`,
-/// `STD_ERROR_HANDLE`.
 pub const STD_ERROR_HANDLE: u32 = !11;
 
 pub const SW_HIDE: i32 = 0;
@@ -430,20 +324,13 @@ pub const SW_SHOW: i32 = 5;
 
 pub const WM_PAINT: u32 = 0x000F;
 
-/// `WM_PRINT` (0x0317): `PrintWindow` asks the window to draw into the
-/// caller's DC. `DefWindowProcW` only draws the frame, so the client area is
-/// the app's job; without it a headless snapshot is an empty bitmap.
 pub const WM_PRINT: u32 = 0x0317;
 
-/// `WM_PRINTCLIENT` (0x0318): the client-only form of [`WM_PRINT`].
 pub const WM_PRINTCLIENT: u32 = 0x0318;
 
 pub const WM_COMMAND: u32 = 0x0111;
 pub const WM_SET_ICON: u32 = 0x0080;
 
-/// `WM_GETICON` (0x007F): the message that READS the window's own icon slots --
-/// what the titlebar, alt-tab and the taskbar actually consume. Distinct from
-/// the class slots `GetClassLongPtrW` reads, which is why the proof checks both.
 pub const WM_GET_ICON: u32 = 0x007F;
 
 pub const ICON_SMALL: u32 = 0;
@@ -460,21 +347,11 @@ pub const WS_TAB_STOP: u32 = 0x00010000;
 
 pub const LBS_NOTIFY: u32 = 0x0001;
 pub const BN_CLICKED: u32 = 0;
-/// `BS_OWNERDRAW` (`0x000B`): the Fix match dialog's push buttons paint
-/// themselves in `WM_DRAWITEM` with the main window's button anatomy.
 pub const BS_OWNERDRAW: u32 = 0x000B;
-/// `LBS_OWNERDRAWFIXED` (`0x0010`) / `LBS_HASSTRINGS` (`0x0040`): the Fix match
-/// results list is fixed-height owner-drawn but keeps its strings.
 pub const LBS_OWNERDRAWFIXED: u32 = 0x0010;
 pub const LBS_HASSTRINGS: u32 = 0x0040;
-/// `SS_OWNERDRAW` (`0x000D`): the Fix match empty panel / progress strip /
-/// header rule paint themselves in `WM_DRAWITEM`.
 pub const SS_OWNERDRAW: u32 = 0x000D;
-/// `EN_CHANGE` (`0x0300`): the edit-text-changed notification the Fix match
-/// dialog uses to re-arm Search.
 pub const EN_CHANGE: u32 = 0x0300;
-/// `EN_SETFOCUS` (`0x0100`) / `EN_KILLFOCUS` (`0x0200`): the edit focus
-/// notifications the Fix match dialog uses to repaint its field frames.
 pub const EN_SETFOCUS: u32 = 0x0100;
 pub const EN_KILLFOCUS: u32 = 0x0200;
 
@@ -495,21 +372,11 @@ pub const FW_BOLD: i32 = 700;
 
 pub const DEFAULT_CHARSET: u32 = 1;
 
-/// `MAKEINTRESOURCE(32512)`, `IDC_ARROW` (`go\win32.go:224`). The proc takes a
-/// `PCWSTR`, so a caller passes `IDC_ARROW as usize as *const u16`.
 pub const IDC_ARROW: u32 = 32512;
 
 pub const BIF_RETURN_ONLY_FS_DIRS: u32 = 0x0001;
 pub const BIF_NEW_DIALOG_STYLE: u32 = 0x0040;
 
-/// Go `cwUseDefault = uintptr(0x80000000)` (`win32.go:229`).
-///
-/// `CW_USEDEFAULT` is `(int)-2147483648`: the bit pattern `0x8000_0000` read as
-/// a **signed** 32-bit value. The trap is reproducing it as a `u32` and widening
-/// it zero-extended -- `0x0000_0000_8000_0000` is pixel 2147483648, not "let
-/// Windows pick the position". Kept as `i32` here, so every widening
-/// (`CW_USEDEFAULT as i64`) sign-extends to `0xFFFF_FFFF_8000_0000`, which is
-/// what an `INT` parameter receives on x64.
 pub const CW_USEDEFAULT: i32 = 0x8000_0000u32 as i32;
 
 pub const WM_MOUSE_MOVE: u32 = 0x0200;
@@ -520,20 +387,11 @@ pub const WM_ERASE_BKGND: u32 = 0x0014;
 pub const WM_SIZE: u32 = 0x0005;
 pub const WM_DPI_CHANGED: u32 = 0x02E0;
 pub const WM_MOUSE_LEAVE: u32 = 0x02A3;
-/// `WM_CANCELMODE`: ends menu tracking (used by the capture harness to dismiss
-/// the tray popup after its pixels are read; the app itself never posts it).
 pub const WM_CANCELMODE: u32 = 0x001F;
-/// `PW_RENDERFULLCONTENT` (`PrintWindow` flag 2): capture the full composed
-/// content, required on themed/owner-drawn surfaces (flag 0 can return a blank
-/// bitmap while reporting success).
 pub const PW_RENDERFULLCONTENT: u32 = 2;
-/// `WM_MOUSEWHEEL`. A wheel notch is `WHEEL_DELTA` (120) in `HIWORD(wParam)`;
-/// the wheel message carries SCREEN coordinates in `lParam`, not client.
 pub const WM_MOUSEWHEEL: u32 = 0x020A;
 pub const WHEEL_DELTA: i32 = 120;
 
-/// The signed wheel delta of a `WM_MOUSEWHEEL` message: `HIWORD(wParam)` as an
-/// `i16` (negative = wheel toward the user).
 #[must_use]
 pub fn wheel_delta(wparam: usize) -> i32 {
     let hi = ((wparam >> 16) & 0xFFFF) as u16;
@@ -544,9 +402,6 @@ pub const DT_CENTER: u32 = 0x0001;
 pub const DT_RIGHT: u32 = 0x0002;
 pub const DT_V_CENTER: u32 = 0x0004;
 pub const DT_END_ELLIPSIS: u32 = 0x8000;
-/// `DT_EDITCONTROL` (`0x2000`): duplicate the last line's alignment for a
-/// multi-line control. The Fix match empty panel's centered wrap uses it so a
-/// two-line hint centers as one block under its title.
 pub const DT_EDITCONTROL: u32 = 0x2000;
 
 pub const PS_SOLID: i32 = 0;
@@ -555,7 +410,6 @@ pub const SRCCOPY: u32 = 0x00CC0020;
 
 pub const DI_NORMAL: u32 = 0x0003;
 
-/// `MAKEINTRESOURCE(32649)`, `IDC_HAND` (`go\win32.go:316`).
 pub const IDC_HAND: u32 = 32649;
 
 pub const SM_CX_SCREEN: i32 = 0;
@@ -571,10 +425,8 @@ pub const CLIP_DEFAULT_PRECIS: u32 = 0;
 
 pub const NULL_BRUSH_STOCK: i32 = 5;
 
-/// `WNDPROC`: the window-procedure signature both windows register.
 pub type WndProc = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT;
 
-/// Go `wndClassEx` (`win32.go:81-94`) -- `WNDCLASSEXW`, 80 bytes on amd64.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct WndClassEx {
@@ -592,8 +444,6 @@ pub struct WndClassEx {
     pub h_icon_sm: usize,
 }
 
-/// Go `guid` (`win32.go:96-101`) -- 16 bytes, the same shape as
-/// `windows_sys::core::GUID`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Guid {
@@ -603,13 +453,6 @@ pub struct Guid {
     pub data4: [u8; 8],
 }
 
-/// Go `notifyIconData` (`win32.go:103-120`) -- `NOTIFYICONDATAW`, Vista+ layout,
-/// **976 bytes on amd64**.
-///
-/// The two pads are implicit in `#[repr(C)]` and asserted in the tests: 4 bytes
-/// after `cb_size` (so `h_wnd` lands on 8) and 4 bytes after `u_callback_message`
-/// (so `h_icon` lands on 32). `guid_item` is 4-aligned, which leaves
-/// `h_balloon_icon` at 968 with no extra pad.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct NotifyIconData {
@@ -630,16 +473,12 @@ pub struct NotifyIconData {
     pub h_balloon_icon: usize,
 }
 
-/// Go `var nid notifyIconData` (`tray.go:102`): zeroed, then filled in.
 impl Default for NotifyIconData {
     fn default() -> Self {
-        // SAFETY: every field is an integer, an integer array, or a raw pointer,
-        // so an all-zero value is valid for the type.
         unsafe { core::mem::zeroed() }
     }
 }
 
-/// Go `point` (`win32.go:122-125`) -- `POINT`, 8 bytes.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Point {
@@ -647,7 +486,6 @@ pub struct Point {
     pub y: i32,
 }
 
-/// Go `msgT` (`win32.go:128-135`) -- `MSG`, 48 bytes on amd64.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct MsgT {
@@ -659,7 +497,6 @@ pub struct MsgT {
     pub pt: Point,
 }
 
-/// Go `rect` (`win32.go:233-238`) -- `RECT`, 16 bytes.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Rect {
@@ -669,9 +506,6 @@ pub struct Rect {
     pub bottom: i32,
 }
 
-/// Go `paintStruct` (`win32.go:241-251`) -- `PAINTSTRUCT`, **72 bytes** on amd64
-/// (see the module doc: the Go comment's "68" is the field-width sum, not the
-/// ABI size).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PaintStruct {
@@ -686,10 +520,6 @@ pub struct PaintStruct {
     pub reserved: [u8; 32],
 }
 
-/// Go `browseInfoW` (`win32.go:254-265`) -- `BROWSEINFOW`, 64 bytes on amd64.
-///
-/// Go names both explicit pads `_`; Rust has no blank field name, so they are
-/// `_pad0` / `_pad1` and are never read.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct BrowseInfoW {
@@ -705,8 +535,6 @@ pub struct BrowseInfoW {
     pub _pad1: i32,
 }
 
-/// Go `trackMouseEvent` (`win32.go:329-334`) -- `TRACKMOUSEEVENT`, 24 bytes on
-/// amd64 (4 bytes of tail padding after `dw_hover_time`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TrackMouseEventMirror {
@@ -721,37 +549,19 @@ pub use windows_sys::Win32::UI::WindowsAndMessaging::{
     DestroyIcon, GetClassLongPtrW, SetClassLongPtrW,
 };
 
-/// `GetTextFaceW` (gdi32): the face name a DC actually selected. The brand
-/// loader reads it back so a missing embedded face is a reported failure, never
-/// a silent system fallback -- the same refusal `design\make_logo.py`'s
-/// `load_font` makes with its `getname()[0]` assert.
 pub use windows_sys::Win32::Graphics::Gdi::GetTextFaceW;
 
-/// `GCLP_HICON` / `GCLP_HICONSM` (`winuser.h`): the class's large and small icon
-/// slots, as negative `GetClassLongPtrW` indices.
 pub const GCLP_HICON: i32 = -14;
 pub const GCLP_HICONSM: i32 = -34;
 
-/// `SM_CXSMICON` / `SM_CYSMICON` (`winuser.h`): the small-icon slot's size.
 pub const SM_CXSMICON: i32 = 49;
 pub const SM_CYSMICON: i32 = 50;
 
-/// `FW_BLACK` (900) and `FW_MEDIUM` (500): the weights the brand faces ask for.
-/// Archivo Black is a single-master 900 display face; Inter Variable exposes
-/// named instances, and GDI reaches the default instance through weight alone.
 pub const FW_BLACK: i32 = 900;
 pub const FW_MEDIUM: i32 = 500;
 
-/// `LR_DEFAULTCOLOR` (0): `CreateIconFromResourceEx`'s only supported flag.
 pub const LR_DEFAULTCOLOR: u32 = 0;
 
-/// `SetTextCharacterExtra` (gdi32): GDI's own inter-character spacing, in
-/// logical units. The wordmark and the micro-labels are letter-spaced
-/// (`design\make_logo.py` tracks `POTFLIX` at 0.08em and manual kerning pairs on
-/// top); GDI has no other letter-spacing control, and this one applies to the
-/// whole `DrawTextW` call, which is exactly the uniform tracking the brand uses.
-/// (learn.microsoft.com/windows/win32/api/wingdi/nf-wingdi-settextcharacterextra,
-/// verified 2026-10-14.)
 pub use windows_sys::Win32::Graphics::Gdi::SetTextCharacterExtra;
 
 #[cfg(target_arch = "x86_64")]
@@ -773,9 +583,6 @@ const _: () = assert!(size_of::<BrowseInfoW>() == 64);
 #[cfg(target_arch = "x86_64")]
 const _: () = assert!(size_of::<TrackMouseEventMirror>() == 24);
 
-/// Go `syscall.UTF16PtrFromString(s)`: `s` as NUL-terminated UTF-16 units. The
-/// returned `Vec` owns the buffer; callers pass `.as_ptr()` and keep it alive
-/// across the call (Win32 only reads it during the call).
 pub fn utf16_z(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(core::iter::once(0)).collect()
 }
@@ -876,9 +683,6 @@ mod tests {
         assert_eq!(offset_of!(BrowseInfoW, _pad1), 60);
     }
 
-    /// The mirrors are cast to the `windows-sys` structs at the call sites, so
-    /// they must be the same size as the bindings' own types. This is what makes
-    /// those casts sound.
     #[cfg(target_arch = "x86_64")]
     #[test]
     fn mirrors_are_the_same_size_as_the_windows_sys_structs() {
@@ -952,8 +756,6 @@ mod tests {
         assert_eq!(WM_COMMAND, 0x0111);
     }
 
-    /// The declared values must be the values the bindings themselves use, or a
-    /// call goes out with the wrong flag.
     #[test]
     fn flag_and_style_constants_agree_with_windows_sys() {
         assert_eq!(NIM_ADD, shell::NIM_ADD);

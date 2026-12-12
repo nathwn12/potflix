@@ -4,13 +4,6 @@ use std::time::{Duration, Instant};
 
 use crate::cancel::{Cancel, CancelError};
 
-/// The published intervals (ratelimit.go:17-30), except AniList: the docs state
-/// a normal 90/min ceiling but the API is currently degraded to 30/min, so the
-/// limiter holds the degraded figure (2000 ms) until the docs say otherwise.
-/// A fixed interval fits this limiter's design (one spacing per host, plus the
-/// bounded `Retry-After` retry in `http.rs`); adopting `X-RateLimit-Limit`
-/// would need response headers plumbed back into the limiter, a new subsystem
-/// for no functional gain in a one-title-at-a-time desktop app.
 const DEFAULT_HOST_INTERVALS: &[(&str, Duration)] = &[
     ("api.tvmaze.com", Duration::from_millis(500)),
     ("graphql.anilist.co", Duration::from_millis(2000)),
@@ -27,17 +20,12 @@ const DEFAULT_HOST_INTERVALS: &[(&str, Duration)] = &[
     ("cdn.animenewsnetwork.com", Duration::from_millis(2000)),
 ];
 
-/// Turbo: the published intervals exactly. The default, and the fastest.
 pub const SCAN_SPEED_TURBO: &str = "turbo";
-/// Balanced: 2x the published intervals.
 pub const SCAN_SPEED_BALANCED: &str = "balanced";
-/// Gentle: 4x the published intervals.
 pub const SCAN_SPEED_GENTLE: &str = "gentle";
 
-/// One host's spacing gate: the instant of the last acquisition (ratelimit.go:111).
 type Gate = Arc<Mutex<Option<Instant>>>;
 
-/// Process-global limiter state (ratelimit.go:32-44).
 struct Limiter {
     intervals: HashMap<String, Duration>,
     gates: HashMap<String, Gate>,
@@ -69,9 +57,6 @@ fn lock() -> MutexGuard<'static, Limiter> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// Maps any input onto a known profile: turbo, balanced, and gentle pass
-/// through (case-insensitive, trimmed); empty and unknown yield turbo
-/// (ratelimit.go:58).
 pub fn normalize_rate_profile(p: &str) -> &'static str {
     match p.trim().to_lowercase().as_str() {
         SCAN_SPEED_BALANCED => SCAN_SPEED_BALANCED,
@@ -80,9 +65,6 @@ pub fn normalize_rate_profile(p: &str) -> &'static str {
     }
 }
 
-/// Maps a named profile onto the thirteen known hosts, leaving any other
-/// (test/fake) host entry untouched so `set_host_interval` keeps working.
-/// Unknown/empty profiles yield turbo (ratelimit.go:72).
 pub fn set_rate_profile(profile: &str) {
     let profile = normalize_rate_profile(profile);
     let multiplier = match profile {
@@ -99,14 +81,10 @@ pub fn set_rate_profile(profile: &str) {
     limiter.profile = profile;
 }
 
-/// The last profile applied via [`set_rate_profile`] (turbo until the first
-/// call) (ratelimit.go:94).
 pub fn current_rate_profile() -> &'static str {
     lock().profile
 }
 
-/// The effective spacing for `host`: zero when the host is ungated, unknown, or
-/// rate limiting is disabled (ratelimit.go:106).
 pub fn rate_interval_for_host(host: &str) -> Duration {
     let host = normalize_rate_host(host);
     if host.is_empty() {
@@ -123,9 +101,6 @@ pub fn rate_interval_for_host(host: &str) -> Duration {
         .unwrap_or(Duration::ZERO)
 }
 
-/// Injects or overrides one host's spacing (tests use a fake host). A
-/// non-positive `d` removes the entry, leaving the host ungated
-/// (ratelimit.go:148).
 pub fn set_host_interval(host: &str, d: Duration) {
     let host = normalize_rate_host(host);
     if host.is_empty() {
@@ -139,22 +114,15 @@ pub fn set_host_interval(host: &str, d: Duration) {
     limiter.intervals.insert(host, d);
 }
 
-/// Toggles all per-host gating (tests may disable it outright). Unknown hosts
-/// are ungated either way (ratelimit.go:167).
 pub fn set_rate_limiting_enabled(enabled: bool) {
     lock().enabled = enabled;
 }
 
-/// Clears per-host last-fire times (timing state only; configured intervals are
-/// kept) (ratelimit.go:175). A test seam, like the Go original.
 #[doc(hidden)]
 pub fn reset_rate_limiter() {
     lock().gates.clear();
 }
 
-/// Lowercases, trims, and strips any `:port` (including `127.0.0.1:port` and
-/// bracketed IPv6) plus one trailing dot, so map lookups compare bare
-/// hostnames (ratelimit.go:119).
 pub fn normalize_rate_host(h: &str) -> String {
     let h = h.trim();
     if h.is_empty() {
@@ -164,9 +132,6 @@ pub fn normalize_rate_host(h: &str) -> String {
     h.strip_suffix('.').unwrap_or(h).to_lowercase()
 }
 
-/// `net.SplitHostPort`: splits on the last colon, `[v6]:port` for bracketed
-/// literals; `None` when the address carries no port or is an unbracketed IPv6
-/// literal (the Go function's "too many colons" error).
 fn split_host_port(h: &str) -> Option<(&str, &str)> {
     if let Some(rest) = h.strip_prefix('[') {
         let (host, after) = rest.split_once(']')?;
@@ -183,12 +148,6 @@ fn gate_for_host(limiter: &mut Limiter, host: &str) -> Gate {
     Arc::clone(limiter.gates.entry(host.to_string()).or_default())
 }
 
-/// Waits until `host`'s interval has elapsed since the last acquisition, then
-/// records now. Unknown hosts and disabled limiting return immediately. A
-/// cancelled or expired scope aborts the wait (ratelimit.go:197).
-///
-/// Concurrent callers for the same host serialize on that host's gate while
-/// other hosts proceed independently.
 pub fn wait_for_host(cancel: &Cancel, host: &str) -> Result<(), CancelError> {
     let host = normalize_rate_host(host);
     if host.is_empty() {

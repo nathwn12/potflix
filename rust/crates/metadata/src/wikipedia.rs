@@ -18,27 +18,19 @@ use crate::artwork::{cap_synopsis, first_non_empty, strip_html};
 use crate::serdeutil::null_default;
 use crate::urlutil::{path_escape, query_escape};
 
-/// The provider's default host.
 pub const WIKIPEDIA_DEFAULT_BASE: &str = "https://en.wikipedia.org";
 
-/// `wikipediaUserAgent` identifies the app per the Wikimedia User-Agent policy
-/// (descriptive app identifier, never a credential). Derived from this crate's
-/// own version (the workspace version), so it can never go stale.
 pub const WIKIPEDIA_USER_AGENT: &str = concat!(
     "Potflix/",
     env!("CARGO_PKG_VERSION"),
     " (https://github.com/nathwn12/potflix; contact: potflix-app)"
 );
 
-/// The GET transport for Wikipedia: `http.go`'s wire shape with the Wikimedia
-/// `User-Agent` instead of the shared one.
 pub struct WikiClient {
     agent: ureq::Agent,
 }
 
 impl WikiClient {
-    /// A client whose whole-request budget is `timeout`; zero takes
-    /// [`DEFAULT_HTTP_TIMEOUT`], mirroring `newHTTPClient`.
     pub fn new(timeout: Duration) -> WikiClient {
         let timeout = if timeout.is_zero() {
             DEFAULT_HTTP_TIMEOUT
@@ -59,10 +51,6 @@ impl WikiClient {
         }
     }
 
-    /// `wikiGet`: a GET with the Wikimedia `User-Agent` and the shared
-    /// bounded 429 retries (backoff + jitter, honoring `Retry-After`). GET is
-    /// idempotent, so it retries; the URL is never logged and errors carry
-    /// the status only.
     pub fn get(&self, cancel: &Cancel, url: &str) -> Result<Response<Body>, Error> {
         let uri: Uri = url.parse().map_err(|err: ureq::http::uri::InvalidUri| {
             Error::other(format!("metadata: invalid request URL: {err}"))
@@ -109,14 +97,12 @@ impl Default for WikiClient {
     }
 }
 
-/// `wikipediaSource`.
 pub struct WikipediaSource {
     base: String,
     client: WikiClient,
 }
 
 impl WikipediaSource {
-    /// A source pointed at `base` (`""` means [`WIKIPEDIA_DEFAULT_BASE`]).
     pub fn new(base: impl Into<String>, client: WikiClient) -> WikipediaSource {
         WikipediaSource {
             base: base.into(),
@@ -132,7 +118,6 @@ impl WikipediaSource {
         }
     }
 
-    /// `wikiGet` on this source's client.
     fn wiki_get(&self, cancel: &Cancel, url: &str) -> Result<Response<Body>, Error> {
         self.client.get(cancel, url)
     }
@@ -144,9 +129,6 @@ impl Default for WikipediaSource {
     }
 }
 
-/// `wikiTransient` wraps a transient failure with the sentinel so the resolver's
-/// honest counters stay honest. The cause is sanitized: the request URL (which
-/// carries the escaped title) and any URL-like payload never reach the message.
 pub(crate) fn wiki_transient(cause: impl fmt::Display) -> Error {
     Error::unavailable(format!(
         "metadata: wikipedia lookup unavailable ({}): {}",
@@ -155,10 +137,6 @@ pub(crate) fn wiki_transient(cause: impl fmt::Display) -> Error {
     ))
 }
 
-/// `wikiSanitizeCause`: a title-free diagnostic for `cause`. Transport messages
-/// embed the request URL -- which carries the escaped search title -- so any
-/// message containing an http(s) URL or `api.php` is redacted. URL-free
-/// diagnostics (status, decode, context) pass through verbatim.
 pub(crate) fn wiki_sanitize_cause(cause: &str) -> String {
     let message = cause.trim();
     if message.is_empty() {
@@ -170,17 +148,12 @@ pub(crate) fn wiki_sanitize_cause(cause: &str) -> String {
     message.to_string()
 }
 
-/// `wikiAPIError` is the Action API error envelope served with HTTP 200.
 #[derive(Debug, Clone, Default, Deserialize)]
 struct WikiApiError {
     #[serde(default, deserialize_with = "null_default")]
     code: String,
 }
 
-/// `wikiMissingBool` accepts the API's missing marker in either shape: the live
-/// API serves `{"missing":""}` (string), while some fixtures use
-/// `{"missing":true}` (bool). Any string value marks missing; bools follow their
-/// value; null means present; absent means present.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct WikiMissingBool(pub bool);
 
@@ -238,7 +211,6 @@ struct WikiSearchQuery {
     search: Vec<WikiSearchHit>,
 }
 
-/// `wikiSearchResp` is `GET w/api.php?action=query&list=search`.
 #[derive(Debug, Clone, Default, Deserialize)]
 struct WikiSearchResp {
     #[serde(default)]
@@ -273,7 +245,6 @@ struct WikiDetailQuery {
     pages: HashMap<String, WikiDetailPage>,
 }
 
-/// `wikiDetailResp` is `GET w/api.php?action=query&prop=extracts|pageimages`.
 #[derive(Debug, Clone, Default, Deserialize)]
 struct WikiDetailResp {
     #[serde(default)]
@@ -300,7 +271,6 @@ struct WikiImagesQuery {
     pages: HashMap<String, WikiImagesPage>,
 }
 
-/// `wikiImagesResp` is `GET w/api.php?action=query&prop=images`.
 #[derive(Debug, Clone, Default, Deserialize)]
 struct WikiImagesResp {
     #[serde(default, deserialize_with = "null_default")]
@@ -327,17 +297,12 @@ struct WikiImageInfoQuery {
     pages: HashMap<String, WikiImageInfoPage>,
 }
 
-/// `wikiImageInfoResp` is `GET w/api.php?action=query&prop=imageinfo&iiprop=url`.
 #[derive(Debug, Clone, Default, Deserialize)]
 struct WikiImageInfoResp {
     #[serde(default, deserialize_with = "null_default")]
     query: WikiImageInfoQuery,
 }
 
-/// `wikiDisambiguationKinds`: the trailing parentheticals Wikipedia appends to a
-/// page title to tell same-named works apart (`wikipedia.go` has no equivalent:
-/// the Go era stored the raw page title, so the card showed `Dune (2021 film)`
-/// and the movie line doubled the year as `Dune (2021 film) (2021)`).
 const WIKI_DISAMBIGUATION_KINDS: [&str; 17] = [
     "film",
     "movie",
@@ -358,14 +323,6 @@ const WIKI_DISAMBIGUATION_KINDS: [&str; 17] = [
     "musical",
 ];
 
-/// `wikiStripDisambiguation`: drops a trailing Wikipedia-style disambiguation
-/// parenthetical — `(film)`, `(2021 film)`, `(TV series)` — so the card carries
-/// the bare title. ONLY a trailing parenthetical whose content is an optional
-/// 4-digit year plus one of [`WIKI_DISAMBIGUATION_KINDS`] (case-insensitive) is
-/// stripped; anything else (`Nymphomaniac (Director's Cut)`, `Heat (1995)`)
-/// survives untouched, because a real title must never be eaten. The year is
-/// derived separately by [`wiki_year`], which keeps reading the RAW page title,
-/// so this changes only the title string, never the year.
 pub(crate) fn strip_disambiguation(title: &str) -> String {
     let trimmed = title.trim();
     if !trimmed.ends_with(')') {
@@ -392,9 +349,6 @@ pub(crate) fn strip_disambiguation(title: &str) -> String {
     stem.to_string()
 }
 
-/// `wikiPosterExtRank` ranks a plausible poster photo extension: `.jpg`/`.jpeg`
-/// first, then `.png`, then `.webp`. Anything else is implausible for a film
-/// poster and rejected.
 fn wiki_poster_ext_rank(lower: &str) -> Option<i32> {
     if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
         return Some(0);
@@ -408,18 +362,12 @@ fn wiki_poster_ext_rank(lower: &str) -> Option<i32> {
     None
 }
 
-/// `wikiPosterBlocked`: a lowercased file name that looks like documentation
-/// about posters rather than a poster itself.
 fn wiki_poster_blocked(lower: &str) -> bool {
     ["guideline", "logo", "list", "sheet", "style"]
         .iter()
         .any(|bad| lower.contains(bad))
 }
 
-/// `wikiPosterPlausible`: whether "poster" appears as a standalone word (plural
-/// "posters" allowed), not as part of a longer word such as "posterize". The
-/// check scans every "poster" occurrence for non-letter boundaries; one
-/// plausible occurrence suffices.
 fn wiki_poster_plausible(lower: &str) -> bool {
     let bytes = lower.as_bytes();
     let mut i = 0;
@@ -452,17 +400,6 @@ fn is_ascii_letter(byte: u8) -> bool {
     byte.is_ascii_alphabetic()
 }
 
-/// `wikiPickPoster`: the poster-like `File:` title from an article image list,
-/// or `""`. Deliberately strict -- a wrong poster is worse than none. First a
-/// file with a standalone "poster" word wins (ranked by photo extension); when
-/// no such file exists, a file named exactly like the article page (e.g.
-/// `File:Ready Player One (film).png` on the `Ready Player One (film)` page)
-/// is the infobox lead image, which for a film article IS the poster --
-/// MEASURED 2026-10-15: PageImages serves no page image for that article
-/// (fair-use posters are excluded), and the literal-word rule dropped the only
-/// poster file, so the card fell back to `logo` while `Backrooms (film)` rode
-/// its `*poster.jpg` file. The exact-title fallback carries the same photo
-/// extension and blocked-word guards, so a logo or cast photo never qualifies.
 pub(crate) fn wiki_pick_poster(titles: &[String], page: &str) -> String {
     let mut best = String::new();
     let mut best_rank = 0;
@@ -532,8 +469,6 @@ pub(crate) fn wiki_pick_poster(titles: &[String], page: &str) -> String {
     best
 }
 
-/// `wikiParenYear = \((19\d{2}|20\d{2})\b`, hand-rolled (the workspace pins no
-/// regex crate). `\b` is ASCII-only, as in Go.
 fn wiki_paren_year(title: &str) -> Option<i32> {
     let bytes = title.as_bytes();
     for i in 0..bytes.len() {
@@ -547,7 +482,6 @@ fn wiki_paren_year(title: &str) -> Option<i32> {
     None
 }
 
-/// `wikiAnyYear = \b(19\d{2}|20\d{2})\b`.
 fn wiki_any_year(text: &str) -> Option<i32> {
     let bytes = text.as_bytes();
     for i in 0..bytes.len() {
@@ -561,8 +495,6 @@ fn wiki_any_year(text: &str) -> Option<i32> {
     None
 }
 
-/// Four digits starting at `i` matching `19\d\d` or `20\d\d`, with the `\b`
-/// boundaries the two patterns require.
 fn year_at_with_boundaries(bytes: &[u8], i: usize, leading_checked: bool) -> Option<i32> {
     if i + 4 > bytes.len() {
         return None;
@@ -592,8 +524,6 @@ fn is_ascii_word(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
 }
 
-/// `wikiYear`: the release year from the page title first, then from the extract
-/// text, and 0 when neither yields one. It never invents a year.
 pub(crate) fn wiki_year(page_title: &str, extract: &str) -> i32 {
     if let Some(year) = wiki_paren_year(page_title)
         && (1900..=2100).contains(&year)
@@ -609,10 +539,6 @@ pub(crate) fn wiki_year(page_title: &str, extract: &str) -> i32 {
 }
 
 impl WikipediaSource {
-    /// `wikiPosterURL` is best-effort (never transient, never a miss): at most
-    /// two SAME-host calls -- `prop=images` lists the article's files, then
-    /// `prop=imageinfo&iiprop=url` resolves the picked poster file to a direct
-    /// URL. Any failure, any non-poster list, or any empty URL yields `""`.
     fn wiki_poster_url(&self, cancel: &Cancel, page: &str) -> String {
         if page.trim().is_empty() {
             return String::new();
@@ -669,7 +595,6 @@ impl WikipediaSource {
         String::new()
     }
 
-    /// `wikiPageURL`: the canonical article URL for a page title.
     fn wiki_page_url(&self, page_title: &str) -> String {
         normalize_url(&format!(
             "{}/wiki/{}",
@@ -684,10 +609,6 @@ impl crate::resolver::Source for WikipediaSource {
         "wikipedia"
     }
 
-    /// `Find` is movie-only (a series key never reaches the wire): `(nil, nil)`
-    /// for series or blank titles BEFORE any fetch, an
-    /// [`Error::Unavailable`] on transient failure, and `(nil, nil)` on a
-    /// definitive "no such page".
     fn find(&self, cancel: &Cancel, q: &Query) -> Result<Option<Media>, Error> {
         if q.kind == Kind::SERIES || q.title.is_empty() {
             return Ok(None);

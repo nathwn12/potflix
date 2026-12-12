@@ -1,8 +1,5 @@
 use std::fmt::Write as _;
 
-/// Flattens any whitespace run to a single space and trims the ends, so a
-/// multi-line provider error can never break "one line per entry" or a markdown
-/// table row. Go keeps this in `report.go`.
 pub(crate) fn one_line(s: &str) -> String {
     let mut b = String::with_capacity(s.len());
     let mut pending = false;
@@ -20,13 +17,6 @@ pub(crate) fn one_line(s: &str) -> String {
     b
 }
 
-/// [`sanitize_error`], with the identity terms supplied instead of derived from
-/// the machine.
-///
-/// Go pinned `identityTermSource` as a package variable for this. An explicit
-/// argument is the Rust form of the same seam: the tests stay deterministic (a
-/// username that happens to collide with a fixture word cannot change the
-/// expected output) with no global mutable state in the library.
 pub(crate) fn sanitize_error_with(s: &str, terms: &[String]) -> String {
     if s.is_empty() {
         return String::new();
@@ -37,20 +27,10 @@ pub(crate) fn sanitize_error_with(s: &str, terms: &[String]) -> String {
     redact_id_shaped_digits(&s)
 }
 
-/// The published-text filter -- the crate's public entry point.
 pub fn sanitize_error(s: &str) -> String {
     sanitize_error_with(s, &identity_terms())
 }
 
-/// The machine identity: the Windows account name, the Unix user, and the home
-/// directory.
-///
-/// Go called `user.Current()` for the account and the home directory. `std` has
-/// no user database, so the same two values are rebuilt from the environment:
-/// `USERPROFILE`/`HOME` are the home directory, and a domain-qualified account
-/// (`DOMAIN\user`) is assembled from `USERDOMAIN` + `USERNAME` beside the bare
-/// account, exactly like the Go branch that adds `u.Username` and the account
-/// after the domain separator.
 pub(crate) fn identity_terms() -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut add = |v: &str| {
@@ -79,21 +59,12 @@ fn env(name: &str) -> String {
     std::env::var(name).unwrap_or_default()
 }
 
-/// Longest first: the home directory before the bare account name, so
-/// `C:\Users\tester` is replaced as a whole and never leaves `C:\Users\` behind.
 fn sort_terms_longest_first(terms: &mut [String]) {
     terms.sort_by_key(|t| std::cmp::Reverse(t.len()));
 }
 
-/// The shortest identity term worth redacting; below it a term is too likely to
-/// appear inside unrelated words.
 pub(crate) const MIN_REDACT_TERM: usize = 3;
 
-/// Replaces each term, case-insensitively, with `<redacted>`.
-///
-/// Go compiled `(?i)QuoteMeta(term)`. There is no regex crate in the dependency
-/// graph, and none is needed: the term is matched literally, char by char, with
-/// a case-folded comparison.
 pub(crate) fn redact_terms(s: &str, terms: &[String]) -> String {
     let mut out = s.to_string();
     for term in terms {
@@ -127,18 +98,10 @@ fn replace_folded(hay: &str, needle: &str, repl: &str) -> String {
     out
 }
 
-/// One char compared to another, case-insensitively (`(?i)` without full
-/// multi-char folding).
 fn chars_eq_folded(a: char, b: char) -> bool {
     a == b || a.to_lowercase().eq(b.to_lowercase())
 }
 
-/// Matches a Discord snowflake: 17-20 digits standing alone.
-///
-/// The client id must never be published; this is the belt to the structural
-/// braces (the report simply has no field that carries it). A bare
-/// unix-nanosecond timestamp is the same shape and is redacted with it --
-/// harmless inside error text, and cheaper than a leak.
 pub(crate) fn redact_id_shaped_digits(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = String::with_capacity(s.len());
@@ -165,17 +128,10 @@ pub(crate) fn redact_id_shaped_digits(s: &str) -> String {
     out
 }
 
-/// Go's ASCII `\b` word byte (`[0-9A-Za-z_]`); non-ASCII is never a word char.
 fn is_word_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 
-/// Rewrites every absolute local path inside `s` to its basename.
-///
-/// Recognised starts: a drive-letter path (`C:\` or `C:/`), a UNC or
-/// extended-length path (`\\server\share`, `\\?\C:\`), and a POSIX absolute
-/// path. A start is only honoured at a word boundary, which keeps URLs such as
-/// `https://host/a/b` untouched.
 fn collapse_paths(s: &str) -> String {
     if s.is_empty() || (!s.contains(['\\', '/']) && !s.contains(':')) {
         return s.to_string();
@@ -195,7 +151,6 @@ fn collapse_paths(s: &str) -> String {
     b
 }
 
-/// The path starting at byte `i`, if one starts there.
 fn path_span(s: &str, i: usize) -> Option<&str> {
     if !path_start(s, i) {
         return None;
@@ -207,49 +162,40 @@ fn path_span(s: &str, i: usize) -> Option<&str> {
     Some(&s[i..end])
 }
 
-/// Whether a path begins at byte `i`.
 fn path_start(s: &str, i: usize) -> bool {
     let b = s.as_bytes();
     if i >= b.len() {
         return false;
     }
     if i > 0 && is_path_byte(b[i - 1]) {
-        return false; // mid-word: not the start of a path
+        return false;
     }
     match () {
-        _ if b[i] == b'\\' && i + 1 < b.len() && b[i + 1] == b'\\' => true, // \\server\share or \\?\C:\
-        _ if b[i] == b'/' && i + 1 < b.len() && !is_sep(b[i + 1]) && is_path_byte(b[i + 1]) => {
-            true // /home/user/x, but never the // of a URL
-        }
+        _ if b[i] == b'\\' && i + 1 < b.len() && b[i + 1] == b'\\' => true,
+        _ if b[i] == b'/' && i + 1 < b.len() && !is_sep(b[i + 1]) && is_path_byte(b[i + 1]) => true,
         _ if b[i] == b'\\' && i + 1 < b.len() && !is_sep(b[i + 1]) && is_path_byte(b[i + 1]) => {
-            true // \Users\tester\x.mkv - rooted without a drive
+            true
         }
         _ if i + 2 < b.len() && is_drive_letter(b[i]) && b[i + 1] == b':' && is_sep(b[i + 2]) => {
-            true // C:\ or C:/
+            true
         }
         _ => false,
     }
 }
 
-/// The end byte of the path starting at `i`.
-///
-/// The first word is always taken; a following space only continues the path
-/// when the next word still looks like a path part (it carries a separator or a
-/// dot). That captures `D:\My Movies\Some File.mkv` and still stops at
-/// `while reading` in `open D:\a\b.mkv while reading`.
 fn consume_path(s: &str, i: usize) -> usize {
     let b = s.as_bytes();
     let mut j = i;
     if b[j] == b'\\' && j + 1 < b.len() && b[j + 1] == b'\\' {
         j += 2;
         if j + 1 < b.len() && b[j] == b'?' && is_sep(b[j + 1]) {
-            j += 2; // \\?\
+            j += 2;
         }
         if j + 2 < b.len() && is_drive_letter(b[j]) && b[j + 1] == b':' && is_sep(b[j + 2]) {
-            j += 3; // \\?\C:\ - the drive would otherwise be left behind
+            j += 3;
         }
     } else if is_sep(b[j]) {
-        j += 1; // a POSIX root, or the single leading \ of \Users\...
+        j += 1;
     } else if is_drive_letter(b[j]) && j + 2 < b.len() && b[j + 1] == b':' && is_sep(b[j + 2]) {
         j += 3;
     }
@@ -277,10 +223,6 @@ fn consume_path(s: &str, i: usize) -> usize {
     j
 }
 
-/// The end of the run of path bytes starting at `i`.
-///
-/// Go stopped here on an invalid UTF-8 byte so it never swallowed one; Rust's
-/// `&str` cannot carry one, so the run simply follows the runes.
 fn consume_word(s: &str, mut i: usize) -> usize {
     while i < s.len() {
         let r = s[i..].chars().next().expect("index is a char boundary");
@@ -292,8 +234,6 @@ fn consume_word(s: &str, mut i: usize) -> usize {
     i
 }
 
-/// Whether the word at `k` reads as a further path part rather than the prose
-/// that follows one.
 fn looks_like_path_word(s: &str, k: usize) -> bool {
     let w = &s[k..consume_word(s, k)];
     if w.is_empty() {
@@ -305,9 +245,6 @@ fn looks_like_path_word(s: &str, k: usize) -> bool {
     w.contains('.') && !w.starts_with('.')
 }
 
-/// Reduces `p` to its last element, dropping separators, any drive or UNC head
-/// and trailing punctuation, so `D:\a\b.mkv` is `b.mkv` and `(see D:\a\b.mkv)`
-/// does not publish `b.mkv)`.
 pub(crate) fn basename_of(p: &str) -> String {
     let mut p = p.trim_end_matches(['\\', '/']);
     if let Some(rest) = p.strip_prefix("\\\\?\\") {
@@ -325,13 +262,12 @@ pub(crate) fn basename_of(p: &str) -> String {
     }
     let p = p.trim_end_matches(|c| ".,;:)]}'\"!?".contains(c));
     if p.is_empty() {
-        "<path>".to_string() // a bare root, e.g. "C:\" or "\\server"
+        "<path>".to_string()
     } else {
         p.to_string()
     }
 }
 
-/// Whether `b` is a path separator.
 fn is_sep(b: u8) -> bool {
     b == b'\\' || b == b'/'
 }
@@ -340,8 +276,6 @@ fn is_drive_letter(b: u8) -> bool {
     b.is_ascii_alphabetic()
 }
 
-/// Whether `b` may sit inside a path word. Separators are included, so
-/// `1movies\Some` is one word.
 fn is_path_byte(b: u8) -> bool {
     if b >= 0x80 {
         return true;
@@ -355,13 +289,6 @@ fn is_path_byte(b: u8) -> bool {
     )
 }
 
-/// [`is_path_byte`] for a decoded rune; non-ASCII letters and digits are path
-/// bytes so non-Latin file names survive.
-///
-/// Named reading: Go used `unicode.IsLetter || unicode.IsDigit`, and `IsDigit` is
-/// the Nd category only, while `char::is_numeric` is Nd+Nl+No. The difference is
-/// a filename whose rune is a superscript or a Roman numeral -- not a path
-/// separator either way, so the span is identical.
 fn is_path_rune(r: char) -> bool {
     if (r as u32) < 0x80 {
         return is_path_byte(r as u8);
@@ -369,8 +296,6 @@ fn is_path_rune(r: char) -> bool {
     r.is_alphabetic() || r.is_numeric()
 }
 
-/// Shortens `s` to at most `n` bytes, never splitting a rune, and marks the cut
-/// with `...`.
 pub(crate) fn truncate_bytes(s: &str, n: usize) -> String {
     if n == 0 || s.len() <= n {
         return s.to_string();
@@ -385,8 +310,6 @@ pub(crate) fn truncate_bytes(s: &str, n: usize) -> String {
     out
 }
 
-/// Whether `b` starts a UTF-8 sequence (`utf8.RuneStart`): anything that is not
-/// a continuation byte (`0x80..0xC0`).
 fn is_rune_start(b: u8) -> bool {
     !(0x80..0xC0).contains(&b)
 }
@@ -397,8 +320,6 @@ mod tests {
     use super::*;
     use crate::test_support::terms;
 
-    /// Go's `pinIdentity`: the terms are supplied verbatim, in the order given
-    /// (the two-argument pins are NOT sorted -- the real source sorts itself).
     #[test]
     fn TestSanitizeErrorStripsAbsolutePaths() {
         let pinned = terms(&["tester", "C:\\Users\\tester"]);
@@ -515,8 +436,6 @@ mod tests {
         );
     }
 
-    /// The pipeline order: the whitespace flatten runs BEFORE the path collapse,
-    /// so a path split by a newline is still one path.
     #[test]
     fn TestSanitizeErrorCollapsesPathsAfterFlatteningWhitespace() {
         let pinned = terms(&["tester"]);
@@ -524,8 +443,6 @@ mod tests {
         assert_eq!(got, "open x.mkv failed");
     }
 
-    /// The identity terms are sorted longest-first, so the home directory is
-    /// replaced as a whole instead of leaving `C:\Users\` behind.
     #[test]
     fn TestIdentityTermsSortLongestFirst() {
         let mut t = vec![
@@ -560,14 +477,12 @@ mod tests {
         assert_eq!(sanitize_error(""), "");
     }
 
-    /// The live source is the machine identity; the test only proves it produces
-    /// terms this process can actually redact (never what they are).
     #[test]
     fn TestIdentityTermsAreUsable() {
         let list = identity_terms();
         for term in &list {
             if term.chars().count() < MIN_REDACT_TERM {
-                continue; // deliberately not redacted
+                continue;
             }
             let rt = redact_terms(&format!("prefix {term} suffix"), &list);
             assert!(
@@ -577,18 +492,13 @@ mod tests {
         }
     }
 
-    /// The pinned cases above are synthetic. This case covers the live identity
-    /// instead: it derives the machine's own home directory at runtime -- never
-    /// writing the value down -- and proves no part of it reaches the published
-    /// text. The bare account name is asserted on its own, in prose, where no
-    /// path span exists to collapse it: only the term redaction can remove it.
     #[test]
     fn TestSanitizeErrorRedactsTheLiveHomeDirectory() {
         let home = std::env::var("USERPROFILE")
             .or_else(|_| std::env::var("HOME"))
             .unwrap_or_default();
         if home.trim().is_empty() {
-            return; // no home directory to derive
+            return;
         }
         let got = sanitize_error(&format!("open {home}\\x.mkv: Access is denied"));
         assert!(
@@ -606,7 +516,7 @@ mod tests {
 
         let account = basename_of(&home);
         if account.is_empty() || account == "<path>" || account.chars().count() < MIN_REDACT_TERM {
-            return; // deliberately not redacted, or nothing to take from the path
+            return;
         }
         let got = sanitize_error(&format!("repair failed for {account} (see log)"));
         assert!(

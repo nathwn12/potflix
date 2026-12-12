@@ -2,43 +2,22 @@ use std::io;
 use std::net::{Ipv4Addr, SocketAddr, TcpListener};
 use std::sync::OnceLock;
 
-/// The bind address: loopback only (`go\instance.go:16`).
 pub const LOCK_HOST: &str = "127.0.0.1";
 
-/// The lock port (`go\instance.go:17`).
 pub const LOCK_PORT: u16 = 17843;
 
-/// The backlog the Go port asks for (`go\instance.go:18`); see the deviation
-/// note above for why std cannot pass it through.
 pub const LOCK_BACKLOG: u32 = 10;
 
-/// The second-instance line, byte-exact (`go\main.go:36`).
 pub const ALREADY_RUNNING_MSG: &str = "Potflix is already running.";
 
-/// The second-instance exit code (`go\main.go:115`: `os.Exit(0)`).
 pub const ALREADY_RUNNING_EXIT_CODE: i32 = 0;
 
-/// The held listening socket, for process life. The lock is released only when
-/// the process dies.
 static INSTANCE_LOCK: OnceLock<TcpListener> = OnceLock::new();
 
-/// Binds `127.0.0.1:port` and returns the held listening handle. Port 0 asks the
-/// OS for an ephemeral port (test use only -- production always passes
-/// [`LOCK_PORT`]); the caller discovers it with `local_addr` and must keep the
-/// handle open while it owns the lock. A bind failure means another holder owns
-/// the port.
-///
-/// Tests MUST use port 0 (as the Go tests do) so a live Potflix is neither
-/// touched nor disturbed.
 pub fn acquire_instance_lock_on(port: u16) -> io::Result<TcpListener> {
     TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))
 }
 
-/// Binds `127.0.0.1:17843` and keeps the socket open for the process lifetime.
-/// On failure it returns the bind error: the caller prints
-/// [`ALREADY_RUNNING_MSG`] and exits [`ALREADY_RUNNING_EXIT_CODE`].
-///
-/// Never call this from a test: it binds the live lock port.
 pub fn acquire_instance_lock() -> io::Result<()> {
     let listener = acquire_instance_lock_on(LOCK_PORT)?;
     INSTANCE_LOCK
@@ -46,9 +25,6 @@ pub fn acquire_instance_lock() -> io::Result<()> {
         .map_err(|_| io::Error::other("the single-instance lock is already held by this process"))
 }
 
-/// The second-instance path, exactly as `go\main.go:113-116`: the line on
-/// stderr, then exit 0. Console-less builds deliver the line to whatever handle
-/// the parent supplied, or nowhere -- as Go's `Fprintln(os.Stderr, ...)` does.
 pub fn exit_already_running() -> ! {
     eprintln!("{ALREADY_RUNNING_MSG}");
     std::process::exit(ALREADY_RUNNING_EXIT_CODE)
@@ -60,9 +36,6 @@ mod tests {
     use std::sync::{Barrier, mpsc};
     use std::thread;
 
-    /// Stages a held fake lock on an ephemeral loopback port, redrawing if the
-    /// OS ever deals the live lock port number. The live port 17843 is never
-    /// bound by a test.
     fn acquire_fake_lock() -> TcpListener {
         for _ in 0..10 {
             let listener = acquire_instance_lock_on(0).expect("fake lock acquire");
@@ -137,13 +110,6 @@ mod tests {
         panic!("spam race never produced exactly one winner in 3 rounds");
     }
 
-    /// Fires `burst` threads at `port` from one barrier and returns each
-    /// contender's outcome. Every socket stays open until all outcomes are
-    /// collected, so a winner cannot free the port for a later contender -- the
-    /// same reason the Go test keeps the winners' fds alive until the whole
-    /// burst has reported. (Collecting a fixed count, not draining the channel:
-    /// the senders are the worker threads, and the workers must not be waited on
-    /// by a blocked receiver.)
     fn burst(burst: usize, port: u16) -> Vec<bool> {
         let start = std::sync::Arc::new(Barrier::new(burst));
         let (tx, rx) = mpsc::channel();

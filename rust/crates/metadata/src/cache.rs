@@ -11,65 +11,18 @@ use store::{Db, Options as StoreOptions};
 use crate::Error;
 use crate::timefmt::{now_rfc3339, parse_rfc3339};
 
-/// `cacheSchema`: the on-disk envelope version.
-///
-/// Bump this whenever the matching or display-title logic changes what a key
-/// SHOULD resolve to (schema 4: alias-aware anime matching, English-first
-/// display titles -- pre-fix positives like `Shingeki no Kyojin: Picture
-/// Drama` for a romaji AoT query must not keep serving as live hits;
-/// schema 5: year-preference coverage judged across aliases, synonyms never
-/// displayed as English -- pre-fix positives like `Sailor Moon` for a 2014
-/// Crystal query or a synonym arc-name card for `Gintama` must re-resolve;
-/// schema 6: year-override coverage judged across canonical titles only --
-/// pre-fix positives like the `Golden Kamuy` OVA for a `Monster`/2019 query
-/// (admitted by a `"Monster"` synonym) must re-resolve;
-/// schema 7: an alias may extend year-override identity only with canonical
-/// corroboration -- pre-fix misses like the 1977 Yamato movie for a `Space
-/// Battleship Yamato`/1974 query (the corroborated `1650` alias was refused)
-/// must re-resolve;
-/// schema 8: that corroboration is judged by content token, not token length
-/// -- pre-fix misses like the 2009 `Dragon Ball Kai` for a `DBZ Kai`/2014
-/// query (the `kai` corroboration of `20635` was rejected by the length
-/// floor) must re-resolve;
-/// schema 9: season-aware absolute episode matching (S2E1 == 26) plus a
-/// Cinemeta catalog seed for a romaji/junk title -- pre-fix misses like
-/// `series|shingeki no kyojin|0|2` (and positives answered by the wrong
-/// season) must re-resolve).
-/// A record whose `schema` differs is a whole-record MISS, a `not_found`
-/// record included: a repair that changes what a key SHOULD resolve to ships
-/// a bump, so no stale negative outlives the repair (the 24-hour
-/// [`NEGATIVE_TTL`] only bounds how long a fresh miss stays quiet, it is not
-/// the repair clock), and the scan-index skip (`library::scanindex`, gated on
-/// `cache_schema()` + `cache_live`) follows the same version, so one bump
-/// re-resolves and re-scans together.
 pub const CACHE_SCHEMA: i32 = 9;
 
-/// `negativeTTL` bounds how long a persisted not-found entry counts as a cached
-/// miss: long enough that rescans stay fast, short enough that a provider
-/// improvement is picked up within 24 hours. `force` always re-attempts.
 pub const NEGATIVE_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 
-/// `positiveTTL` bounds how long a persisted media answer counts as a live
-/// hit: a bounded window like [`NEGATIVE_TTL`], so the store is a
-/// bounded read-through cache and never indefinite storage. An expired
-/// positive is re-fetched, never re-served.
 pub const POSITIVE_TTL: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
-/// `cacheClockSkew` tolerates a small future drift in a stored `checkedAt`
-/// (NTP step, dual-boot clock jump). Further than this in the future is
-/// expired, never fresh.
 pub const CACHE_CLOCK_SKEW: Duration = Duration::from_secs(5 * 60);
 
-/// `cacheMaxValueSize` bounds one stored record (the largest entry measured on
-/// the owner's machine is 231,757 bytes).
 pub const CACHE_MAX_VALUE_SIZE: i64 = 1 << 20;
 
-/// `cacheIndexSuffix`: the cache directory plus `.idx`.
 pub const CACHE_INDEX_SUFFIX: &str = ".idx";
 
-/// `cacheKeyTitle` lowercases and collapses whitespace for stable cache keys.
-/// (Named apart from `match_.rs`'s `normalizeTitle`, which additionally folds
-/// punctuation/diacritics for cross-title similarity.)
 pub fn cache_key_title(s: &str) -> String {
     s.to_lowercase()
         .split_whitespace()
@@ -77,7 +30,6 @@ pub fn cache_key_title(s: &str) -> String {
         .join(" ")
 }
 
-/// `cacheKey`: per (show, season) for series, per (movie, year) for movies.
 pub fn cache_key(q: &Query) -> String {
     let title = cache_key_title(&q.title);
     if q.kind == Kind::MOVIE {
@@ -87,10 +39,6 @@ pub fn cache_key(q: &Query) -> String {
     }
 }
 
-/// `cacheFileName`: the LEGACY one-file-per-key name, `sha256(key)[:16]` hex
-/// plus `.json`. The store keys entries by the raw cache key instead, but this
-/// name stays the stable identity of a key for the migration and for the
-/// exported [`cache_file_name_for`] (Settings bundle export/import).
 pub fn cache_file_name(key: &str) -> String {
     let digest = sha256(key.as_bytes());
     let mut hex = String::with_capacity(32);
@@ -100,23 +48,18 @@ pub fn cache_file_name(key: &str) -> String {
     format!("{hex}.json")
 }
 
-/// `CacheSchema`: the current on-disk cache schema.
 pub fn cache_schema() -> i32 {
     CACHE_SCHEMA
 }
 
-/// `CacheKeyFor`: the on-disk cache identity for one query.
 pub fn cache_key_for(q: &Query) -> String {
     cache_key(q)
 }
 
-/// `CacheFileNameFor`: the legacy cache file base name for a cache key.
 pub fn cache_file_name_for(key: &str) -> String {
     cache_file_name(key)
 }
 
-/// `defaultCacheDir`: `os.UserCacheDir() + \Potflix\meta`, falling back to
-/// `<dir of the executable>\meta`.
 pub fn default_cache_dir() -> String {
     if let Ok(dir) = std::env::var("LOCALAPPDATA")
         && !dir.is_empty()
@@ -135,7 +78,6 @@ pub fn default_cache_dir() -> String {
     Path::new(".").join("meta").to_string_lossy().into_owned()
 }
 
-/// `resolveCacheDir`: an empty or blank dir means the default.
 pub fn resolve_cache_dir(dir: &str) -> String {
     if dir.trim().is_empty() {
         default_cache_dir()
@@ -144,14 +86,10 @@ pub fn resolve_cache_dir(dir: &str) -> String {
     }
 }
 
-/// `cacheIndexPath`: the store file backing the cache directory `dir`.
 pub fn cache_index_path(dir: &str) -> String {
     format!("{dir}{CACHE_INDEX_SUFFIX}")
 }
 
-/// `cacheFile`: one stored cache record. Field names and `omitempty` set are the
-/// wire format (Go's tags verbatim); `checkedAt` is RFC3339 text, not a parsed
-/// instant, so a Go-written record round-trips through this crate untouched.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct CacheFile {
     #[serde(default)]
@@ -170,9 +108,6 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
-/// `cacheEntry`: the three-state result of a cache probe: a positive hit
-/// carries `media`, a negative hit carries `not_found`, and
-/// absent/corrupt/expired is reported by `None`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CacheEntry {
     pub media: Option<Media>,
@@ -180,9 +115,6 @@ pub struct CacheEntry {
     pub checked_at: String,
 }
 
-/// `cacheHandle`: ONE store handle for a cache directory, opened lazily and held
-/// for the process lifetime. The mutex covers a whole operation, not one store
-/// call, because a caller like `ClearCache` spans several.
 pub(crate) struct CacheHandle {
     pub(crate) db: Mutex<Db>,
 }
@@ -193,11 +125,6 @@ fn cache_handles() -> &'static Mutex<HashMap<String, Arc<CacheHandle>>> {
     CACHE_HANDLES.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// `cacheHandleFor`: `dir`'s held handle, opening the store on first use.
-///
-/// Opening runs under the registry lock: a second concurrent open of the same
-/// file would hand out two handles to one file, and the loser's append would
-/// replay a stale tail.
 pub(crate) fn cache_handle_for(dir: &str) -> Result<Arc<CacheHandle>, Error> {
     let mut registry = cache_handles()
         .lock()
@@ -221,7 +148,6 @@ pub(crate) fn cache_handle_for(dir: &str) -> Result<Arc<CacheHandle>, Error> {
     Ok(handle)
 }
 
-/// `cacheHandleHeld`: whether `dir`'s store is already open in this process.
 pub(crate) fn cache_handle_held(dir: &str) -> bool {
     cache_handles()
         .lock()
@@ -229,9 +155,6 @@ pub(crate) fn cache_handle_held(dir: &str) -> bool {
         .contains_key(dir)
 }
 
-/// `closeCacheHandles`: closes and forgets every held handle, so a temporary
-/// cache directory can be removed. Test-side only: production never closes a
-/// handle. A handle reopens lazily, so the directory stays usable afterwards.
 pub fn close_cache_handles() {
     let mut registry = cache_handles()
         .lock()
@@ -247,9 +170,6 @@ pub fn close_cache_handles() {
     }
 }
 
-/// `withCache`: runs `f` against `dir`'s held store, creating the cache
-/// directory if missing and opening the store on first use. The READ shape; a
-/// mutation uses [`with_cache_write`].
 pub(crate) fn with_cache<T>(
     dir: &str,
     f: impl FnOnce(&Db) -> Result<T, Error>,
@@ -265,10 +185,6 @@ pub(crate) fn with_cache<T>(
     f(&db)
 }
 
-/// `withCacheWrite`: [`with_cache`] for a mutation. It commits before
-/// returning: the record is flushed to the store file on every call and
-/// fsynced in batches (see `store::Db::commit`), so a stored record survives
-/// a reopen without an explicit sync and is re-fetchable after power loss.
 pub(crate) fn with_cache_write<T>(
     dir: &str,
     f: impl FnOnce(&Db) -> Result<T, Error>,
@@ -283,14 +199,6 @@ pub(crate) fn with_cache_write<T>(
     })
 }
 
-/// `CacheForEach`: calls `f` once per entry in the live cache under `dir`
-/// (`""` resolves to the default cache dir), in unspecified order. `f` returns
-/// false to stop early, and `value` is the record's stored bytes, byte for byte.
-///
-/// A directory with no cache on disk calls `f` zero times and is not an error,
-/// and a read never creates a cache that was not there. `f` runs with the
-/// directory's store locked, so it must not call back into the cache for the
-/// same directory. `None` is Go's nil callback (a no-op).
 pub fn cache_for_each<F>(dir: &str, f: Option<F>) -> Result<(), Error>
 where
     F: FnMut(&str, &[u8]) -> bool,
@@ -308,11 +216,6 @@ where
     })
 }
 
-/// `CachePutRaw`: stores one already-encoded record under `key`, creating the
-/// cache if this is its first write, and commits before returning. The bytes are
-/// stored exactly as given -- no key, schema or size check beyond the store's own
-/// cap, and no re-encoding -- so the CALLER owns that contract. It never touches
-/// the legacy per-key directory.
 pub fn cache_put_raw(dir: &str, key: &str, value: &[u8]) -> Result<(), Error> {
     if dir.is_empty() {
         return Err(Error::other(
@@ -328,8 +231,6 @@ pub fn cache_put_raw(dir: &str, key: &str, value: &[u8]) -> Result<(), Error> {
     })
 }
 
-/// `migrateLegacy`: imports the legacy per-key files while the store is empty,
-/// and reports how many records it added. Only an empty store imports.
 fn migrate_legacy(db: &Db, dir: &str) -> usize {
     if !db.is_empty() {
         return 0;
@@ -337,9 +238,6 @@ fn migrate_legacy(db: &Db, dir: &str) -> usize {
     migrate_legacy_cache(db, &legacy_cache_files(dir))
 }
 
-/// `cacheExists`: whether `dir` has a cache on disk -- an open handle, or the
-/// store index, or legacy per-key `.json` files migration has not imported yet.
-/// Read paths use it so a probe never creates a cache that was never there.
 pub(crate) fn cache_exists(dir: &str) -> bool {
     if cache_handle_held(dir) {
         return true;
@@ -352,8 +250,6 @@ pub(crate) fn cache_exists(dir: &str) -> bool {
     !legacy_cache_files(dir).is_empty()
 }
 
-/// `cacheRecord`: the stored record for `key`. A cache that is not on disk is a
-/// miss and is never created by a read.
 pub(crate) fn cache_record(dir: &str, key: &str) -> Option<Arc<[u8]>> {
     if dir.is_empty() || key.is_empty() || !cache_exists(dir) {
         return None;
@@ -369,9 +265,6 @@ pub(crate) fn cache_record(dir: &str, key: &str) -> Option<Arc<[u8]>> {
     }
 }
 
-/// `legacyCacheFiles`: the legacy per-key cache files in `dir`, ignoring the
-/// `.tmp-` files the old atomic writer could leave behind. A missing dir lists
-/// none, never an error.
 pub(crate) fn legacy_cache_files(dir: &str) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
@@ -389,12 +282,6 @@ pub(crate) fn legacy_cache_files(dir: &str) -> Vec<PathBuf> {
     out
 }
 
-/// `migrateLegacyCache`: imports every legacy per-key record into the store and
-/// returns how many records it added. Additive and never destructive: the files
-/// stay exactly where they are, as the recovery copy. Only a body that decodes
-/// as a cache record with a non-empty key is imported, so junk, truncation and
-/// foreign `.json` files import nothing. The record's own key is authoritative
-/// and its stored bytes are the file's bytes, byte for byte.
 pub(crate) fn migrate_legacy_cache(db: &Db, files: &[PathBuf]) -> usize {
     let mut imported = 0;
     for path in files {
@@ -415,9 +302,6 @@ pub(crate) fn migrate_legacy_cache(db: &Db, files: &[PathBuf]) -> usize {
     imported
 }
 
-/// `ClearCache`: drops every cached entry under `dir` and removes the legacy
-/// one-file-per-key directory if it is still there. THE way to invalidate a
-/// cache entry. Idempotent: an empty or absent cache reports no error.
 pub fn clear_cache(dir: &str) -> Result<(), Error> {
     let d = resolve_cache_dir(dir);
     if d.is_empty() {
@@ -431,10 +315,6 @@ pub fn clear_cache(dir: &str) -> Result<(), Error> {
     }
 }
 
-/// `ClearCacheEntries`: drops every entry in the live cache under `dir` and
-/// reports how many it cleared. It is `ClearCache`'s entry half: the store file
-/// survives as an empty snapshot and the legacy per-key directory is left
-/// exactly where it is.
 pub fn clear_cache_entries(dir: &str) -> Result<i32, Error> {
     let d = resolve_cache_dir(dir);
     if d.is_empty() || !cache_exists(&d) {
@@ -457,9 +337,6 @@ pub fn clear_cache_entries(dir: &str) -> Result<i32, Error> {
     Ok(cleared)
 }
 
-/// `CacheHas`: whether `key` has an entry in the cache under `dir`. Presence in
-/// the store is the existence check: the body is never read or parsed, so a
-/// stored entry reports present whatever its schema.
 pub fn cache_has(dir: &str, key: &str) -> bool {
     if key.is_empty() {
         return false;
@@ -471,9 +348,6 @@ pub fn cache_has(dir: &str, key: &str) -> bool {
     cache_record(&d, key).is_some()
 }
 
-/// `cacheDelete`: removes the single stored record for `key` and reports
-/// whether one was present. An empty key or an absent cache is a no-op, never
-/// an error, and a miss never creates the cache.
 pub fn cache_delete(dir: &str, key: &str) -> Result<bool, Error> {
     if key.is_empty() {
         return Ok(false);
@@ -493,8 +367,6 @@ pub fn cache_delete(dir: &str, key: &str) -> Result<bool, Error> {
     Ok(deleted)
 }
 
-/// The header fields [`cache_live`] gates on; the episode table and every
-/// other `Media` field are skipped, never decoded.
 #[derive(Debug, Default, Deserialize)]
 struct CacheHead {
     #[serde(default)]
@@ -515,18 +387,6 @@ struct MediaHead {
     source: String,
 }
 
-/// `CacheLive`: whether `key` has a header-live answer in the cache under
-/// `dir`. Unlike the presence-only [`cache_has`], this decodes and validates
-/// only the stored record header (key, schema, not_found, checked_at
-/// freshness, and media source for positives): a positive entry is live only
-/// while its TTL has not expired, and a negative only while its TTL has not
-/// expired. Corrupt non-header fields (for example a corrupt episode payload
-/// that the full decode in [`decode_cache_entry`] rejects) do not make an
-/// entry not-live here. That header-gate semantics is intentional.
-/// Scan-and-skip callers treat the entry as live, and a later full lookup
-/// misses on the corrupt payload, re-fetches, and self-heals the record. A
-/// corrupt or truncated header, a wrong schema, and a wrong key are not live.
-/// The episode table is never decoded, so its cost stays out of this gate.
 pub fn cache_live(dir: &str, key: &str) -> bool {
     let Some(data) = cache_record(dir, key) else {
         return false;
@@ -546,21 +406,11 @@ pub fn cache_live(dir: &str, key: &str) -> bool {
     positive_fresh(&record.checked_at, SystemTime::now())
 }
 
-/// `cacheLoadEntry`: distinguishes positive hits, fresh negative hits, and
-/// absent/corrupt/expired entries in `dir`'s store (`""` is always a miss).
 pub(crate) fn cache_load_entry(dir: &str, key: &str) -> Option<CacheEntry> {
     let data = cache_record(dir, key)?;
     decode_cache_entry(&data, key)
 }
 
-/// `decodeCacheEntry`: applies the cache's validity gates to one stored record:
-/// the schema and key must match, a negative must still be fresh, and a positive
-/// must still be fresh and carry a `source`. A positive Wikipedia record additionally heals its
-/// title on decode: records written before the disambiguation strip carry
-/// `Ready Player One (film)`, and normalizing here (no schema bump, no rewrite,
-/// no refetch) lets the owner's existing cache heal in place. The normalizer
-/// is deliberately narrow -- a real parenthesized title survives -- so healing
-/// cannot corrupt a legitimate record.
 pub(crate) fn decode_cache_entry(data: &[u8], key: &str) -> Option<CacheEntry> {
     let record: CacheFile = serde_json::from_slice(data).ok()?;
     if record.key != key || record.schema != CACHE_SCHEMA {
@@ -594,11 +444,6 @@ pub(crate) fn decode_cache_entry(data: &[u8], key: &str) -> Option<CacheEntry> {
     })
 }
 
-/// `cacheLoad`: the cached `Media` for `key`. A missing, corrupt, or mismatched
-/// entry is a miss, never an error.
-///
-/// Test-only, exactly as in Go: `cache.go` defines it but only `*_test.go`
-/// calls it (`cacheLoadEntry` is what production uses).
 #[cfg(test)]
 pub(crate) fn cache_load(dir: &str, key: &str) -> Option<Media> {
     let entry = cache_load_entry(dir, key)?;
@@ -608,10 +453,6 @@ pub(crate) fn cache_load(dir: &str, key: &str) -> Option<Media> {
     entry.media
 }
 
-/// `cacheStoreNegative`: persists a known-miss under the SAME key so the
-/// presence probe keeps answering true for it with no change. The `checkedAt`
-/// timestamp is clamped to now (never written in the future) so a clock jump
-/// cannot pin a far-future miss.
 pub(crate) fn cache_store_negative(dir: &str, key: &str) -> Result<(), Error> {
     if key.is_empty() {
         return Err(Error::other("metadata: cacheStoreNegative empty key"));
@@ -627,9 +468,6 @@ pub(crate) fn cache_store_negative(dir: &str, key: &str) -> Result<(), Error> {
     cache_put(dir, key, &data)
 }
 
-/// `cacheStore`: writes one record for `key` into the store. Entries are
-/// additive; nothing here ever deletes. The record is stamped with now, which
-/// starts its [`POSITIVE_TTL`] window.
 pub(crate) fn cache_store(dir: &str, key: &str, media: &Media) -> Result<(), Error> {
     if key.is_empty() {
         return Err(Error::other("metadata: cacheStore empty key"));
@@ -645,8 +483,6 @@ pub(crate) fn cache_store(dir: &str, key: &str, media: &Media) -> Result<(), Err
     cache_put(dir, key, &data)
 }
 
-/// `cachePut`: stores one encoded record, creating the cache if this is its
-/// first write, and commits before returning.
 fn cache_put(dir: &str, key: &str, data: &[u8]) -> Result<(), Error> {
     if dir.is_empty() {
         return Err(Error::other(
@@ -659,8 +495,6 @@ fn cache_put(dir: &str, key: &str, data: &[u8]) -> Result<(), Error> {
     })
 }
 
-/// `CountNegatives`: how many not-found (dead) entries the cache holds under
-/// `dir`. Only well-formed current-schema negative records count.
 pub fn count_negatives(dir: &str) -> i32 {
     let d = resolve_cache_dir(dir);
     if d.is_empty() || !cache_exists(&d) {
@@ -685,10 +519,6 @@ pub fn count_negatives(dir: &str) -> i32 {
     }
 }
 
-/// `positiveFresh`: whether a stored positive `checkedAt` still counts as a
-/// live hit at `now`. Zero, TTL-expired, and far-future (beyond
-/// [`CACHE_CLOCK_SKEW`]) timestamps are all expired; a near-future timestamp
-/// within the skew window is fresh (clock wobble, not a jump).
 pub(crate) fn positive_fresh(checked_at: &str, now: SystemTime) -> bool {
     let Some(at) = parse_rfc3339(checked_at) else {
         return false;
@@ -705,10 +535,6 @@ pub(crate) fn positive_fresh(checked_at: &str, now: SystemTime) -> bool {
     }
 }
 
-/// `negativeFresh`: whether a stored `checkedAt` still counts as a live miss at
-/// `now`. Zero, TTL-expired, and far-future (beyond [`CACHE_CLOCK_SKEW`])
-/// timestamps are all expired; a near-future timestamp within the skew window is
-/// fresh (clock wobble, not a jump).
 pub(crate) fn negative_fresh(checked_at: &str, now: SystemTime) -> bool {
     let Some(at) = parse_rfc3339(checked_at) else {
         return false;
@@ -725,9 +551,6 @@ pub(crate) fn negative_fresh(checked_at: &str, now: SystemTime) -> bool {
     }
 }
 
-/// `negativeMemExpiry`: bounds the in-memory suppression so it never outlives
-/// the stored TTL expiry: `min(checkedAt+negativeTTL, now+negativeBackoff)`.
-/// Callers must only use it for a fresh `checkedAt`.
 pub(crate) fn negative_mem_expiry(
     checked_at: &str,
     now: SystemTime,
@@ -740,8 +563,6 @@ pub(crate) fn negative_mem_expiry(
     ttl_expiry.min(backoff_expiry)
 }
 
-/// A cache record's `checkedAt` as an instant, for the tests and callers that
-/// need to compare it.
 pub fn checked_at_instant(checked_at: &str) -> Option<SystemTime> {
     parse_rfc3339(checked_at)
 }
@@ -757,9 +578,6 @@ const SHA256_K: [u32; 64] = [
     0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
 ];
 
-/// SHA-256, hand-rolled: the workspace pins no hashing crate, and the cache's
-/// legacy file name (`sha256(key)[:16]`) is the one consumer. Table-driven IEEE
-/// FIPS 180-4, the same posture the crash-safe store takes for CRC32.
 fn sha256(data: &[u8]) -> [u8; 32] {
     let mut state: [u32; 8] = [
         0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,

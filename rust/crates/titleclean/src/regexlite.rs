@@ -1,4 +1,3 @@
-/// A bracket expression. `negated` is Java's `[^...]`; ranges are inclusive.
 #[derive(Clone, Debug)]
 struct CharClass {
     negated: bool,
@@ -12,7 +11,6 @@ impl CharClass {
     }
 }
 
-/// Java's default `.`: any code point except a line terminator.
 fn any_char_class() -> CharClass {
     CharClass {
         negated: true,
@@ -57,8 +55,6 @@ enum Ast {
 enum Inst {
     Consume(char),
     Class(usize),
-    /// Prefer the first target; fall back to the second. Greediness is encoded
-    /// here, not in a flag, so backtracking order *is* the preference order.
     Split(usize, usize),
     Jmp(usize),
     Save(usize),
@@ -155,7 +151,6 @@ impl Parser {
         }
     }
 
-    /// Reads `{n}`, `{n,}` or `{n,m}` starting at the current `{`.
     fn bounds(&self) -> Option<(u32, Option<u32>, usize)> {
         let mut j = self.i + 1;
         let mut lo = String::new();
@@ -451,14 +446,11 @@ impl Compiler {
     }
 }
 
-/// A compiled pattern. Constructed once per pattern (all callers hold theirs in
-/// a `LazyLock`), matched many times.
 pub struct Regex {
     insts: Vec<Inst>,
     classes: Vec<CharClass>,
     nslots: usize,
     ncap: usize,
-    /// The pattern begins with `\A`, so only offset 0 can match.
     anchored: bool,
 }
 
@@ -468,8 +460,6 @@ struct Hit {
 }
 
 impl Hit {
-    /// Byte range of capture group `i` (0 is the whole match). `None` is Java's
-    /// non-participating (null) group.
     fn span(&self, i: usize) -> Option<(usize, usize)> {
         let start = self.caps[2 * i]?;
         let end = self.caps[2 * i + 1]?;
@@ -478,8 +468,6 @@ impl Hit {
 }
 
 impl Regex {
-    /// Compiles `pattern`, panicking on a malformed pattern: every call site
-    /// holds a fixed, in-repo pattern, so a failure is a programming error.
     pub fn new(pattern: &str) -> Regex {
         let mut parser = Parser {
             chars: pattern.chars().collect(),
@@ -506,7 +494,6 @@ impl Regex {
         }
     }
 
-    /// Byte range of the leftmost-first match.
     pub fn find(&self, hay: &str) -> Option<(usize, usize)> {
         self.search(hay).as_ref().and_then(|hit| hit.span(0))
     }
@@ -515,8 +502,6 @@ impl Regex {
         self.search(hay).is_some()
     }
 
-    /// Capture groups of the leftmost-first match; `None` entries are
-    /// non-participating groups, as in `Matcher.group(i) == null`.
     pub fn captures<'a>(&self, hay: &'a str) -> Option<Vec<Option<&'a str>>> {
         let hit = self.search(hay)?;
         Some(
@@ -526,8 +511,6 @@ impl Regex {
         )
     }
 
-    /// Go's `Regexp.ReplaceAllString` for a literal replacement: every
-    /// non-overlapping leftmost match is replaced.
     pub fn replace_all(&self, hay: &str, replacement: &str) -> String {
         let mut out = String::with_capacity(hay.len());
         let mut rest = hay;
@@ -572,14 +555,9 @@ impl Regex {
         None
     }
 
-    /// Depth-first backtracking VM. The explicit stack replaces one native
-    /// call frame per consumed character, so input length cannot overflow the
-    /// stack. Frame order and restore points mirror the former recursion.
     fn exec(&self, hay: &[char], pc: usize, start: usize, caps: &mut [Option<usize>]) -> bool {
         enum Frame {
-            /// Second branch of a Split, tried when the first fails.
             Alt { pc: usize, pos: usize },
-            /// Capture value restored when a branch containing Save fails.
             Restore { slot: usize, old: Option<usize> },
         }
 
@@ -632,8 +610,6 @@ impl Regex {
                 }
                 Inst::Match => return true,
             }
-            // Failure: unwind to the nearest alternative and restore every
-            // capture saved on the way out, as the recursive `||` did.
             loop {
                 match stack.pop() {
                     Some(Frame::Alt { pc: p, pos: q }) => {

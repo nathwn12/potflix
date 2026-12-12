@@ -14,7 +14,6 @@ use crate::Error;
 use crate::resolver::{Done, Options, Resolver, Source};
 use crate::wikipedia::WikiClient;
 
-/// One parsed request.
 pub(crate) struct Request {
     pub(crate) method: String,
     pub(crate) path: String,
@@ -24,8 +23,6 @@ pub(crate) struct Request {
 }
 
 impl Request {
-    /// `r.URL.Query().Get(key)`: the first value for `key`, percent-decoded with
-    /// `+` as a space.
     pub(crate) fn query(&self, key: &str) -> Option<String> {
         for pair in self.raw_query.split('&') {
             let (name, value) = match pair.split_once('=') {
@@ -39,7 +36,6 @@ impl Request {
         None
     }
 
-    /// A header, case-insensitively.
     pub(crate) fn header(&self, name: &str) -> String {
         self.headers
             .get(&name.to_ascii_lowercase())
@@ -87,7 +83,6 @@ fn hex_value(byte: u8) -> Option<u8> {
     }
 }
 
-/// One canned response.
 pub(crate) struct Response {
     pub(crate) status: u16,
     pub(crate) content_type: String,
@@ -96,7 +91,6 @@ pub(crate) struct Response {
 }
 
 impl Response {
-    /// A JSON body with `Content-Type: application/json`.
     pub(crate) fn json(body: &str) -> Response {
         Response {
             status: 200,
@@ -106,7 +100,6 @@ impl Response {
         }
     }
 
-    /// `http.Error(w, body, status)`.
     pub(crate) fn error(status: u16, body: &str) -> Response {
         Response {
             status,
@@ -116,16 +109,12 @@ impl Response {
         }
     }
 
-    /// An extra header (e.g. `Retry-After`) on the canned response.
     pub(crate) fn with_header(mut self, name: &str, value: &str) -> Response {
         self.headers.push((name.to_string(), value.to_string()));
         self
     }
 }
 
-/// A `httptest.NewServer` stand-in: HTTP/1.1, keep-alive, one thread per
-/// connection, and a connection counter (which is what
-/// `TestDecodeCappedReusesConnection` asserts on).
 pub(crate) struct FakeServer {
     url: String,
     stop: Arc<AtomicBool>,
@@ -134,7 +123,6 @@ pub(crate) struct FakeServer {
 }
 
 impl FakeServer {
-    /// Starts a server on an ephemeral loopback port.
     pub(crate) fn start<F>(handler: F) -> FakeServer
     where
         F: Fn(&Request) -> Response + Send + Sync + 'static,
@@ -173,12 +161,10 @@ impl FakeServer {
         }
     }
 
-    /// The server's base URL, as `srv.URL`.
     pub(crate) fn url(&self) -> String {
         self.url.clone()
     }
 
-    /// Accepted connections, as `httptest`'s `ConnState` counter counts them.
     pub(crate) fn connections(&self) -> usize {
         self.connections.load(Ordering::SeqCst)
     }
@@ -193,8 +179,6 @@ impl Drop for FakeServer {
     }
 }
 
-/// `httptest.NewServer(...)` then `Close()`: an address that refuses every
-/// connection, so any wire attempt surfaces as a transport error.
 pub(crate) fn dead_url() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
     let addr = listener.local_addr().expect("local addr");
@@ -202,11 +186,6 @@ pub(crate) fn dead_url() -> String {
     format!("http://{addr}")
 }
 
-/// A loopback mock that answers every request immediately with a 500 and
-/// records each hit in `hits`. The kind-gate test points its sources here
-/// instead of a dead port: a ruled-out query still returns `Ok(None)` without
-/// touching the wire, while an allowed query surfaces a wire error proven by
-/// a recorded hit rather than a connection timeout.
 pub(crate) fn failing_server(hits: &Arc<AtomicUsize>) -> FakeServer {
     let hits = Arc::clone(hits);
     FakeServer::start(move |_| {
@@ -307,9 +286,6 @@ where
 
 static TEMP_SEQ: AtomicUsize = AtomicUsize::new(0);
 
-/// `t.TempDir()`: a fresh directory under the approved temp root, removed when
-/// the test drops it -- including the store file that lives BESIDE it
-/// (`<dir>.idx`), which `t.TempDir()`'s root cleanup would have swept.
 pub(crate) struct TempDir {
     path: PathBuf,
 }
@@ -324,12 +300,10 @@ impl TempDir {
         TempDir { path }
     }
 
-    /// The directory as a path string, which is what the cache functions take.
     pub(crate) fn path(&self) -> String {
         self.path.to_string_lossy().into_owned()
     }
 
-    /// A child path (`filepath.Join(t.TempDir(), name)`).
     pub(crate) fn child(&self, name: &str) -> String {
         self.path.join(name).to_string_lossy().into_owned()
     }
@@ -343,18 +317,14 @@ impl Drop for TempDir {
     }
 }
 
-/// The shared test client (`srv.Client()`).
 pub(crate) fn http_client() -> HttpClient {
     HttpClient::new(Duration::from_secs(5))
 }
 
-/// The shared Wikipedia test client.
 pub(crate) fn wiki_client() -> WikiClient {
     WikiClient::new(Duration::from_secs(5))
 }
 
-/// Go's `fakeSource`: a [`Source`] whose answer, failure, blocking gate and
-/// delay are all the test's to set, with a call counter.
 pub(crate) struct FakeSource {
     pub(crate) name: String,
     pub(crate) calls: Arc<AtomicI32>,
@@ -390,13 +360,10 @@ impl FakeSource {
         }
     }
 
-    /// The call counter, so a test that moves the source into the chain can
-    /// still read `fake.calls.Load()` afterwards.
     pub(crate) fn counter(&self) -> Arc<AtomicI32> {
         Arc::clone(&self.calls)
     }
 
-    /// The source wrapped as the trait object a [`Resolver`] takes.
     pub(crate) fn shared(self) -> Arc<dyn Source> {
         Arc::new(self)
     }
@@ -425,7 +392,6 @@ impl Source for FakeSource {
     }
 }
 
-/// `seriesMedia`: a found series with one episode, "Pilot" at S1E2.
 pub(crate) fn series_media() -> Media {
     Media {
         source: "fake".to_string(),
@@ -443,8 +409,6 @@ pub(crate) fn series_media() -> Media {
     }
 }
 
-/// `mislabeledMedia` mimics live AniList 21355: `streamingEpisodes` numbered
-/// 51..66 (a later season) served for an absolute episode-1 query.
 pub(crate) fn mislabeled_media() -> Media {
     Media {
         source: "fake-first".to_string(),
@@ -470,7 +434,6 @@ pub(crate) fn mislabeled_media() -> Media {
     }
 }
 
-/// `correctMedia`: the source that does carry absolute episode 1.
 pub(crate) fn correct_media() -> Media {
     Media {
         source: "fake-second".to_string(),
@@ -488,7 +451,6 @@ pub(crate) fn correct_media() -> Media {
     }
 }
 
-/// A resolver over `dir` with the given sources and a 5 s timeout.
 pub(crate) fn resolver_with(dir: &str, sources: Vec<Arc<dyn Source>>) -> Resolver {
     Resolver::new(Options {
         dir: dir.to_string(),

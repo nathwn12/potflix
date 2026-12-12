@@ -27,9 +27,6 @@ fn tv_query(title: &str, year: i32, season: i64, episode: i32) -> Query {
     }
 }
 
-/// The search round trip maps titles/year/cover/synopsis, prefers the
-/// year-carrying season, and synthesizes numbered season-1 stubs from the
-/// episode count.
 #[test]
 fn bangumi_finds_series_by_validated_title() {
     let server = FakeServer::start(|req: &Request| {
@@ -70,7 +67,6 @@ fn bangumi_finds_series_by_validated_title() {
     );
 }
 
-/// A low-confidence best is a definitive miss, never a wrong show.
 #[test]
 fn bangumi_low_confidence_is_miss() {
     let server = FakeServer::start(|_: &Request| Response::json(BGM_TV));
@@ -81,7 +77,6 @@ fn bangumi_low_confidence_is_miss() {
     assert!(got.is_none(), "got = {got:?}");
 }
 
-/// An empty result list is a definitive miss.
 #[test]
 fn bangumi_empty_list_is_miss() {
     let server = FakeServer::start(|_: &Request| Response::json(BGM_EMPTY));
@@ -95,8 +90,6 @@ fn bangumi_empty_list_is_miss() {
     assert!(got.is_none(), "got = {got:?}");
 }
 
-/// A season-2 entry carries its own subject id and episode table. A positive
-/// query season reaches the episodes; it is never dropped to the subject type.
 #[test]
 fn bangumi_picks_the_season_two_entry_and_maps_its_numbering() {
     let server = FakeServer::start(|req: &Request| {
@@ -125,8 +118,6 @@ fn bangumi_picks_the_season_two_entry_and_maps_its_numbering() {
     assert_eq!(media.episodes[0].title, "Mijo");
 }
 
-/// The picker can hold id 126800 while `find` ranks id 102689. The id-aware
-/// fetch wins: the latch gets the picked subject's table, not the title pick.
 #[test]
 fn bangumi_pin_with_a_mismatched_find_pick_uses_the_picked_id() {
     use crate::overrides::Scope;
@@ -182,14 +173,6 @@ fn bangumi_pin_with_a_mismatched_find_pick_uses_the_picked_id() {
         paths.lock().unwrap()
     );
 }
-/// LIVE: the real Bangumi endpoint answers `better call saul` (2015) with
-/// the season-1 record: cover, episode count and synopsis. Real network,
-/// real input; a mock proves nothing here.
-///
-/// Named reading: Bangumi anime entries carry native-script names
-/// (`Re:ゼロ...`), which a romaji query can never title-validate, so the
-/// live anime leg is proven by the stub-shape fake above while the live
-/// round trip runs where the names are English.
 #[test]
 #[ignore = "live network; run with --ignored"]
 fn bangumi_live_bcs_round_trip() {
@@ -220,8 +203,6 @@ fn bangumi_live_bcs_round_trip() {
         "the live synopsis must be non-empty"
     );
 }
-/// The search leg fetches ONE page, keeps each row's own kind, and fills no
-/// episode table: a picker row never fetches a subject detail or episode list.
 #[test]
 fn bangumi_find_all_uses_one_search_request() {
     let paths: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
@@ -247,8 +228,6 @@ fn bangumi_find_all_uses_one_search_request() {
     );
 }
 
-/// The v0 platform field decides the kind. Only a theatrical film is a movie;
-/// other platforms and unknown values stay series.
 #[test]
 fn bangumi_platform_map_marks_only_theatrical_film_as_movie() {
     use crate::bangumi::{BangumiEntry, bangumi_kind};
@@ -262,8 +241,6 @@ fn bangumi_platform_map_marks_only_theatrical_film_as_movie() {
     }
 }
 
-/// The v0 search row for subject 160209 carries `platform: 剧场版`, so the
-/// one-request search leg returns a MOVIE with no episode table.
 #[test]
 fn bangumi_find_all_marks_theatrical_film_as_movie() {
     let paths: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));

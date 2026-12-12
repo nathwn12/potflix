@@ -21,8 +21,6 @@ const WIKI_HIT_SEARCH: &str =
 const WIKI_HIT_DETAIL: &str = r#"{"query":{"pages":{"12345":{"pageid":12345,"title":"Dune (2021 film)","extract":"Dune is a 2021 American epic science fiction film directed by Denis Villeneuve.","thumbnail":{"source":"https://upload.wikimedia.org/wikipedia/en/thumb/8/8e/Dune_poster.jpg","width":600,"height":900}}}}}"#;
 const WIKI_NO_POSTER_DETAIL: &str = r#"{"query":{"pages":{"12345":{"pageid":12345,"title":"Dune (2021 film)","extract":"Dune is a 2021 American epic science fiction film directed by Denis Villeneuve."}}}}"#;
 
-/// `wikiFake`: canned search+detail JSON, plus the hits and the User-Agent it
-/// saw, so the tests prove the wire shape without the network.
 struct WikiFake {
     hits: Arc<AtomicUsize>,
     saw_ua: Arc<Mutex<String>>,
@@ -148,10 +146,6 @@ fn movie_query(title: &str, year: i32) -> Query {
     }
 }
 
-/// `TestWikipediaHit`: the two-call path yields title, year from "(2021 film)",
-/// the thumbnail poster and the extract synopsis. The page title's
-/// disambiguation suffix is stripped (`Dune`, not `Dune (2021 film)`): the live
-/// card showed the raw suffix and doubled the year in the movie line.
 #[test]
 fn wikipedia_hit() {
     let fake = WikiFake::with(WIKI_HIT_SEARCH, WIKI_HIT_DETAIL);
@@ -213,8 +207,6 @@ fn resolver_with_wiki(dir: &str, base: String) -> Resolver {
     })
 }
 
-/// `TestWikipediaDefinitiveMiss`: every "no such page" shape is a definitive
-/// miss, never the transient sentinel.
 #[test]
 fn wikipedia_definitive_miss() {
     let cases: Vec<(&str, &str, &str)> = vec![
@@ -241,8 +233,6 @@ fn wikipedia_definitive_miss() {
     }
 }
 
-/// `TestWikipediaTransientIsSentinel`: transport and API failures are
-/// distinguishable from a miss.
 #[test]
 fn wikipedia_transient_is_sentinel() {
     for fail in ["search500", "detail500", "badjson"] {
@@ -260,7 +250,6 @@ fn wikipedia_transient_is_sentinel() {
         );
     }
 
-    // Dead server (connection refused) is transient too.
     let source = WikipediaSource::new(dead_url(), wiki_client());
     let err = source
         .find(&Cancel::background(), &movie_query("Dune", 0))
@@ -268,8 +257,6 @@ fn wikipedia_transient_is_sentinel() {
     assert!(err.is_lookup_unavailable(), "err = {err}");
 }
 
-/// `TestWikipediaKindGate`: a series key never reaches the wire, and a blank
-/// title gates the same way. A movie query DOES reach the wire.
 #[test]
 fn wikipedia_kind_gate() {
     let fake = WikiFake::with(WIKI_HIT_SEARCH, WIKI_HIT_DETAIL);
@@ -295,16 +282,12 @@ fn wikipedia_kind_gate() {
     }
     assert_eq!(fake.hits(), 0, "gated queries reached the wire");
 
-    // Positive control: a movie query DOES reach the wire.
     source
         .find(&Cancel::background(), &movie_query("Dune", 0))
         .expect("movie Find");
     assert!(fake.hits() > 0, "the movie positive control made no calls");
 }
 
-/// `TestWikipediaNoPosterStillFound`: a poster-less page still yields a FOUND
-/// movie with title, year and synopsis, Artwork honestly empty. The title is
-/// the stripped page title (`Dune`): the suffix never reaches the card.
 #[test]
 fn wikipedia_no_poster_still_found() {
     let fake = WikiFake::with(WIKI_HIT_SEARCH, WIKI_NO_POSTER_DETAIL);
@@ -324,11 +307,6 @@ fn wikipedia_no_poster_still_found() {
     );
 }
 
-/// `TestWikipediaPosterFromImageList`: a resolved page with no PageImages
-/// thumbnail lists the article files, picks the poster-like file, and resolves
-/// it via `prop=imageinfo` -- exactly 4 calls. The fixture mixes in a logo and
-/// an svg "poster" to prove the pick rule rejects them. The title assertion
-/// pins the stripped page title alongside the artwork pick.
 #[test]
 fn wikipedia_poster_from_image_list() {
     let fake = WikiFake {
@@ -353,9 +331,6 @@ fn wikipedia_poster_from_image_list() {
     assert_eq!(fake.hits(), 4, "search+detail+images+imageinfo");
 }
 
-/// `TestWikipediaPosterAbsentStillFound`: a poster-less image list keeps
-/// today's behavior -- found, with Artwork honestly empty -- and the stripped
-/// title (`Dune`).
 #[test]
 fn wikipedia_poster_absent_still_found() {
     let fake = WikiFake {
@@ -376,8 +351,6 @@ fn wikipedia_poster_absent_still_found() {
     assert_eq!(fake.hits(), 3, "search+detail+images, no imageinfo call");
 }
 
-/// `TestWikipediaNonPosterImageIgnored`: a non-poster image (a logo, a cast
-/// photo) is never substituted, and the title is still the stripped page title.
 #[test]
 fn wikipedia_non_poster_image_ignored() {
     let fake = WikiFake {
@@ -398,9 +371,6 @@ fn wikipedia_non_poster_image_ignored() {
     assert_eq!(fake.hits(), 3, "no imageinfo call for a non-poster list");
 }
 
-/// `TestWikipediaPosterFailureStillFound`: the fallback is best-effort -- a 500
-/// on either poster call still yields the resolved movie with empty Artwork,
-/// never the transient sentinel.
 #[test]
 fn wikipedia_poster_failure_still_found() {
     for mode in ["images500", "imageinfo500"] {
@@ -421,9 +391,6 @@ fn wikipedia_poster_failure_still_found() {
     }
 }
 
-/// `TestWikiPickPoster`: "poster" case-insensitive plus a photo extension wins;
-/// `.jpg`/`.jpeg` outrank `.png` outrank `.webp`; `.svg` and extensionless names
-/// are rejected even with "poster" in them.
 #[test]
 fn wiki_pick_poster_ranks_extensions() {
     let titles = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<String>>();
@@ -462,8 +429,6 @@ fn wiki_pick_poster_ranks_extensions() {
     }
 }
 
-/// `TestWikiYear`: the paren year in the page title wins, else the first
-/// plausible year in the extract, else empty (never invented).
 #[test]
 fn wiki_year_extraction() {
     let cases: Vec<(&str, &str, &str, i32)> = vec![
@@ -498,9 +463,6 @@ fn wiki_year_extraction() {
     }
 }
 
-/// `TestWikipediaMovieOrder`: for a movie query Cinemeta outranks Wikipedia.
-/// Both legs are injected: Wikipedia is off the default chain now, so the
-/// ORDER is the contract, not the default source list.
 #[test]
 fn wikipedia_movie_order() {
     let dir = TempDir::new();
@@ -536,8 +498,6 @@ fn wikipedia_movie_order() {
     assert!(series_names.contains(&"wikipedia".to_string()));
 }
 
-/// `TestWikipediaAPIErrorIsTransientNoNegative`: a 200 body carrying the API
-/// error envelope is transient, and the resolver persists no negative entry.
 #[test]
 fn wikipedia_api_error_is_transient_no_negative() {
     const API_ERR: &str = r#"{"error":{"code":"maxlag","info":"Waiting for db"}}"#;
@@ -550,7 +510,6 @@ fn wikipedia_api_error_is_transient_no_negative() {
         assert!(err.is_lookup_unavailable(), "err = {err}");
     }
 
-    // Resolver honesty: an API-error lookup persists nothing.
     let fake = WikiFake::with(API_ERR, WIKI_HIT_DETAIL);
     let (server, _source) = fake.source();
     let dir = TempDir::new();
@@ -572,16 +531,10 @@ fn wikipedia_api_error_is_transient_no_negative() {
     );
 }
 
-/// `TestWikipediaTransientOmitsTitle`: a transport failure never leaks the owner
-/// title into the error text. Go forces this with an injectable transport; here
-/// the same guarantee is proven at the sanitizer (with a title-bearing URL) and
-/// end to end against a dead server whose path carries the title.
 #[test]
 fn wikipedia_transient_omits_title() {
     const SECRET: &str = "UnlikelySecretTitleXYZ987";
 
-    // The sanitizer is what keeps the title out, so prove it directly on the
-    // shape ureq/Go produce: a transport message carrying the request URL.
     let cause = format!(
         "Get \"https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch={SECRET}+film&srlimit=5&format=json\": connection refused"
     );
@@ -612,9 +565,6 @@ fn wikipedia_transient_omits_title() {
     );
 }
 
-/// `TestWikipediaMissingStringIsDefinitiveMiss`: the live string shape
-/// `{"missing":""}` is a definitive miss, and the resolver persists the
-/// negative.
 #[test]
 fn wikipedia_missing_string_is_definitive_miss() {
     const MISSING: &str = r#"{"query":{"pages":{"-1":{"title":"Dune (2021 film)","missing":""}}}}"#;
@@ -642,8 +592,6 @@ fn wikipedia_missing_string_is_definitive_miss() {
     assert!(entry.not_found);
 }
 
-/// `TestWikiPickPosterGuidelinesRejected`: a "poster guidelines" doc never
-/// becomes Artwork, while a genuine theatrical poster still is picked.
 #[test]
 fn wiki_pick_poster_guidelines_rejected() {
     let one = |name: &str| vec![name.to_string()];
@@ -678,9 +626,6 @@ fn wiki_pick_poster_guidelines_rejected() {
     );
 }
 
-/// `TestWikipediaPageImageOriginal`: the page-image request carries
-/// `piprop=thumbnail|original`, and a page image served ONLY as `original` still
-/// lands in Artwork -- the poster-file fallback must NOT run when one exists.
 #[test]
 fn wikipedia_page_image_original() {
     let fake = WikiFake::with(
@@ -720,8 +665,6 @@ fn wikipedia_page_image_original() {
     assert_eq!(res.artwork, want, "the record artwork must reach the card");
 }
 
-/// `TestWikipediaImageListAsksForEveryFile`: `prop=images` asks for the whole
-/// file list (`imlimit=max`); the live poster is the 18th of 24 files.
 #[test]
 fn wikipedia_image_list_asks_for_every_file() {
     let fake = WikiFake {
@@ -750,11 +693,6 @@ fn wikipedia_image_list_asks_for_every_file() {
     );
 }
 
-/// `TestWikiStripDisambiguation`: only a trailing parenthetical that IS a media
-/// disambiguation (`film`, `2021 film`, `TV series`, case-insensitive) is
-/// dropped; a real parenthesized title (`Director's Cut`) and a bare year
-/// (`Heat (1995)`, which carries no kind word) survive, because the strip must
-/// never eat a legitimate title.
 #[test]
 fn wiki_strip_disambiguation_kinds_only() {
     let cases: Vec<(&str, &str)> = vec![
@@ -780,9 +718,6 @@ fn wiki_strip_disambiguation_kinds_only() {
     }
 }
 
-/// `TestWikipediaDisambiguationStripped`: the live `Ready Player One (film)`
-/// shape yields a clean `Media.title` with the year still derived from the raw
-/// page title (2018).
 #[test]
 fn wikipedia_disambiguation_stripped() {
     for (page_title, want_title, want_year, extract) in [
@@ -815,8 +750,6 @@ fn wikipedia_disambiguation_stripped() {
     }
 }
 
-/// `TestWikipediaNondisambiguationParenSurvives`: a parenthetical that is part
-/// of the real title reaches `Media` untouched.
 #[test]
 fn wikipedia_nondisambiguation_paren_survives() {
     const PAGE: &str = "Nymphomaniac (Director's Cut)";
@@ -832,10 +765,6 @@ fn wikipedia_nondisambiguation_paren_survives() {
     assert_eq!(media.year, 2013);
 }
 
-/// `TestWikipediaExactTitlePoster`: the Ready Player One live shape -- no page
-/// image, and an image list whose only poster file is named exactly like the
-/// article (`File:Ready Player One (film).png`, no "poster" word) -- resolves
-/// that file via `prop=imageinfo` instead of falling back to `logo`.
 #[test]
 fn wikipedia_exact_title_poster() {
     let fake = WikiFake {

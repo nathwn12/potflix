@@ -10,22 +10,15 @@ use windows_sys::Win32::UI::Controls::Dialogs::{
 
 use crate::window::fit_scan_status;
 
-/// `appVersion` (`go\settings_sections.go:38`). Derived from this crate's own
-/// version, which is the workspace version (`rust\Cargo.toml`), which in turn
-/// tracks the installer's `MyAppVersion` (`tools\potflix.iss`): the app version
-/// can never disagree with the binary that wrote it.
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// `clearCacheStatus` (`go\settings_sections.go:48`).
 #[must_use]
 pub fn clear_cache_status(titles: i32, records: i32) -> String {
     format!("Cleared {titles} cached titles - {records} folder records")
 }
 
-/// `clearMetadataStatus` (`go\settings_sections.go:57`).
 pub const CLEAR_METADATA_STATUS: &str = "Cleared resolved metadata entries and saved search answers - artwork blobs and the file index are kept.";
 
-/// `clearIndexStatus` (`go\settings_sections.go:61`).
 #[must_use]
 pub fn clear_index_status(records: i64) -> String {
     format!(
@@ -33,13 +26,11 @@ pub fn clear_index_status(records: i64) -> String {
     )
 }
 
-/// `exportBundleStatus` (`go\settings_sections.go:68`).
 #[must_use]
 pub fn export_bundle_status(entries: i32, dest: &str) -> String {
     fit_scan_status(&format!("Exported {entries} titles -> {dest}"))
 }
 
-/// `importBundleStatus` (`go\settings_sections.go:74`).
 #[must_use]
 pub fn import_bundle_status(st: &bundle::ImportStats) -> String {
     format!(
@@ -50,20 +41,17 @@ pub fn import_bundle_status(st: &bundle::ImportStats) -> String {
     )
 }
 
-/// `exportDefaultName` (`go\settings_sections.go:80`): the Save-As default.
 #[must_use]
 pub fn export_default_name_ymd(year: i32, month: u32, day: u32) -> String {
     format!("potflix-metadata-{year:04}-{month:02}-{day:02}.json")
 }
 
-/// `exportDefaultName(time.Now())` (`go\settings_sections.go:386`).
 #[must_use]
 pub fn export_default_name_now() -> String {
     let (y, m, d) = today_ymd();
     export_default_name_ymd(y, m, d)
 }
 
-/// The civil date of "now" in UTC (Howard Hinnant's `civil_from_days`).
 #[must_use]
 pub fn today_ymd() -> (i32, u32, u32) {
     let secs = SystemTime::now()
@@ -86,7 +74,6 @@ fn civil_from_days(z: i64) -> (i32, u32, u32) {
     (y as i32, m as u32, d as u32)
 }
 
-/// `startupToggleLabel` (`go\settings_sections.go:86`).
 #[must_use]
 pub fn startup_toggle_label(on: bool) -> &'static str {
     if on {
@@ -96,10 +83,8 @@ pub fn startup_toggle_label(on: bool) -> &'static str {
     }
 }
 
-/// `scanHintText` (`go\settings_sections.go:105`).
 pub const SCAN_HINT_TEXT: &str = "Turbo = each provider's published limit (default). Balanced = half speed, Gentle = quarter speed - pick one if you want to be gentler on the services.";
 
-/// `scanSegmentLabel` (`go\settings_sections.go:108`).
 #[must_use]
 pub fn scan_segment_label(profile: &str) -> &'static str {
     match app_support::config::normalize_scan_speed(profile) {
@@ -109,7 +94,6 @@ pub fn scan_segment_label(profile: &str) -> &'static str {
     }
 }
 
-/// `scanProfileForButton` (`go\settings_sections.go:121`).
 #[must_use]
 pub fn scan_profile_for_button(id: i32) -> &'static str {
     match id {
@@ -120,7 +104,6 @@ pub fn scan_profile_for_button(id: i32) -> &'static str {
     }
 }
 
-/// `scanButtonForProfile` (`go\settings_sections.go:135`).
 #[must_use]
 pub fn scan_button_for_profile(profile: &str) -> i32 {
     match app_support::config::normalize_scan_speed(profile) {
@@ -130,7 +113,6 @@ pub fn scan_button_for_profile(profile: &str) -> i32 {
     }
 }
 
-/// Theme segment model: the two named themes, AMOLED first (the default).
 #[must_use]
 pub fn theme_labels() -> [(&'static str, &'static str); 2] {
     [
@@ -139,7 +121,6 @@ pub fn theme_labels() -> [(&'static str, &'static str); 2] {
     ]
 }
 
-/// `themeProfileForButton`: the stored id a theme button selects.
 #[must_use]
 pub fn theme_profile_for_button(id: i32) -> &'static str {
     match id {
@@ -149,7 +130,6 @@ pub fn theme_profile_for_button(id: i32) -> &'static str {
     }
 }
 
-/// `themeButtonForProfile`: the button id a stored theme selects.
 #[must_use]
 pub fn theme_button_for_profile(theme: &str) -> i32 {
     match app_support::config::normalize_theme(theme) {
@@ -158,9 +138,6 @@ pub fn theme_button_for_profile(theme: &str) -> i32 {
     }
 }
 
-/// Theme segment style: the selected segment uses the text-colour underline
-/// convention (`BTN_TOGGLE_ON`), never red — the same anatomy as the Card
-/// scope row.
 #[must_use]
 pub fn theme_segment_style(theme: &str, current: &str) -> i32 {
     if app_support::config::normalize_theme(theme) == app_support::config::normalize_theme(current)
@@ -170,10 +147,6 @@ pub fn theme_segment_style(theme: &str, current: &str) -> i32 {
     crate::window::BTN_TOGGLE
 }
 
-/// `onSelectTheme`: the window-free core of the Theme-segment click. It
-/// normalises the choice, persists it to `cfg_path`, and returns the status
-/// text. It never touches the search cache or match state — only the `theme`
-/// key moves. Explicit `cfg_path` so tests drive it on a temp store.
 pub fn on_select_theme(cfg_path: &Path, theme: &str) -> Result<String, String> {
     let theme = app_support::config::normalize_theme(theme);
     let mut cfg = app_support::config::load_config_for_update(cfg_path)
@@ -190,7 +163,6 @@ pub fn on_select_theme(cfg_path: &Path, theme: &str) -> Result<String, String> {
     ))
 }
 
-/// `scanSegmentStyle` (`go\settings_sections.go:149`).
 #[must_use]
 pub fn scan_segment_style(seg: &str, current: &str) -> i32 {
     if app_support::config::normalize_scan_speed(seg)
@@ -201,13 +173,6 @@ pub fn scan_segment_style(seg: &str, current: &str) -> i32 {
     crate::window::BTN_TAB
 }
 
-/// `onSelectScanSpeed` (`go\settings_sections.go:177`): the window-free core of
-/// the SCAN-segment click. It normalises the choice, persists it to `cfg_path`,
-/// then applies it to the live rate limiter immediately via
-/// `metadata::SetRateProfile` - Turbo/Balanced/Gentle take effect with no
-/// restart (the README's "applied immediately"). Returns the status text the
-/// Settings view shows, or the save error. Explicit `cfg_path` so tests drive it
-/// on a temp store instead of the real one.
 pub fn on_select_scan_speed(cfg_path: &Path, profile: &str) -> Result<String, String> {
     let profile = app_support::config::normalize_scan_speed(profile);
     let mut cfg = app_support::config::load_config_for_update(cfg_path)
@@ -218,7 +183,6 @@ pub fn on_select_scan_speed(cfg_path: &Path, profile: &str) -> Result<String, St
     Ok(format!("Scan speed: {}", scan_segment_label(profile)))
 }
 
-/// `clearLibraryCache` (`go\settings_sections.go:203`).
 pub fn clear_library_cache(
     meta_dir: &str,
     index_path: &str,
@@ -231,17 +195,6 @@ pub fn clear_library_cache(
     (titles, records, err)
 }
 
-/// `clearMetadataCache` (`go\settings_sections.go:217`). The clear's SCOPE is
-/// the saved answers: resolved metadata entries in the store and the picker's
-/// own saved search answers ([`metadata::search_cache_clear_at`]), which answer
-/// a typed search with no network at all. Clearing only the store left the
-/// picker replaying `search-cache.json`; clearing the whole meta root instead
-/// also deleted the `meta/artwork/<hash>.img` blobs, so a live card lost its
-/// poster until someone searched again. [`metadata::cache::clear_cache_entries`]
-/// empties the store and leaves its directory, and therefore the blobs, whole.
-///
-/// Both locations are explicit, so a test drives temp paths and can never
-/// delete the owner's real cache. The file index is never touched here.
 pub fn clear_metadata_cache(meta_dir: &str, search_cache: &Path) -> Result<(), repair::Error> {
     metadata::cache::clear_cache_entries(meta_dir)
         .map(|_| ())
@@ -249,7 +202,6 @@ pub fn clear_metadata_cache(meta_dir: &str, search_cache: &Path) -> Result<(), r
     metadata::search_cache_clear_at(search_cache).map_err(|e| repair::Error::new(e.message()))
 }
 
-/// `clearScanIndex` (`go\settings_sections.go:230`): drop the live handle first.
 pub fn clear_scan_index(index_path: &str) -> (i64, Result<(), repair::Error>) {
     let records = library::scanindex::load_scan_index(index_path).len();
     let _ = library::index::close_index(index_path);
@@ -263,7 +215,6 @@ pub fn clear_scan_index(index_path: &str) -> (i64, Result<(), repair::Error>) {
     (records, Ok(()))
 }
 
-/// `indexFiles` (`go\settings_sections.go:243`).
 #[must_use]
 pub fn index_files(index_path: &str) -> Vec<String> {
     let store = library::index::index_store_path(index_path);
@@ -273,7 +224,6 @@ pub fn index_files(index_path: &str) -> Vec<String> {
     vec![store, index_path.to_string()]
 }
 
-/// `exportBundleTo` (`go\settings_sections.go:252`).
 pub fn export_bundle_to(
     meta_dir: &str,
     dest: &str,
@@ -294,7 +244,6 @@ pub fn export_bundle_to(
     }
 }
 
-/// `importBundleFrom` (`go\settings_sections.go:268`).
 pub fn import_bundle_from(
     meta_dir: &str,
     src: &str,
@@ -314,8 +263,6 @@ const OFN_PATHMUSTEXIST: u32 = 0x0000_0800;
 const OFN_FILEMUSTEXIST: u32 = 0x0000_1000;
 const OFN_EXPLORER: u32 = 0x0008_0000;
 
-/// `openFileName` (`go\settings_sections.go:306`): `OPENFILENAMEW` on amd64,
-/// field order == ABI order, `lStructSize` the compiled size.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct OpenFileNameW {
@@ -346,12 +293,10 @@ pub struct OpenFileNameW {
 
 impl Default for OpenFileNameW {
     fn default() -> Self {
-        // SAFETY: a POD struct of integers and pointers; zeroes are valid.
         unsafe { std::mem::zeroed() }
     }
 }
 
-/// `utf16Filter` (`go\settings_sections.go:336`): interior NULs preserved.
 #[must_use]
 pub fn utf16_filter(s: &str) -> Vec<u16> {
     let mut u: Vec<u16> = s.encode_utf16().collect();
@@ -359,13 +304,11 @@ pub fn utf16_filter(s: &str) -> Vec<u16> {
     u
 }
 
-/// `jsonBundleFilter` (`go\settings_sections.go:345`).
 #[must_use]
 pub fn json_bundle_filter() -> Vec<u16> {
     utf16_filter("Potflix metadata (*.json)\x00*.json\x00All files (*.*)\x00*.*\x00")
 }
 
-/// `desktopDir` (`go\settings_sections.go:351`).
 #[must_use]
 pub fn desktop_dir() -> String {
     std::env::var("USERPROFILE")
@@ -376,12 +319,10 @@ pub fn desktop_dir() -> String {
         })
 }
 
-/// `confirmClear` (`go\settings_sections.go:361`).
 #[must_use]
 pub fn confirm_clear(owner: HWND, title: &str, text: &str) -> bool {
     let t = crate::win32::utf16_z(text);
     let c = crate::win32::utf16_z(title);
-    // SAFETY: two live NUL-terminated buffers; MessageBoxW reads them.
     let r = unsafe {
         windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(
             owner,
@@ -393,13 +334,11 @@ pub fn confirm_clear(owner: HWND, title: &str, text: &str) -> bool {
     r == IDYES
 }
 
-/// `clearMetadataConfirmText` (`go\settings_sections.go:373`).
 #[must_use]
 pub fn clear_metadata_confirm_text() -> &'static str {
     "Delete resolved metadata entries and saved search answers? Artwork blobs, your folders and the file index are kept."
 }
 
-/// `clearIndexConfirmText` (`go\settings_sections.go:377`).
 #[must_use]
 pub fn clear_index_confirm_text() -> &'static str {
     "Delete the file index? The next scan re-walks every folder. Your folders and the cached metadata are kept."
@@ -410,7 +349,6 @@ fn fill_file_buffer(file: &mut [u16], name: &str) {
     file[..u.len()].copy_from_slice(&u);
 }
 
-/// `saveBundleDialog` (`go\settings_sections.go:383`).
 #[must_use]
 #[allow(clippy::field_reassign_with_default)]
 pub fn save_bundle_dialog(owner: HWND) -> String {
@@ -438,7 +376,6 @@ pub fn save_bundle_dialog(owner: HWND) -> String {
     call_file_dialog_with(ofn, true)
 }
 
-/// `openBundleDialog` (`go\settings_sections.go:409`).
 #[must_use]
 #[allow(clippy::field_reassign_with_default)]
 pub fn open_bundle_dialog(owner: HWND) -> String {
@@ -464,8 +401,6 @@ pub fn open_bundle_dialog(owner: HWND) -> String {
 }
 
 fn call_file_dialog_with(mut ofn: OpenFileNameW, save: bool) -> String {
-    // SAFETY: `ofn` mirrors OPENFILENAMEW; both are the same ABI size (asserted
-    // in tests), so the cast is sound.
     let r = unsafe {
         let p = std::ptr::from_mut(&mut ofn).cast::<OPENFILENAMEW>();
         if save {
@@ -485,46 +420,38 @@ fn call_file_dialog_with(mut ofn: OpenFileNameW, save: bool) -> String {
 const STARTUP_RUN_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const STARTUP_RUN_VALUE: &str = "Potflix";
 
-/// `autostartArg` (`go\settings_sections.go:464`).
 pub const AUTOSTART_ARG: &str = "--minimized";
 
-/// `startupCommandFor` (`go\settings_sections.go:469`).
 #[must_use]
 pub fn startup_command_for(exe: &str) -> String {
     format!("\"{exe}\" {AUTOSTART_ARG}")
 }
 
-/// `startupValueFor` (`go\settings_sections.go:495`).
 #[must_use]
 pub fn startup_value_for(exe: &str) -> String {
     format!("\"{exe}\"")
 }
 
-/// `startupValueEnabled` (`go\settings_sections.go:476`).
 #[must_use]
 pub fn startup_value_enabled(got: &str, exe: &str) -> bool {
     got == startup_command_for(exe) || got == startup_value_for(exe)
 }
 
-/// `hasArg` (`go\main.go:218`).
 #[must_use]
 pub fn has_arg(args: &[String], flag: &str) -> bool {
     args.iter().any(|a| a == flag)
 }
 
-/// `launchedViaAutostart` (`go\settings_sections.go:483`).
 #[must_use]
 pub fn launched_via_autostart(args: &[String]) -> bool {
     has_arg(args, AUTOSTART_ARG)
 }
 
-/// `shouldShowMainWindow` (`go\settings_sections.go:490`).
 #[must_use]
 pub fn should_show_main_window(args: &[String]) -> bool {
     !launched_via_autostart(args)
 }
 
-/// `startupExePath` (`go\settings_sections.go:500`).
 #[must_use]
 pub fn startup_exe_path() -> String {
     std::env::current_exe()
@@ -533,7 +460,6 @@ pub fn startup_exe_path() -> String {
         .map_or_else(String::new, |p| p.to_string_lossy().into_owned())
 }
 
-/// `MetadataDir` (`go\config.go:152`): `...\Potflix\meta`, never a hardcoded env.
 #[must_use]
 pub fn metadata_dir() -> String {
     app_support::config::metadata_dir()
@@ -541,7 +467,6 @@ pub fn metadata_dir() -> String {
         .into_owned()
 }
 
-/// `ScanIndexPath` (`go\config.go:162`).
 #[must_use]
 pub fn scan_index_path() -> String {
     app_support::config::scan_index_path()
@@ -553,7 +478,6 @@ fn open_run_key(access: u32) -> Option<windows_sys::Win32::System::Registry::HKE
     use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RegOpenKeyExW};
     let sub = crate::win32::utf16_z(STARTUP_RUN_SUBKEY);
     let mut hk: windows_sys::Win32::System::Registry::HKEY = std::ptr::null_mut();
-    // SAFETY: `sub` is live; `hk` is written on success.
     let r = unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, sub.as_ptr(), 0, access, &mut hk) };
     if r != 0 || hk.is_null() {
         None
@@ -568,7 +492,6 @@ fn read_startup_value() -> Option<String> {
     let name = crate::win32::utf16_z(STARTUP_RUN_VALUE);
     let mut typ = 0u32;
     let mut size = 0u32;
-    // SAFETY: first query returns the required size only (`lpdata` null).
     let r = unsafe {
         RegQueryValueExW(
             hk,
@@ -580,12 +503,10 @@ fn read_startup_value() -> Option<String> {
         )
     };
     if r != 0 || typ != REG_SZ || size == 0 || size > 4096 {
-        // SAFETY: close the key opened above.
         unsafe { windows_sys::Win32::System::Registry::RegCloseKey(hk) };
         return None;
     }
     let mut buf = vec![0u16; size as usize / 2 + 1];
-    // SAFETY: `buf` sized for `size` bytes.
     let r = unsafe {
         RegQueryValueExW(
             hk,
@@ -596,7 +517,6 @@ fn read_startup_value() -> Option<String> {
             &mut size,
         )
     };
-    // SAFETY: close the key.
     unsafe { windows_sys::Win32::System::Registry::RegCloseKey(hk) };
     if r != 0 {
         return None;
@@ -605,7 +525,6 @@ fn read_startup_value() -> Option<String> {
     Some(String::from_utf16_lossy(&buf[..end]))
 }
 
-/// `queryStartupEnabled` (`go\settings_sections.go:549`).
 #[must_use]
 pub fn query_startup_enabled() -> bool {
     let exe = startup_exe_path();
@@ -615,17 +534,10 @@ pub fn query_startup_enabled() -> bool {
     read_startup_value().is_some_and(|got| startup_value_enabled(&got, &exe))
 }
 
-/// One source of truth for "start with Windows": the HKCU Run key. The config
-/// file only caches that value, refreshed here on every read, so the two can
-/// never drift apart (a write to config alone is not the switch).
 pub fn sync_startup_cache(cfg_path: &Path) -> bool {
     sync_startup_cache_with(cfg_path, query_startup_enabled())
 }
 
-/// The testable core of [`sync_startup_cache`]: records `enabled` (the
-/// registry's answer) into the config cache. A missing store writes fresh; an
-/// unreadable one is left alone (already quarantined by the load) and the
-/// registry answer is still returned.
 pub fn sync_startup_cache_with(cfg_path: &Path, enabled: bool) -> bool {
     if let Ok(mut cfg) = app_support::config::load_config_for_update(cfg_path)
         && cfg.start_with_windows != enabled
@@ -636,7 +548,6 @@ pub fn sync_startup_cache_with(cfg_path: &Path, enabled: bool) -> bool {
     enabled
 }
 
-/// `setStartupEnabled` (`go\settings_sections.go:560`).
 pub fn set_startup_enabled(on: bool) -> Result<(), String> {
     use windows_sys::Win32::System::Registry::{
         KEY_SET_VALUE, REG_SZ, RegCloseKey, RegDeleteValueW, RegSetValueExW,
@@ -645,9 +556,7 @@ pub fn set_startup_enabled(on: bool) -> Result<(), String> {
         open_run_key(KEY_SET_VALUE).ok_or_else(|| "startup: cannot open Run key".to_string())?;
     let name = crate::win32::utf16_z(STARTUP_RUN_VALUE);
     if !on {
-        // SAFETY: delete the value under the open key.
         let r = unsafe { RegDeleteValueW(hk, name.as_ptr()) };
-        // SAFETY: close the key.
         unsafe { RegCloseKey(hk) };
         if r != 0 && r != 2 {
             return Err(format!("startup: cannot delete Run value ({r})"));
@@ -656,14 +565,12 @@ pub fn set_startup_enabled(on: bool) -> Result<(), String> {
     }
     let exe = startup_exe_path();
     if exe.is_empty() {
-        // SAFETY: close the key.
         unsafe { RegCloseKey(hk) };
         return Err("startup: cannot resolve exe path".to_string());
     }
     let mut data: Vec<u16> = startup_command_for(&exe).encode_utf16().collect();
     data.push(0);
     data.push(0);
-    // SAFETY: `name`/`data` live for the call; the key is closed after.
     let r = unsafe {
         RegSetValueExW(
             hk,
@@ -674,7 +581,6 @@ pub fn set_startup_enabled(on: bool) -> Result<(), String> {
             (data.len() * 2) as u32,
         )
     };
-    // SAFETY: close the key.
     unsafe { RegCloseKey(hk) };
     if r != 0 {
         return Err(format!("startup: cannot write Run value ({r})"));
@@ -682,11 +588,9 @@ pub fn set_startup_enabled(on: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// `onOpenLogFolder` (`go\settings_sections.go:688`).
 pub fn on_open_log_folder() {
     let dir = crate::win32::utf16_z(&app_support::debuglog::exe_dir_or_dot().to_string_lossy());
     let op = crate::win32::utf16_z("open");
-    // SAFETY: two live buffers; ShellExecuteW reads them.
     unsafe {
         windows_sys::Win32::UI::Shell::ShellExecuteW(
             std::ptr::null_mut(),
@@ -700,7 +604,6 @@ pub fn on_open_log_folder() {
     crate::window::app_logf("startup: opened log folder");
 }
 
-/// `browseForFolder` (`go\window.go:2786`).
 #[must_use]
 pub fn browse_for_folder(owner: HWND) -> String {
     use windows_sys::Win32::UI::Shell::{SHBrowseForFolderW, SHGetPathFromIDListW};
@@ -718,7 +621,6 @@ pub fn browse_for_folder(owner: HWND) -> String {
         image: 0,
         _pad1: 0,
     };
-    // SAFETY: `bi` is live; the returned pidl is freed below.
     unsafe {
         let bi_ptr = std::ptr::from_ref(&bi).cast::<windows_sys::Win32::UI::Shell::BROWSEINFOW>();
         let pidl = SHBrowseForFolderW(bi_ptr);
@@ -856,8 +758,6 @@ mod tests {
 
     #[test]
     fn startup_registry_is_source_of_truth_for_config_cache() {
-        // The registry says on but the cache says off: the sync rewrites the
-        // cache, so the two never drift.
         let scratch = Scratch::new("startup-truth");
         let path = scratch.path().join("config.json");
         let stale = app_support::config::Config {
@@ -870,7 +770,6 @@ mod tests {
         assert!(cached.start_with_windows, "cache follows the registry");
         assert_eq!(cached.dirs, vec![r"C:\Media".to_string()], "dirs kept");
 
-        // And back off again; a missing store is created from the registry.
         assert!(!sync_startup_cache_with(&path, false));
         assert!(
             !app_support::config::load_config_from(&path)
@@ -953,11 +852,6 @@ mod tests {
         assert!(err.is_ok(), "missing index must not error");
     }
 
-    /// `QA4-D1` (cache scope): "Clear metadata" drops the saved answers, but
-    /// the artwork blobs beside the store are not answers. Removing the whole
-    /// meta root used to blank a live card's poster; the clear must leave the
-    /// `artwork` directory intact while dropping both the resolved metadata
-    /// entries and the picker's `search-cache.json` answers.
     #[test]
     fn clear_metadata_cache_drops_answers_but_keeps_artwork() {
         let scratch = Scratch::new("clear-meta-search");
@@ -1095,7 +989,6 @@ mod tests {
             let saved = app_support::config::load_config_from(&cfg).unwrap();
             assert_eq!(saved.scan_speed, profile, "persisted {profile}");
         }
-        // A mixed-case selection normalises before it reaches the limiter.
         assert_eq!(
             on_select_scan_speed(&cfg, " GENTLE ").unwrap(),
             "Scan speed: Gentle"

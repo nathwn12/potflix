@@ -6,7 +6,6 @@ use crate::javacompat::{
 };
 use crate::regexlite::Regex;
 
-/// Java's `\b` at every code point position of `r`, as `1` / `0` bits.
 fn bits(r: &[char]) -> String {
     let mut out = String::with_capacity(r.len() + 1);
     for i in 0..=r.len() {
@@ -15,13 +14,11 @@ fn bits(r: &[char]) -> String {
     out
 }
 
-/// One cleaner expectation: `(input, (title, episode tag, episode name, display))`.
 type CleanCase = (
     &'static str,
     (&'static str, &'static str, &'static str, &'static str),
 );
 
-/// A named expectation; `clean_title_mark_fold` carries its Go subtest names.
 type NamedCleanCase = (
     &'static str,
     &'static str,
@@ -70,7 +67,7 @@ fn java_boundary_bits() {
 
 #[test]
 fn java_trunc_cuts_utf16_units() {
-    let astral = "\u{1D54F}"; // one code point, two UTF-16 units
+    let astral = "\u{1D54F}";
     let input = format!("AAAA{astral}B");
     let cases: [(&str, usize, &str); 6] = [
         (input.as_str(), 3, "AA\u{2026}"),
@@ -91,7 +88,7 @@ fn java_upper_first_expansions() {
         ("\u{DF}eta", "SSeta"),
         ("\u{FB01}nal", "FInal"),
         ("\u{1F0}ack", "J\u{30C}ack"),
-        ("\u{1D569}yle", "\u{1D569}yle"), // a leading surrogate pair is left as-is
+        ("\u{1D569}yle", "\u{1D569}yle"),
         ("hello", "Hello"),
         ("", ""),
     ];
@@ -176,8 +173,6 @@ fn dot_excludes_line_terminators() {
 
 #[test]
 fn java_boundary_astral_marks() {
-    // Java's hasBaseCharacter steps UTF-16 units, so an astral base behind a
-    // mark run is not found; these bits are JDK truth (code point positions).
     let cases: [(&str, &str); 6] = [
         ("\u{1D400}\u{301}\u{301}", "1100"),
         ("a\u{1D400}\u{301}\u{301}", "10100"),
@@ -197,8 +192,6 @@ fn java_boundary_astral_marks() {
 
 #[test]
 fn jdk11_tables() {
-    // Drift rows: the compiler's own Unicode is newer than JDK 11's.
-    // U+1C90 Georgian Mtavruli is a letter in newer Unicode, not in JDK 11.
     assert!(
         !is_java_word('\u{1C90}'),
         "JDK 11 does not treat U+1C90 as a word character"
@@ -305,9 +298,6 @@ fn boundary_guards() {
     );
 }
 
-/// Pins every row of `tools/naming-report.md` section 6. Each expectation was
-/// verified byte-identical against the installed JDK (11.0.32) running the
-/// frozen `Main.clean` over the same input.
 #[test]
 fn clean_section6() {
     let cases: [CleanCase; 10] = [
@@ -402,9 +392,6 @@ fn clean_section6() {
     }
 }
 
-/// The P2-P9 episode rules from `tools/naming-report.md` section 5, in report
-/// order: MULTI before SERIES, EPWORD before ALT_EP, the CHAPTER / TRAIL year
-/// guards and the ALT_EP connector / year guards.
 #[test]
 fn clean_episode_patterns() {
     let cases: [CleanCase; 13] = [
@@ -482,8 +469,6 @@ fn clean_episode_patterns() {
     }
 }
 
-/// Pins the P10 TAGS vocab additions/broadenings/removals and the P11
-/// SCENE_HINT additions from `tools/naming-report.md` section 5.
 #[test]
 fn clean_tag_vocab_p10_p11() {
     let cases: [CleanCase; 9] = [
@@ -534,10 +519,6 @@ fn clean_tag_vocab_p10_p11() {
     }
 }
 
-/// Deviation P13: the character a scene release leaves where Windows forbids
-/// `:` folds back to `:` inside an extracted title -- but a mark that ends the
-/// title is kept, since no scene convention distinguishes it from a real
-/// question mark once the parenthesised tail is gone.
 #[test]
 fn clean_title_mark_fold() {
     let cases: [NamedCleanCase; 5] = [
@@ -602,9 +583,6 @@ fn clean_title_mark_fold() {
     }
 }
 
-/// Pins the P1 trailing-separator strip and the P12 empty-title fallback. The
-/// ED 03 row is the deliberate Go-side deviation: the frozen cleaner yields
-/// "ED 3 - ED 3" there, the port shows the tag alone per the report.
 #[test]
 fn clean_p1_p12() {
     let cases: [CleanCase; 2] = [
@@ -624,8 +602,6 @@ fn clean_p1_p12() {
     }
 }
 
-/// `export_test.go`: the package's public surface. Java parses the numbers with
-/// `Integer.parseInt`, so S01 -> S1.
 #[test]
 fn clean_entry_point() {
     let c = clean("Show.S01E02.Pilot.1080p.mkv");
@@ -647,16 +623,13 @@ fn trunc_exported() {
         ("short", 10, "short"),
         ("abcdef", 4, "abc\u{2026}"),
         ("", 5, ""),
-        ("AAAA\u{1D54F}B", 6, "AAAA?\u{2026}"), // split surrogate pair -> '?'
+        ("AAAA\u{1D54F}B", 6, "AAAA?\u{2026}"),
     ];
     for (input, n, want) in cases {
         assert_eq!(crate::trunc(input, n), want, "Trunc({input:?},{n})");
     }
 }
 
-/// `tabledump_test.go`: a verification helper, not a parity test. It is skipped
-/// unless `TABLEDUMP` is set, and writes to the temp directory rather than the
-/// working directory so a manual run leaves no artifact in the repo.
 #[test]
 fn table_dump() {
     use std::io::Write;
@@ -704,8 +677,6 @@ fn table_dump() {
     }
 }
 
-/// A1 regression: a long line must not overflow the native stack. The old
-/// `Regex::exec` recursed once per consumed character and died past ~5750.
 #[test]
 fn regexlite_long_input_bounded_stack() {
     let input = format!("{}.S01E01.mkv - PotPlayer", "A".repeat(10_000));

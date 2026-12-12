@@ -1,4 +1,3 @@
-/// The reflected IEEE 802.3 polynomial (`crc32.IEEETable`).
 const POLY: u32 = 0xEDB8_8320;
 
 const fn table() -> [u32; 256] {
@@ -23,7 +22,6 @@ const fn table() -> [u32; 256] {
 
 static TABLE: [u32; 256] = table();
 
-/// CRC32/IEEE of `data` -- `crc32.Checksum(data, crc32.IEEETable)`.
 pub(crate) fn crc32(data: &[u8]) -> u32 {
     let mut crc = 0xFFFF_FFFFu32;
     for &byte in data {
@@ -36,9 +34,6 @@ pub(crate) fn crc32(data: &[u8]) -> u32 {
 mod tests {
     use super::crc32;
 
-    /// The standard published vectors for CRC32/IEEE: empty, the classic
-    /// check string, single bytes, and the all-ones case. A reflected-
-    /// polynomial mistake or a missing final XOR changes every one of these.
     #[test]
     fn known_vectors() {
         for (input, want) in [
@@ -55,9 +50,6 @@ mod tests {
         }
     }
 
-    /// The one vector the store format itself depends on: the header CRC of
-    /// `PFLXST01` + version 1 + flags 0, as it appears in the Go-written
-    /// fixtures (`tests/fixtures/go-*.pflx`, bytes 16..20 = `13 de b7 ea`).
     #[test]
     fn header_crc_matches_the_go_fixtures() {
         let mut head = Vec::new();

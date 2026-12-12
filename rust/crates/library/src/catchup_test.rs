@@ -208,11 +208,6 @@ fn catch_up_writes_inventory_report() {
     write_inventory(&index, "test").unwrap();
 }
 
-/// Parser-classified extras are not metadata gaps: a needs-repair row under an
-/// extras leaf must not be looked up and must be counted under `extras`, never
-/// listed in the entries. The mixed fixture holds one normal record that IS
-/// looked up (the lookup count is exactly 1) and one extras row whose cooldown
-/// is already expired, so only the extras rule keeps it out of the pass.
 #[test]
 fn catch_up_skips_extras_and_partitions_the_report() {
     let rx = ResolverScope::new();
@@ -304,9 +299,6 @@ fn catch_up_skips_extras_and_partitions_the_report() {
     write_inventory(&index, "test").unwrap();
 }
 
-/// Restores the previous override-store fixture path on drop. The module's
-/// shared test lock is held for each test's whole span, so a fixture never
-/// leaks into a concurrent test.
 struct OverridesFixture(Option<PathBuf>);
 
 impl OverridesFixture {
@@ -321,11 +313,6 @@ impl Drop for OverridesFixture {
     }
 }
 
-/// The manual latch wins before any metadata work: a record parked as
-/// needs-repair is resolved from the override store itself -- zero lookups, no
-/// attempt, no error -- and the regenerated report counts it as `pinned`, never
-/// as needs-repair. The positive control proves the parked row really is looked
-/// up when no latch exists.
 #[test]
 fn catch_up_resolves_a_latched_record_without_any_lookup() {
     let rx = ResolverScope::new();
@@ -715,8 +702,6 @@ fn catch_up_inventory_report_needs_an_enumerated_index() {
     };
 }
 
-/// The cumulative catch-up tallies are Go `int` (64-bit): two passes of
-/// `1<<30` lookups sum to `1<<31` without wrapping negative or panicking.
 #[test]
 fn catchup_stats_accumulate_past_i32_max() {
     let mut st = crate::catchup::CatchUpStats::default();

@@ -1,4 +1,3 @@
-/// `url.QueryEscape`.
 pub fn query_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for byte in s.as_bytes() {
@@ -17,7 +16,6 @@ pub fn query_escape(s: &str) -> String {
     out
 }
 
-/// `url.PathEscape`.
 pub fn path_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for byte in s.as_bytes() {

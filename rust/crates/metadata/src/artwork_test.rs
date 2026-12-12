@@ -9,7 +9,6 @@ use crate::resolver::Source;
 use crate::testsupport::{FakeServer, FakeSource, Request, Response, TempDir, resolver_with};
 use crate::tvmaze::TvmazeSource;
 
-/// `TestStripHTML`.
 #[test]
 fn strip_html_drops_tags_and_decodes_entities() {
     assert_eq!(
@@ -28,14 +27,12 @@ fn strip_html_drops_tags_and_decodes_entities() {
     assert_eq!(strip_html("a < b"), "a < b");
 }
 
-/// `TestFirstNonEmpty`.
 #[test]
 fn first_non_empty_trims_and_skips_blanks() {
     assert_eq!(first_non_empty(&["", "  ", "b", "c"]), "b");
     assert_eq!(first_non_empty(&["", " "]), "");
 }
 
-/// `TestCapSynopsis`.
 #[test]
 fn cap_synopsis_caps_at_a_sentence_or_word_boundary() {
     assert_eq!(
@@ -83,8 +80,6 @@ fn cap_synopsis_caps_at_a_sentence_or_word_boundary() {
     assert_eq!(got, "\u{1F600}".repeat(MAX_SYNOPSIS_UNITS / 2));
 }
 
-/// `TestCacheSchemaMismatchIsMiss`: pre-art entries (Schema 1 or absent) are a
-/// MISS while current-schema entries still hit.
 #[test]
 fn cache_schema_mismatch_is_miss() {
     let dir = TempDir::new();
@@ -137,9 +132,6 @@ fn cache_schema_mismatch_is_miss() {
     assert_eq!(got.synopsis, media.synopsis);
 }
 
-/// `TestTVMazeArtworkFixture`: a provider fixture yields non-empty
-/// Artwork+Synopsis at both show and episode level, and the Resolution carries
-/// the SERIES poster plus the episode-preferred synopsis.
 #[test]
 fn tvmaze_artwork_fixture() {
     let server = FakeServer::start(|req: &Request| match req.path.as_str() {
@@ -200,8 +192,6 @@ fn tvmaze_artwork_fixture() {
     );
 }
 
-/// `TestResolutionFallsBackToSeriesArt`: the series-level pair is used when the
-/// matched episode carries none.
 #[test]
 fn resolution_falls_back_to_series_art() {
     let fake = FakeSource::with_media(
