@@ -5,6 +5,16 @@
 # Parity is deliberately absent: its corpora are gitignored, so the parity
 # step fails closed in a fresh clone and runs only in the local gate.
 # Docs-only change (*.md, docs/, LICEN[CS]E) keeps the required check green in seconds and runs no build.
+# Speed pass: the old single `build` job ran clippy, the release tests, and the
+# serial potflix-win tests back to back (~190-210s wall). The same steps now
+# run as parallel legs (clippy / test-a / test-b / win-test) and a final
+# aggregator job named `build` reports the combined result, so the required
+# status check name (`build`, see branch protection) is unchanged. test-a
+# takes the `metadata` package alone; test-b takes the rest of the workspace
+# by complement (--exclude), so a future crate lands in test-b automatically
+# instead of being silently untested. Each leg owns a stable rust-cache key
+# (`shared-key`) and saves even on failure (`cache-on-failure: true`) so a red
+# run still seeds the cache. Superseded pull-request runs are cancelled.
 name: ci
 on:
   pull_request:
@@ -14,9 +24,16 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  build:
+  clippy:
+    name: clippy
     runs-on: windows-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -50,18 +67,163 @@ jobs:
         if: steps.scope.outputs.code == 'true'
         with:
           workspaces: "rust -> target"
+          shared-key: "ci-clippy"
+          cache-on-failure: true
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
         if: steps.scope.outputs.code == 'true'
         working-directory: rust
-      - run: cargo test --workspace --release --locked --exclude potflix-win
+  test-a:
+    name: test-a
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Detect a docs-only change
+        id: scope
+        shell: bash
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          docs='^(.*\.md|docs/.*|LICEN[CS]E(\.md)?)$'
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git fetch --no-tags origin "$BASE_REF"
+            changed=$(git diff --name-only "origin/$BASE_REF...HEAD")
+          elif [ "${{ github.event_name }}" = "push" ] && [ -n "${{ github.event.before }}" ]; then
+            changed=$(git diff --name-only "${{ github.event.before }}" HEAD || true)
+          else
+            changed=$(git ls-files)
+          fi
+          if [ -n "$changed" ] && ! printf '%s\n' "$changed" | grep -qvE "$docs"; then
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # 1.99.0
+        with:
+          toolchain: 1.99.0
+        if: steps.scope.outputs.code == 'true'
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: steps.scope.outputs.code == 'true'
+        with:
+          workspaces: "rust -> target"
+          shared-key: "ci-test-a"
+          cache-on-failure: true
+      - run: cargo test --release --locked -p metadata
         if: steps.scope.outputs.code == 'true'
         working-directory: rust
+  test-b:
+    name: test-b
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Detect a docs-only change
+        id: scope
+        shell: bash
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          docs='^(.*\.md|docs/.*|LICEN[CS]E(\.md)?)$'
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git fetch --no-tags origin "$BASE_REF"
+            changed=$(git diff --name-only "origin/$BASE_REF...HEAD")
+          elif [ "${{ github.event_name }}" = "push" ] && [ -n "${{ github.event.before }}" ]; then
+            changed=$(git diff --name-only "${{ github.event.before }}" HEAD || true)
+          else
+            changed=$(git ls-files)
+          fi
+          if [ -n "$changed" ] && ! printf '%s\n' "$changed" | grep -qvE "$docs"; then
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # 1.99.0
+        with:
+          toolchain: 1.99.0
+        if: steps.scope.outputs.code == 'true'
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: steps.scope.outputs.code == 'true'
+        with:
+          workspaces: "rust -> target"
+          shared-key: "ci-test-b"
+          cache-on-failure: true
+      - run: cargo test --workspace --release --locked --exclude potflix-win --exclude metadata
+        if: steps.scope.outputs.code == 'true'
+        working-directory: rust
+  win-test:
+    name: win-test
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Detect a docs-only change
+        id: scope
+        shell: bash
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          docs='^(.*\.md|docs/.*|LICEN[CS]E(\.md)?)$'
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git fetch --no-tags origin "$BASE_REF"
+            changed=$(git diff --name-only "origin/$BASE_REF...HEAD")
+          elif [ "${{ github.event_name }}" = "push" ] && [ -n "${{ github.event.before }}" ]; then
+            changed=$(git diff --name-only "${{ github.event.before }}" HEAD || true)
+          else
+            changed=$(git ls-files)
+          fi
+          if [ -n "$changed" ] && ! printf '%s\n' "$changed" | grep -qvE "$docs"; then
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # 1.99.0
+        with:
+          toolchain: 1.99.0
+        if: steps.scope.outputs.code == 'true'
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: steps.scope.outputs.code == 'true'
+        with:
+          workspaces: "rust -> target"
+          shared-key: "ci-win-test"
+          cache-on-failure: true
       # potflix-win window tests share process-global UI state and race under
       # parallel threads; tools\rust-test.ps1 already runs that crate serially.
       - run: cargo test --release --locked -p potflix-win -- --test-threads=1
         if: steps.scope.outputs.code == 'true'
         working-directory: rust
-      - name: Scope
-        if: always()
+  build:
+    name: build
+    needs: [clippy, test-a, test-b, win-test]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Aggregate leg results
+        env:
+          CLIPPY_RESULT: ${{ needs.clippy.result }}
+          TEST_A_RESULT: ${{ needs['test-a'].result }}
+          TEST_B_RESULT: ${{ needs['test-b'].result }}
+          WIN_TEST_RESULT: ${{ needs['win-test'].result }}
         run: |
-          echo "scope: ${{ steps.scope.outputs.code == 'true' && 'code changed - the full gate ran' || 'docs-only - build skipped, the check stays green' }}"
+          echo "clippy=$CLIPPY_RESULT test-a=$TEST_A_RESULT test-b=$TEST_B_RESULT win-test=$WIN_TEST_RESULT"
+          fail=0
+          for r in "$CLIPPY_RESULT" "$TEST_A_RESULT" "$TEST_B_RESULT" "$WIN_TEST_RESULT"; do
+            case "$r" in
+              success|skipped) ;;
+              *) fail=1 ;;
+            esac
+          done
+          if [ "$fail" -ne 0 ]; then
+            echo "one or more CI legs did not succeed"
+            exit 1
+          fi
+          echo "all CI legs passed (on a docs-only change the legs succeed with build steps skipped)"
