@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-14
+
+### Added
+
+- Settings now shows Add folder, Scan now, and the Gentle, Balanced, and Turbo scan speed choices, so library setup and provider pace are reachable without hunting through scroll regions.
+- The card keeps one search entry point at rest; advanced match stays reachable from a picked result and the tray menu.
+
+### Changed
+
+- The self-test and poll path is faster: startup self-test waits are cut, latch file re-reads are throttled to a two-second cadence, and unchanged now-playing titles skip redundant prefetch and repaint work.
+- Release builds use fat LTO with stripped symbols, so the shipped exe is smaller.
+- Tagged releases publish as GitHub pre-releases with generated notes.
+
+### Fixed
+
+- The status bar no longer clips its text at the bottom of the window.
+- The Settings preset line reads in plain language when nothing is detected yet.
+- The installer always replaces the exe on a same-version reinstall, so a development build cannot be silently skipped.
+- The Theme and scan-speed segmented controls share one selected treatment.
+
 ## [1.4.0] - 2026-12-09
 
 ### Added
