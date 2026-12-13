@@ -140,11 +140,13 @@ pub fn theme_button_for_profile(theme: &str) -> i32 {
 
 #[must_use]
 pub fn theme_segment_style(theme: &str, current: &str) -> i32 {
+    // One selected treatment for every segmented control: the same
+    // BTN_TAB_SEL/BTN_TAB pair (and paint branch) as the scan-speed segments.
     if app_support::config::normalize_theme(theme) == app_support::config::normalize_theme(current)
     {
-        return crate::window::BTN_TOGGLE_ON;
+        return crate::window::BTN_TAB_SEL;
     }
-    crate::window::BTN_TOGGLE
+    crate::window::BTN_TAB
 }
 
 pub fn on_select_theme(cfg_path: &Path, theme: &str) -> Result<String, String> {

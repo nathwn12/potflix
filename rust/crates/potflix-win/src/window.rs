@@ -196,7 +196,7 @@ pub const TOPBAR_H_L: i32 = 48;
 pub const HERO_MAX_H_L: i32 = 124;
 pub const RESULT_ROW_H_L: i32 = 56;
 pub const BAND_GAP_L: i32 = 12;
-pub const STATUS_BAR_H_L: i32 = 24;
+pub const STATUS_BAR_H_L: i32 = 32;
 pub const STATUS_VERSION_INSET_L: i32 = 16;
 pub const HERO_POSTER_W_L: i32 = 64;
 pub const HERO_POSTER_H_L: i32 = 96;
@@ -289,6 +289,8 @@ pub struct SettingsLayout {
     pub hint: Rect,
     pub theme_title: Rect,
     pub theme_desc: Rect,
+    pub scan_title: Rect,
+    pub scan_desc: Rect,
 }
 
 impl SettingsLayout {
@@ -753,7 +755,7 @@ pub fn settings_presets_lane_text(ctx: &PresetsContext) -> String {
     match (ctx.lane, ctx.hint) {
         (Some(lane), _) => format!("Detected: {}", lane.label()),
         (None, Some(hint)) => format!("Hint: {}?", hint.label()),
-        (None, None) => "No lane detected".to_string(),
+        (None, None) => "Nothing detected yet \u{2014} using the defaults below".to_string(),
     }
 }
 
@@ -803,7 +805,6 @@ pub fn compute_settings_layout_with_presets(
 
     let cur_theme = app_support::config::normalize_theme(theme);
     let spec = crate::settings::startup_toggle_label(startup);
-    let _ = scan_speed;
 
     let mut y = topbar_h + title_h + gap;
     let push_label = |l: &mut SettingsLayout, id: &str, y: &mut i32| {
@@ -866,7 +867,7 @@ pub fn compute_settings_layout_with_presets(
         let text_gap = sc(SP_3);
         let seg_w = sc(72);
         let control_w = seg_w * 2 + seg_gap;
-        let control_left = (margin + content_w - control_w).max(margin);
+        let control_left = (margin + content_w - sc(SP_2) - control_w).max(margin);
         let seg_top = theme_top + (theme_h - seg_h) / 2;
         l.btns.push(UiButton {
             id: BTN_THEME_AMOLED,
@@ -911,6 +912,60 @@ pub fn compute_settings_layout_with_presets(
     y += gap;
 
     push_label(&mut l, "settings.lib", &mut y);
+    push_row(&mut l, BTN_ADD, "Add folder".into(), BTN_OUTLINE, &mut y);
+    push_row(&mut l, BTN_SCAN, "Scan now".into(), BTN_OUTLINE, &mut y);
+    {
+        // Scan speed: one segmented row, three equal segments, laid out
+        // in the visible flow (no scroll trap) like the Theme row.
+        let band_top = y;
+        let band_h = sc(48);
+        let seg_h = sc(BTN_H);
+        let seg_gap = sc(SP_2);
+        let seg_w = sc(64);
+        let control_w = seg_w * 3 + seg_gap * 2;
+        let control_left = (margin + content_w - sc(SP_2) - control_w).max(margin);
+        let seg_top = band_top + (band_h - seg_h) / 2;
+        let cur = app_support::config::normalize_scan_speed(scan_speed);
+        for (i, (id, label)) in [
+            (BTN_SCAN_GENTLE, "Gentle"),
+            (BTN_SCAN_BALANCED, "Balanced"),
+            (BTN_SCAN_TURBO, "Turbo"),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let left = control_left + i as i32 * (seg_w + seg_gap);
+            l.btns.push(UiButton {
+                id: *id,
+                label: (*label).into(),
+                style: crate::settings::scan_segment_style(
+                    crate::settings::scan_profile_for_button(*id),
+                    cur,
+                ),
+                rc: Rect {
+                    left,
+                    top: seg_top,
+                    right: left + seg_w,
+                    bottom: seg_top + seg_h,
+                },
+            });
+        }
+        let text_w = (control_left - sc(SP_3) - margin).max(sc(80));
+        l.scan_title = Rect {
+            left: margin,
+            top: band_top + sc(6),
+            right: margin + text_w,
+            bottom: band_top + sc(6) + sc(18),
+        };
+        l.scan_desc = Rect {
+            left: margin,
+            top: band_top + sc(6) + sc(18) + sc(2),
+            right: margin + text_w,
+            bottom: band_top + sc(6) + sc(18) + sc(2) + sc(14),
+        };
+        let _ = crate::settings::scan_segment_label(cur);
+        y += band_h;
+    }
     push_row(
         &mut l,
         BTN_CLEAR_CACHE,
@@ -1071,7 +1126,11 @@ pub fn settings_content_bottom(l: &SettingsLayout, dpi: i32) -> i32 {
         bottom = bottom.max(lab.rc.bottom);
     }
     bottom = bottom.max(l.hint.bottom);
-    bottom = bottom.max(l.theme_title.bottom).max(l.theme_desc.bottom);
+    bottom = bottom
+        .max(l.theme_title.bottom)
+        .max(l.theme_desc.bottom)
+        .max(l.scan_title.bottom)
+        .max(l.scan_desc.bottom);
     bottom
 }
 
@@ -1116,6 +1175,8 @@ pub fn apply_settings_scroll(
     shift(&mut l.hint);
     shift(&mut l.theme_title);
     shift(&mut l.theme_desc);
+    shift(&mut l.scan_title);
+    shift(&mut l.scan_desc);
     l
 }
 
@@ -1261,6 +1322,14 @@ pub fn settings_text_rects(cw: i32, ch: i32, dpi: i32, l: &SettingsLayout) -> Ve
         rc: l.theme_desc,
     });
     out.push(NamedTextRect {
+        id: "settings.scan-speed".into(),
+        rc: l.scan_title,
+    });
+    out.push(NamedTextRect {
+        id: "settings.scan-speed-desc".into(),
+        rc: l.scan_desc,
+    });
+    out.push(NamedTextRect {
         id: "settings.hint".into(),
         rc: l.hint,
     });
@@ -1297,6 +1366,9 @@ pub fn settings_focus_order_with(available: PresetFields) -> Vec<i32> {
         BTN_REMOVE,
         BTN_SCAN,
         BTN_REFRESH,
+        BTN_SCAN_GENTLE,
+        BTN_SCAN_BALANCED,
+        BTN_SCAN_TURBO,
     ];
     if available.details {
         order.push(BTN_FIELD_DETAILS);
@@ -1709,11 +1781,19 @@ pub fn compute_card_narrow(
     l.stage = panel;
     let foot = status_top.min(panel.bottom);
     let apply_top = foot - sc(SP_2) - sc(32) - sc(SP_1) - sc(BTN_H);
+    // The advanced-match row lives in the reserved slot above Apply, but
+    // only after a selection (DESIGN-UNLOCK D2); at rest there is none.
+    let show_advanced_match = state.playing && state.has_selection && !state.advanced;
+    let results_bottom = if show_advanced_match {
+        apply_top - sc(SP_1) - sc(32) - sc(SP_1)
+    } else {
+        apply_top - sc(SP_1)
+    };
     l.picker_results = Rect {
         left: panel.left,
         top: panel_top,
         right: panel.right,
-        bottom: (apply_top - sc(SP_1)).max(panel_top).min(foot),
+        bottom: results_bottom.max(panel_top).min(foot),
     };
     l.preview = Rect::default();
     l.surfaces = [Rect::default(), Rect::default(), Rect::default()];
@@ -1755,19 +1835,20 @@ pub fn compute_card_narrow(
             rc: search_rc,
         },
     ];
-    if state.playing && !hide_hero {
-        let ghost_w = sc(96);
-        let text_l = l.obj_cover.right + hero_pad;
-        let text_r = l.object.right - hero_pad;
+    // No second match affordance at rest (DESIGN-UNLOCK D2): the one search
+    // flow owns matching; the advanced-match button appears inside the
+    // results list after a selection, and the tray entry opens the dialog.
+    if show_advanced_match {
+        let adv_top = apply_top - sc(SP_1) - sc(32);
         l.btns.push(UiButton {
             id: BTN_FIX_MATCH,
-            label: FIX_MATCH_LABEL.into(),
-            style: BTN_OUTLINE,
+            label: "Not this one? Open advanced match\u{2026}".into(),
+            style: BTN_TEXT,
             rc: Rect {
-                left: (text_r - ghost_w).max(text_l),
-                top: l.obj_status.top,
-                right: text_r,
-                bottom: (l.obj_status.top + sc(32)).min(l.object.bottom - hero_pad),
+                left: panel.left + sc(SP_3),
+                top: adv_top,
+                right: panel.right - sc(SP_3),
+                bottom: adv_top + sc(32),
             },
         });
     }
@@ -2714,23 +2795,13 @@ pub fn compute_card_layout_shipped_v1(
             &si2,
         ));
         let col_w = (rail_inner_r - rail_inner_l - sc(BTN_GAP_L)) / 2;
+        let _ = col_w;
         l.btns.push(UiButton {
             id: BTN_CARD_BACK,
             label: "Back".into(),
             style: BTN_OUTLINE,
             rc: Rect {
                 left: rail_inner_l,
-                top: footer_top,
-                right: rail_inner_l + col_w,
-                bottom: footer_top + sc(BTN_H),
-            },
-        });
-        l.btns.push(UiButton {
-            id: BTN_FIX_MATCH,
-            label: FIX_MATCH_LABEL.into(),
-            style: BTN_OUTLINE,
-            rc: Rect {
-                left: rail_inner_l + col_w + sc(BTN_GAP_L),
                 top: footer_top,
                 right: rail_inner_r,
                 bottom: footer_top + sc(BTN_H),
@@ -2928,23 +2999,13 @@ pub fn compute_card_layout_shipped_v1(
             ));
         }
         let col_w = (content_w - sc(BTN_GAP_L)) / 2;
+        let _ = col_w;
         l.btns.push(UiButton {
             id: BTN_CARD_BACK,
             label: "Back".into(),
             style: BTN_OUTLINE,
             rc: Rect {
                 left: margin,
-                top: footer_top,
-                right: margin + col_w,
-                bottom: footer_top + sc(BTN_H),
-            },
-        });
-        l.btns.push(UiButton {
-            id: BTN_FIX_MATCH,
-            label: FIX_MATCH_LABEL.into(),
-            style: BTN_OUTLINE,
-            rc: Rect {
-                left: margin + col_w + sc(BTN_GAP_L),
                 top: footer_top,
                 right: margin + content_w,
                 bottom: footer_top + sc(BTN_H),
@@ -8848,6 +8909,13 @@ impl UiState {
                 }
                 None
             }
+            BTN_SCAN_GENTLE | BTN_SCAN_BALANCED | BTN_SCAN_TURBO => {
+                let profile = crate::settings::scan_profile_for_button(id);
+                if !profile.is_empty() {
+                    self.on_select_scan_speed(profile);
+                }
+                None
+            }
             BTN_CLEAR_CACHE => Some(BlockingUi::ClearMetadata),
             BTN_STARTUP => {
                 self.on_toggle_startup();
@@ -8955,7 +9023,10 @@ impl UiState {
             let state = self.card_layout_state();
             let mut order =
                 card_focus_order_for(state.advanced, state.has_selection, state.can_apply);
-            if !state.playing {
+            if !state.has_selection {
+                // At rest there is no Fix match button (one search flow);
+                // it joins the tab order only as the in-results advanced
+                // match action after a selection.
                 order.retain(|&id| id != BTN_FIX_MATCH);
             }
             order
@@ -11427,7 +11498,14 @@ fn paint_status_bar(
     format: u32,
     font: Gdi::HFONT,
 ) {
-    draw_ui_text(hdc, &st.status_text, status, format, font, COL_MUTED);
+    let sc = |v: i32| scale_px(dpi, v);
+    let text_rc = Rect {
+        left: status.left + sc(SP_2),
+        top: status.top + sc(2),
+        right: status.right,
+        bottom: status.bottom - sc(2),
+    };
+    draw_ui_text(hdc, &st.status_text, text_rc, format, font, COL_MUTED);
     paint_status_version(hdc, status, dpi);
     paint_scan_bar(hdc, status, dpi, st);
 }
@@ -11992,6 +12070,48 @@ fn paint_narrow_settings(hdc: Gdi::HDC, rc: Rect, dpi: i32, st: &UiState, l: &Se
             theme_done = true;
         }
         let _ = theme_done;
+    }
+    if let Some(first) = l.btns.iter().find(|b| b.id == BTN_SCAN_GENTLE) {
+        // Painted band matches the laid-out 48px row (segments sit 6px
+        // below its top); extending from the segment top would eat into
+        // the Clear metadata row below.
+        let top = first.rc.top - sc(6);
+        let band = Rect {
+            left: l.scan_title.left,
+            top,
+            right: l
+                .btns
+                .iter()
+                .filter(|b| matches!(b.id, BTN_SCAN_GENTLE | BTN_SCAN_BALANCED | BTN_SCAN_TURBO))
+                .map(|b| b.rc.right)
+                .max()
+                .unwrap_or(first.rc.right)
+                + sc(SP_2),
+            bottom: top + sc(48),
+        };
+        if let Some(vis) = clip_rect_above_status(band, status_top) {
+            let desc = format!(
+                "{} speed",
+                crate::settings::scan_segment_label(&st.scan_speed_state)
+            );
+            narrow::settings_row(hdc, vis, dpi, "Scan speed", &desc, narrow::NarrowCtl::None);
+            for b in &l.btns {
+                if matches!(b.id, BTN_SCAN_GENTLE | BTN_SCAN_BALANCED | BTN_SCAN_TURBO)
+                    && let Some(seg) = clip_rect_above_status(b.rc, status_top)
+                {
+                    paint_button(
+                        hdc,
+                        &UiButton {
+                            rc: seg,
+                            ..b.clone()
+                        },
+                        dpi,
+                        button_font,
+                        st,
+                    );
+                }
+            }
+        }
     }
     for b in &l.btns {
         if designer_field_for_button(b.id).is_none() && card_preset_for_button(b.id).is_none() {
@@ -14146,13 +14266,18 @@ mod tests {
             "balanced",
             "amoled",
         );
-        assert_eq!(l.btns.len(), 17);
+        assert_eq!(l.btns.len(), 22);
         for id in [
             BTN_DISCORD,
             BTN_CLOSE,
             BTN_STARTUP,
             BTN_THEME_AMOLED,
             BTN_THEME_DARK,
+            BTN_ADD,
+            BTN_SCAN,
+            BTN_SCAN_GENTLE,
+            BTN_SCAN_BALANCED,
+            BTN_SCAN_TURBO,
             BTN_CLEAR_CACHE,
             BTN_CARD,
         ] {
@@ -14435,7 +14560,7 @@ mod tests {
     fn focus_order_covers_rect_table() {
         for (order, want_len) in [
             (main_focus_order(), 4usize),
-            (settings_focus_order(), 19),
+            (settings_focus_order(), 22),
             (card_focus_order(), 6usize),
         ] {
             assert_eq!(order.len(), want_len);
@@ -14445,7 +14570,7 @@ mod tests {
             }
         }
         assert_eq!(focus_order_for_view(View::Main).len(), 4);
-        assert_eq!(focus_order_for_view(View::Settings).len(), 19);
+        assert_eq!(focus_order_for_view(View::Settings).len(), 22);
         assert_eq!(focus_order_for_view(View::Card).len(), 6);
         for id in [BTN_REPORT, BTN_CLOSE, BTN_SETTINGS, BTN_CARD] {
             assert!(main_focus_order().contains(&id), "missing {id}");
@@ -14484,7 +14609,7 @@ mod tests {
             (
                 settings_focus_order()
                     .into_iter()
-                    .filter(|id| ![BTN_ADD, BTN_REMOVE, BTN_SCAN, BTN_REFRESH].contains(id))
+                    .filter(|id| ![BTN_REMOVE, BTN_REFRESH].contains(id))
                     .collect(),
                 compute_settings_layout(MAIN_CLIENT_W, MAIN_CLIENT_H, 96, false, "turbo", "amoled")
                     .btns
@@ -14494,7 +14619,10 @@ mod tests {
                     .collect::<Vec<i32>>(),
             ),
             (
-                card_focus_order(),
+                card_focus_order()
+                    .into_iter()
+                    .filter(|id| *id != BTN_FIX_MATCH)
+                    .collect::<Vec<i32>>(),
                 compute_card_layout_state(
                     MAIN_CLIENT_W,
                     MAIN_CLIENT_H,
@@ -16323,8 +16451,8 @@ mod tests {
                 },
             );
             assert!(
-                with_player.card_btn(BTN_FIX_MATCH).is_some(),
-                "hero Fix present while playing"
+                with_player.card_btn(BTN_FIX_MATCH).is_none(),
+                "no Fix match affordance at rest while playing (one search flow)"
             );
             let open = compute_card_layout_with(
                 MAIN_CLIENT_W,
@@ -17161,8 +17289,8 @@ mod tests {
                     },
                 );
                 assert!(
-                    with_player.btns.iter().any(|b| b.id == BTN_FIX_MATCH),
-                    "{cw}x{ch}: hero Fix missing while playing"
+                    with_player.btns.iter().all(|b| b.id != BTN_FIX_MATCH),
+                    "{cw}x{ch}: no Fix match affordance at rest while playing (one search flow)"
                 );
             }
             let open = compute_card_layout_with(
@@ -17629,17 +17757,17 @@ mod tests {
             "balanced",
             "amoled",
         );
-        assert_eq!(l.btns.len(), 17);
+        assert_eq!(l.btns.len(), 22);
         for id in [BTN_SCAN_GENTLE, BTN_SCAN_BALANCED, BTN_SCAN_TURBO] {
-            assert!(
-                l.settings_btn(id).is_none(),
-                "scan segment {id} is gone from Settings"
+            let rc = l
+                .settings_btn(id)
+                .unwrap_or_else(|| panic!("scan segment {id} missing from Settings"));
+            assert_eq!(
+                button_at_point(&l.btns, (rc.left + rc.right) / 2, (rc.top + rc.bottom) / 2),
+                id,
+                "scan segment {id} centre misses its own hit rect"
             );
         }
-        assert!(
-            l.labels.iter().all(|t| t.id != "settings.scan"),
-            "settings still paints the SCAN SPEED caption"
-        );
     }
 
     #[test]
@@ -19196,8 +19324,8 @@ mod tests {
         assert_eq!(style_of(BTN_CARD_BACK), BTN_OUTLINE);
         assert_eq!(
             style_of(BTN_FIX_MATCH),
-            BTN_OUTLINE,
-            "hero Fix is an outline ghost, not a text row"
+            BTN_TEXT,
+            "in-results advanced match is a text row, not a second search button"
         );
         assert!(
             card.btns.iter().all(|b| b.id != BTN_ADVANCED),
@@ -19961,7 +20089,8 @@ mod tests {
             },
         );
         assert!(
-            rest.card_btn(BTN_PICKER_APPLY).is_some() && rest.card_btn(BTN_FIX_MATCH).is_some()
+            rest.card_btn(BTN_PICKER_APPLY).is_some() && rest.card_btn(BTN_FIX_MATCH).is_none(),
+            "at rest: Apply is pinned and no Fix match affordance is shown"
         );
         let idle = compute_card_layout_state(
             463,
@@ -22266,18 +22395,23 @@ mod tests {
     }
 
     #[test]
-    fn media_folder_controls_are_gone_from_settings() {
+    fn media_folder_controls_are_in_settings_library_at_rest() {
+        // UI-wave contract: Library folders rows are visible in Settings
+        // without scrolling (Add folder / Scan now in the LIBRARY section).
         let st = settings_click_state();
         let l = st.layout_settings_for(MAIN_CLIENT_W, MAIN_CLIENT_H, 96);
-        for id in [BTN_ADD, BTN_SCAN, BTN_REFRESH, BTN_REMOVE, BTN_REPORT] {
+        for id in [BTN_ADD, BTN_SCAN] {
+            let rc = l
+                .settings_btn(id)
+                .unwrap_or_else(|| panic!("settings missing library row {id}"));
             assert!(
-                l.btns.iter().all(|b| b.id != id),
-                "settings still lays out folder control {id}"
+                rc.bottom <= l.status.top,
+                "library row {id} starts below the status bar (scroll trap)"
             );
         }
         assert!(
-            l.labels.iter().all(|t| t.id != "settings.media"),
-            "settings still paints the MEDIA FOLDERS caption"
+            l.labels.iter().any(|t| t.id == "settings.lib"),
+            "settings LIBRARY caption missing"
         );
     }
 
@@ -22303,15 +22437,7 @@ mod tests {
     fn removed_settings_controls_are_gone_from_settings() {
         let st = settings_click_state();
         let l = st.layout_settings_for(MAIN_CLIENT_W, MAIN_CLIENT_H, 96);
-        for id in [
-            BTN_CLEAR_INDEX,
-            BTN_EXPORT,
-            BTN_IMPORT,
-            BTN_OPEN_LOG,
-            BTN_SCAN_GENTLE,
-            BTN_SCAN_BALANCED,
-            BTN_SCAN_TURBO,
-        ] {
+        for id in [BTN_CLEAR_INDEX, BTN_EXPORT, BTN_IMPORT, BTN_OPEN_LOG] {
             assert!(
                 l.btns.iter().all(|b| b.id != id),
                 "settings still lays out removed control {id}"
@@ -22425,17 +22551,22 @@ mod tests {
     }
 
     #[test]
-    fn click_settings_scan_segments_are_gone() {
+    fn settings_scan_segments_are_visible_and_tab_reachable() {
+        // UI-wave contract: Scan speed is a visible segmented row in
+        // Settings at rest (no hidden scroll trap in the snapshot frame).
         let st = settings_click_state();
         let l = st.layout_settings_for(MAIN_CLIENT_W, MAIN_CLIENT_H, 96);
         for id in [BTN_SCAN_GENTLE, BTN_SCAN_BALANCED, BTN_SCAN_TURBO] {
+            let rc = l
+                .settings_btn(id)
+                .unwrap_or_else(|| panic!("settings missing scan segment {id}"));
             assert!(
-                l.btns.iter().all(|b| b.id != id),
-                "settings still lays out scan segment {id}"
+                rc.bottom <= l.status.top,
+                "scan segment {id} starts below the status bar (scroll trap)"
             );
             assert!(
-                !settings_focus_order().contains(&id),
-                "scan segment {id} is still a Tab stop"
+                settings_focus_order().contains(&id),
+                "scan segment {id} is not a Tab stop"
             );
         }
     }
