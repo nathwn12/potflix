@@ -77,7 +77,7 @@ The first builds `dist\potflix.exe` from the Rust workspace with `--locked`. The
 
 ## Status
 
-**v1.5.0 released** — see the [latest release](https://github.com/nathwn12/potflix/releases/latest). As-is, use at your own risk: the build gate proves wiring and the title cleaner, not feature-level behaviour against live PotPlayer and Discord (see `docs\history\RUST-PORT.md`).
+**Released** — see the [latest release](https://github.com/nathwn12/potflix/releases/latest). As-is, use at your own risk: the build gate proves wiring and the title cleaner, not feature-level behaviour against live PotPlayer and Discord (see `docs\history\RUST-PORT.md`).
 
 ## Data sources and attribution
 
