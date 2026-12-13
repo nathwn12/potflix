@@ -51,6 +51,7 @@ All of the following were run on 2026-10-13 on this machine and passed:
 
 - `pwsh -ExecutionPolicy Bypass -File tools\check.ps1` → PASS (clippy `-D warnings`, `cargo test --workspace --release --locked`, titleclean parity).
 - `pwsh -ExecutionPolicy Bypass -File tools\check.ps1 -Build -Selftest` → PASS; `dist\potflix.exe` produced, `--selftest` emitted `M1 SELFTEST PASS` (exit 0).
+- `powershell -ExecutionPolicy Bypass -File tools\check.ps1 -Build -Selftest` → PASS on 2026-12-14 for v1.5.0 (clippy `-D warnings`, rustfmt, 1106 workspace tests, titleclean parity, build, `--selftest`); the tag release workflow and CI both succeeded on the tagged commit.
 - Build artifact: `dist\potflix.exe`, 3,593,216 bytes, SHA-256 `C73257FD92A7E9E7D1AFA347C9C25CAE221E7F6B7B6FEBE57A58159A5616C2F6` (rebuild 2026-10-13).
 - Hygiene: `gitleaks detect --no-git` reports 2 findings, both false positives in ignored build artifacts under `rust\target\`; tracked source is clean. The two content hits (a client id in `tools\epname-fix-report.md`, and a real first name in a test doc-example path in `rust\crates\store\src\sys\windows.rs`) were redacted before publication.
 - Rust `target\` and `dist\` remain untracked (gitignored).
