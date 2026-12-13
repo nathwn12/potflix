@@ -4,7 +4,7 @@ use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use app_support::clientid;
 use app_support::config;
@@ -111,6 +111,7 @@ struct LatchStore {
     mtime: Option<SystemTime>,
     store: overrides::Store,
     reported_bad: bool,
+    checked_at: Option<Instant>,
 }
 
 impl LatchStore {
@@ -119,11 +120,23 @@ impl LatchStore {
             mtime: None,
             store: overrides::Store::empty_at(path.clone()),
             reported_bad: false,
+            checked_at: None,
             path,
         }
     }
 
     fn refresh(&mut self) {
+        self.refresh_at(Instant::now());
+    }
+
+    fn refresh_at(&mut self, now: Instant) {
+        if self
+            .checked_at
+            .is_some_and(|at| now.duration_since(at) < Duration::from_millis(PATH_REREAD_MS as u64))
+        {
+            return;
+        }
+        self.checked_at = Some(now);
         let mtime = std::fs::metadata(&self.path)
             .and_then(|meta| meta.modified())
             .ok();
@@ -467,6 +480,7 @@ struct PollSegment<H> {
     tracker: Tracker,
     gate: Gate,
     path_read_at: i64,
+    prefetch_key: Option<(String, String)>,
 }
 
 struct PollState<H> {
@@ -523,6 +537,7 @@ fn poll_step<P: PlayerProbe>(
             tracker: Tracker::new(),
             gate: Gate::new(),
             path_read_at: 0,
+            prefetch_key: None,
         });
     }
 
@@ -597,11 +612,15 @@ fn poll_step<P: PlayerProbe>(
                         } else {
                             already.unwrap_or_default()
                         };
+                        let prefetch_key = (title.clone(), path.clone());
                         config::set_live_now_playing(Some(config::NowPlaying {
                             raw_title: title.clone(),
                             path,
                         }));
-                        potflix_win::window::prefetch_now_playing();
+                        if seg.prefetch_key.as_ref() != Some(&prefetch_key) {
+                            seg.prefetch_key = Some(prefetch_key);
+                            potflix_win::window::prefetch_now_playing();
+                        }
                     }
                     let stopped = cur.as_ref().is_some_and(|a| !a.running && !a.paused);
                     let (since, due) = sustained_stop(now, state.stop_since, stopped);
@@ -3827,6 +3846,49 @@ mod tests {
             "is_movie follows the latch, not the filename"
         );
         assert_eq!(latched.series, "Latch Show", "the latch's series name");
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn latch_store_refresh_is_throttled_to_path_reread_cadence() {
+        let root = unique_dir("latch-throttle");
+        let store_path = root.join("overrides.json");
+        let mut latch = LatchStore::new(store_path.clone());
+        let t0 = Instant::now();
+        latch.refresh_at(t0);
+        assert!(
+            latch.store.entries().is_empty(),
+            "absent store starts empty"
+        );
+
+        let mut store = metadata::overrides::Store::empty_at(store_path.clone());
+        store
+            .put(overrides::Override {
+                scope: overrides::Scope::Movie,
+                key: r"D:\films\x.mkv".to_string(),
+                title: "X".to_string(),
+                year: 2000,
+                provider: "cinemeta".to_string(),
+                provider_id: "tt1".to_string(),
+                poster: String::new(),
+                media: None,
+                episodes: Vec::new(),
+                created_at_ms: 1_700_000_000_000,
+            })
+            .expect("seed one latch");
+
+        latch.refresh_at(t0 + Duration::from_millis(100));
+        assert!(
+            latch.store.entries().is_empty(),
+            "within the cadence the cached store is kept"
+        );
+        latch.refresh_at(t0 + Duration::from_millis(PATH_REREAD_MS as u64));
+        assert_eq!(
+            latch.store.entries().len(),
+            1,
+            "due refresh reloads the store"
+        );
 
         let _ = std::fs::remove_dir_all(&root);
     }

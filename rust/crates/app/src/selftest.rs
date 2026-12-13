@@ -252,7 +252,7 @@ pub fn run_self_test(log: &Logger) -> ! {
 
     let hwnd_addr = tray_window.hwnd as usize;
     std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_secs(3));
+        std::thread::sleep(Duration::from_millis(250));
         unsafe {
             win32::PostMessageW(
                 hwnd_addr as *mut core::ffi::c_void,
@@ -265,7 +265,7 @@ pub fn run_self_test(log: &Logger) -> ! {
     let start = Instant::now();
     tray::message_loop();
     let elapsed = start.elapsed();
-    if elapsed < Duration::from_millis(2500) {
+    if elapsed < Duration::from_millis(200) {
         fail(
             &mut out,
             &format!("message loop exited early after {elapsed:?}"),
