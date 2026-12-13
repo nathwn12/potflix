@@ -32,7 +32,7 @@ DisableProgramGroupPage=yes
 CloseApplications=yes
 
 [Files]
-Source: "..\dist\potflix.exe"; DestDir: "{app}"
+Source: "..\dist\potflix.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\docs\client-id.txt"; DestDir: "{app}"; Flags: onlyifdoesntexist skipifsourcedoesntexist
 
 [Tasks]
