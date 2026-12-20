@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- README screenshot, alt text, and status now match the 1.5.0 interface, and the release workflow publishes full releases.
+
 ## [1.5.0] - 2026-12-14
 
 ### Added
@@ -18,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The self-test and poll path is faster: startup self-test waits are cut, latch file re-reads are throttled to a two-second cadence, and unchanged now-playing titles skip redundant prefetch and repaint work.
 - Release builds use fat LTO with stripped symbols, so the shipped exe is smaller.
-- Tagged releases publish as GitHub pre-releases with generated notes.
+- Tagged releases publish as full releases with generated notes.
 
 ### Fixed
 

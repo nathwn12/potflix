@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/screenshot-card.png" width="462" alt="Potflix card for Better Call Saul (2015), a TV series at season 1 episode 1, with its poster and the full version label in the status bar" />
+  <img src="assets/screenshot-card.png" width="462" alt="Potflix card for Dune: Part Two (2024), a film whose header shows the year, kind, and runtime, with a search field and results below and the full version label in the status bar" />
 </p>
 
 ## Why Potflix
@@ -20,7 +20,7 @@
 PotPlayer has no built-in way to show what it is playing on Discord. Potflix reads the playing title, matches it against a provider and publishes a Rich Presence card with the artwork and details.
 
 - **Matched cards.** Poster, year, runtime or episode line appear when a provider finds the title.
-- **One fix for a bad match.** Fix match searches again and applies the chosen result to the playing title.
+- **One fix for a bad match.** Search again, pick the chosen result, and apply it to the playing title.
 - **Out of the way.** Closing the window parks the app in the tray; the gear opens Settings.
 - **Your own app id.** Point it at your Discord application when you want your own name and artwork.
 
@@ -34,7 +34,7 @@ Download `Potflix-Setup-*.exe` from the [latest release](https://github.com/nath
 
 Start PotPlayer and play something. Potflix shows `Watching <title>` on your Discord profile, with the poster, year, runtime, or episode line when a provider matches the title.
 
-- **Fix match** opens the search when the automatic match is wrong; pick a result and apply it to the playing title.
+- **Wrong match?** Pick a result in the results list, open **Not this one? Open advanced match**, and apply it to the playing title. The tray menu keeps the same entry.
 - Closing the window parks the app in the tray; right-click the tray icon to open or exit.
 - The gear icon in the title bar opens Settings.
 
@@ -77,7 +77,7 @@ The first builds `dist\potflix.exe` from the Rust workspace with `--locked`. The
 
 ## Status
 
-**Unverified** — as-is, use at your own risk.
+**Released** — see the [latest release](https://github.com/nathwn12/potflix/releases/latest). As-is, use at your own risk: the build gate proves wiring and the title cleaner, not feature-level behaviour against live PotPlayer and Discord (see `docs\history\RUST-PORT.md`).
 
 ## Data sources and attribution
 

@@ -7,6 +7,8 @@ claims nothing as shipped. Every claim below is a read of the working tree at
 launched, and no screenshot was taken for this document.** Anything that can
 only be seen by running the app is marked `UNVERIFIED`.
 
+**Update (2026-12-14):** the deltas below were implemented and shipped in v1.5.0 (see `CHANGELOG.md`); this file is retained as the design record.
+
 Owner trigger (2026-10-29, installed 1.1.0 opened at 463x703): *"we have search,
 but we have `fix match`"*, *"why is [the local Windows account name] the sample
 user"*, *"the knobs are all over the place"*, *"genuinely confusing"*. The owner
