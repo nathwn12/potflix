@@ -75,11 +75,9 @@ powershell -ExecutionPolicy Bypass -File tools\check.ps1 -Build -Selftest
 
 The first builds `dist\potflix.exe` from the Rust workspace with `--locked`. The second runs clippy with warnings as errors, the workspace tests, the title-cleaner parity check against the frozen oracle, the build, and the headless `--selftest`.
 
-## Status
+The build gate proves wiring and the title cleaner, not feature-level behaviour against live PotPlayer and Discord (see `docs\history\RUST-PORT.md`).
 
-**Released** — see the [latest release](https://github.com/nathwn12/potflix/releases/latest). As-is, use at your own risk: the build gate proves wiring and the title cleaner, not feature-level behaviour against live PotPlayer and Discord (see `docs\history\RUST-PORT.md`).
-
-## Data sources and attribution
+### Data sources and attribution
 
 Potflix is an unofficial app. It is not endorsed by PotPlayer, Discord, or any source below. All metadata and artwork belong to their respective owners.
 
@@ -108,9 +106,9 @@ Potflix is not affiliated with any provider.
 
 Request a correction or removal through the [issue tracker](https://github.com/nathwn12/potflix/issues).
 
-## License
+## Status
 
-Potflix is available under the MIT License. See [LICENSE](LICENSE) for the full text. Copyright (c) 2026 nathan.
+**Unverified** — as-is, use at your own risk.
 
 ## Links
 
@@ -119,5 +117,6 @@ Potflix is available under the MIT License. See [LICENSE](LICENSE) for the full 
 - [Release procedure](docs/RELEASE.md)
 - [Third-party notices](THIRD-PARTY-NOTICES.md)
 - [Upstream: PotPlayer-DiscordRPC by ayunami2000](https://github.com/ayunami2000/PotPlayer-DiscordRPC)
+- [MIT licence](LICENSE)
 
 <p align="center"><sub>Built by nathwn12</sub></p>
