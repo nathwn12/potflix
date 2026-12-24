@@ -6,6 +6,7 @@ tools/titles-sample*.txt
 tools/batch-*.txt
 tools/*.orig
 target/
+.tear-failures/
 
 # local / secrets-ish
 client-id.txt
