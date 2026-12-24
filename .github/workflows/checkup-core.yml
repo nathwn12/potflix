@@ -28,11 +28,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # 1.99.0
         with:
           toolchain: 1.99.0
-      # Speed pass: this job previously cold-compiled the whole workspace in
-      # debug on every run (no cache) and forced every crate's tests serial
-      # with --test-threads=1. Cache the target like ci.yml, run the workspace
-      # tests in parallel, and keep only potflix-win serial (its window tests
-      # share process-global UI state; see ci.yml).
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: "rust -> target"

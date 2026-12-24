@@ -1,48 +1,16 @@
-"""Potflix identity pass 2 - Ribbon P + heavy wordmark (stdlib + Pillow only).
-
-Run:  python design\\make_logo.py
-Renders at 8x supersample, downsamples with Image.LANCZOS. Flat fills only.
-
-Palette (exact):
-  RED   #E50914  lit ribbon facets, badges
-  DARK  #8E060C  receding ribbon facet (brand red scaled by 0.62, rounded)
-  BLACK #0B0B0B  tiles, wordmark-on-light
-  WHITE #FFFFFF  wordmark-on-black, badge glyphs
-  LIGHT #F5F5F5  candidate-sheet light panel only (not brand)
-
-Fonts live in design\\fonts\\ (OFL, alongside <family>-OFL.txt).
-Chosen wordmark: Archivo Black (single-master display black, even color,
-tight grotesque caps; condensed faces lose legibility across 7 glyphs on a
-square tile, geometric faces read soft).
-
-Outputs:
-  design\\preview\\logo-candidates.png  (6-typeface labelled sheet)
-  assets\\discord\\logo.png   1024x1024 chosen lockup on black rounded tile
-  assets\\appicon.png          1024x1024 Ribbon P on black rounded tile
-  assets\\appicon-square.png   1024x1024 Ribbon P on full-bleed black square
-  assets\\discord\\play|pause|stop.png  1024x1024 V1 dark badge set (black disc,
-    red ring + red glyph; PROTECTED writers below leave logo/appicons/ico
-    byte-identical - this script reads logo.png, it does not rewrite it)
-  assets\\discord\\cover.png  1024x576 C1 PRIMARY invite cover (no wordmark)
-  design\\preview\\cover-variants.png  labelled C1/C2/C3 plain + mock-overlay sheet
-  design\\preview\\badges-variants.png  labelled V1/V2/V3 sheet (large + 24px
-    actual on #232428 and #0B0B0B)
-  assets\\icon.ico             ONE 256x256 BMP/DIB frame, transparent corners
-  design\\preview\\card-*.png  refreshed communication-aid cards (V1 small art)
-"""
 
 import os
 import struct
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SS = 8  # supersample factor: the crispness source
+SS = 8
 
-RED = (0xE5, 0x09, 0x14, 255)  # #E50914 brand red (lit facets)
-DARK = (0x8E, 0x06, 0x0C, 255)  # #8E060C = round(#E50914 * 0.62)
-BLACK = (0x0B, 0x0B, 0x0B, 255)  # #0B0B0B tiles
-WHITE = (0xFF, 0xFF, 0xFF, 255)  # #FFFFFF wordmark / glyphs
-LIGHT = (0xF5, 0xF5, 0xF5, 255)  # sheet light panel only
+RED = (0xE5, 0x09, 0x14, 255)
+DARK = (0x8E, 0x06, 0x0C, 255)
+BLACK = (0x0B, 0x0B, 0x0B, 255)
+WHITE = (0xFF, 0xFF, 0xFF, 255)
+LIGHT = (0xF5, 0xF5, 0xF5, 255)
 CARD = (0x23, 0x24, 0x28, 255)
 CARD_HDR = (0xF2, 0xF3, 0xF5, 255)
 CARD_DET = (0xDB, 0xDE, 0xE1, 255)
@@ -53,7 +21,7 @@ PALETTE_REPORT = (
 )
 
 FDIR = os.path.join(ROOT, "design", "fonts")
-FONTS = {  # key: file, expected family, variable->named instance, tracking em
+FONTS = {
     "archivo": dict(
         file="ArchivoBlack-Regular.ttf", family="Archivo Black", named=None, track=0.08
     ),
@@ -74,7 +42,6 @@ FONTS = {  # key: file, expected family, variable->named instance, tracking em
 CHOSEN = "archivo"
 INTER = dict(file="Inter-Variable.ttf", family="Inter")
 
-# tight-but-even manual kern pairs (em units, applied on top of tracking)
 KERN = {
     ("T", "F"): -0.020,
     ("F", "L"): -0.030,
@@ -123,9 +90,6 @@ def tile(size, bg):
     return img
 
 
-# Grid: box is 24u x 24u. All strokes 5u. Counter punched in tile bg.
-# Facets: (1) front face RED, (2) receding ribbon plane DARK offset (+ex,+ex),
-# (3) diagonal fold crease DARK across the bowl upright.
 def ribbon_polys(x0, y0, W):
     u = W / 24.0
     X = lambda v: x0 + v * u
@@ -149,12 +113,12 @@ def ribbon_p(img, box):
     def poly(pts, dx=0.0, dy=0.0, fill=None):
         d.polygon([((x + dx) * SS, (y + dy) * SS) for x, y in pts], fill=fill)
 
-    for p in polys:  # receding ribbon plane
+    for p in polys:
         poly(p, ex, ex, DARK)
-    for p in polys:  # lit front face
+    for p in polys:
         poly(p, 0, 0, RED)
-    poly(counter, 0, 0, BLACK)  # bowl counter
-    poly(crease, 0, 0, DARK)  # fold crease
+    poly(counter, 0, 0, BLACK)
+    poly(crease, 0, 0, DARK)
 
 
 def tracked_width(font, text, track_em):
@@ -214,17 +178,6 @@ def render_lockup(size, key):
     return down(t), fam
 
 
-# Dark-mode Discord badges (1024 fractions; S = 1024):
-#   DISC_D  = 0.90 S  disc diameter (V1 + V3); margin 0.05 S per side (51.2 px)
-#   RING_W  = 0.055 S ring stroke (56.3 px); ring outer flush with disc edge,
-#             inner diameter 0.79 S. At 24 px: 24/1024 scale -> stroke 1.32 px,
-#             disc ~21.6 px. Clearly visible, fully inside canvas.
-#   V2_DISC = 0.86 S  disc diameter; base margin 0.07 S per side (71.7 px)
-#   FACET   = dx=dy=0.032 S (32.8 px each, magnitude ~0.045 S / 46.4 px):
-#             dark disc offset behind black disc -> bottom-right crescent up to
-#             ~1.1 px at 24 px. Max extent 0.962 S, min 0.07 S: nothing clipped.
-# Glyph geometry (play triangle / pause bars / stop square, optical shift)
-# is unchanged from the original badge; glyph fill is now RED.
 BADGE_DISC_D = 0.90
 BADGE_RING_W = 0.055
 BADGE_V2_D = 0.86
@@ -234,7 +187,7 @@ BADGE_FACET_DY = 0.032
 
 def draw_badge_glyph(d, c, r, kind):
     if kind == "play":
-        sh = r * 0.10  # optical shift right
+        sh = r * 0.10
         d.polygon(
             [
                 (c - r * 0.55 + sh, c - r * 0.75),
@@ -267,7 +220,7 @@ def render_badge_v1(size, kind):
     ringw = size * BADGE_RING_W * SS
     x0 = (size * SS - disc) / 2
     box = [x0, x0, x0 + disc, x0 + disc]
-    d.ellipse(box, fill=RED)  # ring outer
+    d.ellipse(box, fill=RED)
     inner = ringw * 2
     d.ellipse(
         [box[0] + ringw, box[1] + ringw, box[2] - ringw, box[3] - ringw], fill=BLACK
@@ -326,7 +279,7 @@ def candidate_sheet():
         "anton": "Anton Regular",
         "bebas": "Bebas Neue Regular",
     }
-    RW, RH, HEAD = 1800, 600, 150  # 1x units
+    RW, RH, HEAD = 1800, 600, 150
     rows = []
     fams = {}
     for key in keys:
@@ -464,12 +417,12 @@ def _is_redish(px, alpha_floor=128):
 def probe_badges(v1, v2, v3):
     """Pixel probes: disc interior / ring-facet / glyph. Prints + asserts."""
     for kind, im in v1.items():
-        disc = im.getpixel((512, 180))  # above glyph, inside ring
-        ring = im.getpixel((512, 80))  # ring mid-top (radius ~432)
+        disc = im.getpixel((512, 180))
+        ring = im.getpixel((512, 80))
         if kind == "play":
             gly = im.getpixel((512, 512))
         elif kind == "pause":
-            gly = im.getpixel((371, 512))  # left bar middle
+            gly = im.getpixel((371, 512))
         else:
             gly = im.getpixel((512, 512))
         print(
@@ -484,10 +437,9 @@ def probe_badges(v1, v2, v3):
         print("V3 %s raw disc=%s" % (kind, tuple(disc)))
         assert tuple(disc)[:3] == (0x8E, 0x06, 0x0C), "V3 %s disc not dark" % kind
     for kind, im in v2.items():
-        disc = im.getpixel((512, 180))  # black interior above glyph
+        disc = im.getpixel((512, 180))
         print("V2 %s raw interior=%s" % (kind, tuple(disc)))
         assert tuple(disc)[:3] == (0x0B, 0x0B, 0x0B), "V2 %s interior not black" % kind
-        # facet: walk the SE diagonal for a DARK pixel outside the black disc
         found = None
         for t in range(430, 520):
             off = int(t * 0.7071)
@@ -550,15 +502,10 @@ def border_check(named):
         assert bad == 0, "%s clipped: %d border pixels opaque" % (name, bad)
 
 
-# Discord Rich Presence Invite "Cover Image" slot: 1024x576 RGBA.
-# Discord draws over it: the app icon top-left, name/status lines beside it,
-# and a full-width Join button across the bottom band. So: NO wordmark in the
-# art (Discord draws the app name), atmospheric right-side interest only, and
-# the top-left quadrant + bottom ~30% kept quiet and dark.
 COVER_W, COVER_H = 1024, 576
-COVER_TEXT_BOX = (140, 24, 512, 140)  # name/status lines beside the icon
-COVER_JOIN_BOX = (24, 462, 1000, 540)  # Join button footprint
-COVER_BAND_Y = 403  # bottom band starts (~70% of height)
+COVER_TEXT_BOX = (140, 24, 512, 140)
+COVER_JOIN_BOX = (24, 462, 1000, 540)
+COVER_BAND_Y = 403
 
 COVER_BLURBS = {
     "C1": "C1 PRIMARY: black field + dark-red facet sweep, watermark P right third",
@@ -847,7 +794,7 @@ def write_ico(im256, path):
     with open(path, "rb") as f:
         data = f.read()
     if data[22:26] == b"\x89PNG":
-        rgba.save(path, format="ICO", sizes=[(256, 256)])  # placeholder replaced below
+        rgba.save(path, format="ICO", sizes=[(256, 256)])
         data = manual_bmp_ico(rgba)
         with open(path, "wb") as f:
             f.write(data)
@@ -940,9 +887,6 @@ def main():
     sheet, fams = candidate_sheet()
     sheet.save(P("design", "preview", "logo-candidates.png"))
 
-    # PROTECTED (brief boundary): logo/appicons/ico are NOT rewritten here.
-    # Render the lockup in memory only (wordmark font proof), read the large
-    # card art from disk.
     _, lockfam = render_lockup(1024, CHOSEN)
     v1, v2, v3 = {}, {}, {}
     for k in ("play", "pause", "stop"):

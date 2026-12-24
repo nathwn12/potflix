@@ -1,25 +1,3 @@
-# rust-test.ps1 - build the workspace test binaries once, run them concurrently.
-#
-# potflix-win window tests share process-global UI state and race when the
-# machine hosts other test binaries (observed once under heavy load:
-# potflix_win contributed 0 of its 288 tests, run reported
-# `total passed=706, failed=1`). Scheduling fact: potflix_win never
-# overlaps the parallel batch -- every other binary runs first under the
-# -MaxJobs cap, then potflix_win runs alone with `--test-threads=1`.
-#
-# Doc-test guard: `cargo test --no-run` builds unit/integration binaries only,
-# so doctests in `/// ``` ` or `//! ``` ` fences would silently never run. Before launching
-# the binaries this script scans `rust\crates\**\*.rs` for a fence rustdoc could
-# collect (bare, rust, or doctest attributes on a `///` or `//!` line, with open/close
-# pairing so a bare closer never counts); fences tagged text/json/console-style never
-# yield doctests, so when no collectible fence exists it skips silently, otherwise it runs
-# `cargo test --workspace --release --locked --doc` from `rust\` and folds its
-# pass count and failure into the result below.
-#
-#   powershell -ExecutionPolicy Bypass -File tools\rust-test.ps1
-#   powershell -ExecutionPolicy Bypass -File tools\rust-test.ps1 -MaxJobs 8
-#
-# Exit codes: 0 = all binaries passed, 1 = a binary failed, 2 = no toolchain.
 param(
   [int]$MaxJobs = 0
 )
@@ -57,8 +35,6 @@ if ($buildCode -ne 0) {
 
 $binaries = @()
 foreach ($line in $raw) {
-  # Fast prefilter: only a compiler-artifact line can survive the checks below;
-  # string containment is far cheaper than a regex plus a JSON parse per line.
   if (-not ($line.Contains('compiler-artifact'))) { continue }
   if ($line -notmatch '^\s*\{') { continue }
   $obj = $null
@@ -104,20 +80,11 @@ $docFailed = $false
 $hasDocFence = $false
 $cratesDir = Join-Path $rustDir 'crates'
 if (Test-Path -LiteralPath $cratesDir) {
-  # Rust-doctest trigger: only a fence rustdoc could collect (bare ```, rust, or
-  # doctest attributes) starts the workspace-wide `cargo test --doc` run below.
-  # ```text / ```json illustration fences (and their bare closers) never yield
-  # doctests, so they must not pay for that run. Fail-open: an unreadable file is
-  # skipped, any other scan error or any unknown tag triggers the run, and both
-  # the /// and //! markers still count.
   $nonRustTags = New-Object System.Collections.Generic.HashSet[string](
     [string[]]@('text', 'plaintext', 'plain', 'console', 'terminal', 'shell', 'sh', 'bash', 'zsh', 'fish', 'powershell', 'pwsh', 'cmd', 'batch', 'bat', 'json', 'jsonc', 'yaml', 'yml', 'toml', 'ini', 'xml', 'html', 'css', 'markdown', 'md', 'diff', 'sql', 'log', 'output', 'none'),
     [System.StringComparer]::OrdinalIgnoreCase)
   $rxFence = New-Object System.Text.RegularExpressions.Regex('(?m)^[ \t]*(///|//!)[ \t]*```([^\r\n]*)', [System.Text.RegularExpressions.RegexOptions]::Compiled)
   try {
-    # Native prefilter: only files containing a ``` fence need the precise
-    # (paired, tag-aware) scan below; proving absence still reads every byte
-    # once, but in findstr instead of the script interpreter.
     Push-Location -LiteralPath $cratesDir
     try {
       $fenceFiles = @(findstr /S /M '/C:```' '*.rs' 2>$null)
@@ -224,8 +191,6 @@ foreach ($b in $parallel) {
 foreach ($r in $runs) {
   $exe = $r.Exe
   $short = Split-Path $exe -Leaf
-  # Per-child budget: elapsed is the child's own run time (ExitTime-StartTime),
-  # not when the collector reaches it, so a fast child reaped late cannot false-fail.
   $elapsedSoFarMs = ([DateTime]::Now - $r.Proc.StartTime).TotalMilliseconds
   $remainingMs = 120000 - [int]$elapsedSoFarMs
   if ($remainingMs -lt 0) { $remainingMs = 0 }
@@ -304,7 +269,6 @@ foreach ($b in $serial) {
   [void]$proc.Start()
   $outTask = $proc.StandardOutput.ReadToEndAsync()
   $errTask = $proc.StandardError.ReadToEndAsync()
-  # Per-child budget: elapsed is the child's own run time (ExitTime-StartTime).
   $elapsedSoFarMs = ([DateTime]::Now - $proc.StartTime).TotalMilliseconds
   $remainingMs = 120000 - [int]$elapsedSoFarMs
   if ($remainingMs -lt 0) { $remainingMs = 0 }

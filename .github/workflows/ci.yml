@@ -1,20 +1,3 @@
-# nathwn12 house CI — stack: rust.
-# Triggers on `pull_request`, `push` to main, and `workflow_dispatch` (see `on:` below).
-# The cargo steps mirror the local gate `tools\check.ps1` (clippy + release tests,
-# `working-directory: rust` because the workspace manifest lives in `rust/`).
-# Parity is deliberately absent: its corpora are gitignored, so the parity
-# step fails closed in a fresh clone and runs only in the local gate.
-# Docs-only change (*.md, docs/, LICEN[CS]E) keeps the required check green in seconds and runs no build.
-# Speed pass: the old single `build` job ran clippy, the release tests, and the
-# serial potflix-win tests back to back (~190-210s wall). The same steps now
-# run as parallel legs (clippy / test-a / test-b / win-test) and a final
-# aggregator job named `build` reports the combined result, so the required
-# status check name (`build`, see branch protection) is unchanged. test-a
-# takes the `metadata` package alone; test-b takes the rest of the workspace
-# by complement (--exclude), so a future crate lands in test-b automatically
-# instead of being silently untested. Each leg owns a stable rust-cache key
-# (`shared-key`) and saves even on failure (`cache-on-failure: true`) so a red
-# run still seeds the cache. Superseded pull-request runs are cancelled.
 name: ci
 on:
   pull_request:
@@ -195,8 +178,6 @@ jobs:
           workspaces: "rust -> target"
           shared-key: "ci-win-test"
           cache-on-failure: true
-      # potflix-win window tests share process-global UI state and race under
-      # parallel threads; tools\rust-test.ps1 already runs that crate serially.
       - run: cargo test --release --locked -p potflix-win -- --test-threads=1
         if: steps.scope.outputs.code == 'true'
         working-directory: rust

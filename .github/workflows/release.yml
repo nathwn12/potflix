@@ -1,12 +1,7 @@
-# Tag-triggered release build + publish.
-# Push a v* tag (docs/RELEASE.md steps 1-9) -> build exe + installer on
-# windows-latest and publish both to the GitHub release for that tag.
-# workflow_dispatch builds the same artifacts for a dry build check but
-# never publishes (publish step is guarded to tag refs only).
 name: release
 on:
   push:
-    tags: ["v*"]
+    tags: ["latest"]
   workflow_dispatch:
 
 permissions:
@@ -26,13 +21,7 @@ jobs:
         run: |
           $cargo = Get-Content rust/Cargo.toml -Raw
           if ($cargo -notmatch '(?m)^version\s*=\s*"([^"]+)"') { throw "workspace version not found in rust/Cargo.toml" }
-          $workspaceVersion = $Matches[1]
-          if ($env:GITHUB_REF_TYPE -eq 'tag') {
-            $version = $env:GITHUB_REF_NAME -replace '^v', ''
-            if ($version -ne $workspaceVersion) { throw "tag version $version does not match rust/Cargo.toml workspace version $workspaceVersion" }
-          } else {
-            $version = $workspaceVersion
-          }
+          $version = $Matches[1]
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           Write-Host "Release version: $version"
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # 1.99.0
@@ -47,20 +36,26 @@ jobs:
       - name: Install Inno Setup (Chocolatey, unpinned)
         shell: pwsh
         run: choco install innosetup -y --no-progress
-      # tools\make-installer.ps1 takes no version parameter: it reads the
-      # version back from dist\potflix.exe VERSIONINFO (workspace version),
-      # so the derived tag version only names/checks the release above and
-      # the tag must match the workspace version (guarded in the step above).
       - name: Build installer
         shell: pwsh
         run: powershell -ExecutionPolicy Bypass -File tools\make-installer.ps1
-      - name: Publish GitHub release
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
-        with:
-          tag_name: ${{ github.ref_name }}
-          name: Potflix ${{ steps.version.outputs.version }}
-          generate_release_notes: true
-          files: |
-            dist/potflix.exe
-            dist/Potflix-Setup-*.exe
+      - name: Publish to the fixed latest release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          {
+            echo "Potflix $RELEASE_VERSION - latest build."
+            echo
+            echo "Commit: $GITHUB_SHA"
+            echo "Built: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo
+            echo "Assets are overwritten in place on every publish."
+          } > release-notes.txt
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest dist/potflix.exe dist/Potflix-Setup-*.exe --clobber
+            gh release edit latest --title "Potflix" --notes-file release-notes.txt
+          else
+            gh release create latest dist/potflix.exe dist/Potflix-Setup-*.exe --target "$GITHUB_SHA" --title "Potflix" --notes-file release-notes.txt
+          fi

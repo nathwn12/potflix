@@ -119,6 +119,5 @@ Potflix is available under the MIT License. See [LICENSE](LICENSE) for the full 
 - [Release procedure](docs/RELEASE.md)
 - [Third-party notices](THIRD-PARTY-NOTICES.md)
 - [Upstream: PotPlayer-DiscordRPC by ayunami2000](https://github.com/ayunami2000/PotPlayer-DiscordRPC)
-- [MIT](LICENSE)
 
 <p align="center"><sub>Built by nathwn12</sub></p>

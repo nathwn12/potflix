@@ -1,16 +1,3 @@
-# Potflix (Rust) -- build the tray app to dist\potflix.exe.
-#
-# The Rust workspace is the sole implementation and produces the shipped
-# binary (the Go/Java reference era is retired; its history remains in git).
-#
-# Builds the whole crate workspace (`rust\Cargo.toml`, one member crate per
-# package of the retired Go module under `rust\crates\`) and copies the app
-# binary out.
-#
-# Flags:
-#   --release  optimised binary
-#   --locked   build exactly the committed rust\Cargo.lock (never silently
-#              re-resolve or upgrade a pinned dependency)
 param(
   [string]$Out = ""
 )

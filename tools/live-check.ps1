@@ -1,59 +1,3 @@
-﻿<#
-.SYNOPSIS
-Live end-to-end check of the owner-visible behaviour "PotPlayer closed -> the Discord card clears".
-
-.DESCRIPTION
-Runs the real app (dist\potflix.exe) and the real player (PotPlayerMini64) once, against a
-real media file, and checks the whole clear path on the real machine:
-
-  1. preconditions (built app, media file, Windows, Discord reachable, no PotPlayer
-     running, no Potflix instance already holding the single-instance lock);
-  2. the app's freshness line after launch - "instance lock acquired 127.0.0.1:17843"
-     past the log offset recorded before launch, a line that can only come from this run;
-  3. the card is accepted - a "push details=[" line for the played file followed by
-     "push ack nonce=" (Discord accepted the card);
-  4. PotPlayer is closed gently (taskkill /IM without /F = a WM_CLOSE request, never a
-     kill) and the process is confirmed gone, then a "cleared (" line must be followed
-     by "push ack nonce=" with NO "push ack timeout nonce=" in between - an unacked
-     clear is the stuck-card bug.
-
-PASS = card acked AND player closed AND clear acked with no ack timeout in between.
-The script never starts, stops or restarts Discord, never force-kills PotPlayer, and
-never kills a pre-existing Potflix instance; it always stops the app it started.
-Exit codes: 0 = PASS, 1 = FAIL, 2 = precondition/environment (nothing was changed).
-
-.PARAMETER File
-Media file handed to PotPlayer. REQUIRED: pass the media file to play with -File.
-
-.PARAMETER Exe
-potflix.exe to launch. Default: ..\dist\potflix.exe relative to this script.
-
-.PARAMETER PotPlayer
-PotPlayerMini64.exe to launch. Default: C:\Program Files\DAUM\PotPlayer\PotPlayerMini64.exe.
-
-.PARAMETER CardTimeoutSeconds
-Seconds to wait for the card push AND its ack. Default 90.
-
-.PARAMETER ClearTimeoutSeconds
-Seconds to wait for the clear and its ack after PotPlayer closes. Default 60.
-
-.PARAMETER KeepLog
-Keep the potflix-debug.log lines this run appended (use for post-mortem). Default:
-after the app is stopped, this run's appended lines are trimmed back off byte-exactly
-(pre-run length + prefix hash must match), so repeated runs stay attributable and the
-log does not grow.
-
-.EXAMPLE
-powershell -ExecutionPolicy Bypass -File tools\live-check.ps1 -File <media-file>
-
-.EXAMPLE
-powershell -ExecutionPolicy Bypass -File tools\live-check.ps1 -File <media-file> -CardTimeoutSeconds 30 -KeepLog
-
-.NOTES
-Runs on Windows PowerShell 5.1+ and PowerShell 7+. No external modules. The app writes
-potflix-debug.log beside its exe; this script locates every run-produced line by the
-line count it records before launch.
-#>
 param(
   [string]$File,
   [string]$Exe,
@@ -64,27 +8,18 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
-# Carries script failures through throw/catch so the finally block below always runs
-# its cleanup before the process exits (a plain exit inside try is not reliable for
-# that on every PowerShell version; a thrown exception is).
 $script:FailPrefix = 'LIVE-CHECK-FAIL: '
 
-# State swept by the cleanup in the finally block.
-$script:AppProc = $null           # the potflix process this run started (or $null)
-$script:PlayerLaunched = $false   # set once PotPlayer has been started by this run
-$script:LogPath = $null           # potflix-debug.log beside the exe
-$script:LogBase = $null           # pre-run log snapshot: Existed, Lines, Length, Hash
+$script:AppProc = $null
+$script:PlayerLaunched = $false
+$script:LogPath = $null
+$script:LogBase = $null
 $script:Evidence = [System.Collections.Generic.List[string]]::new()
 
-# Append one line to the evidence block printed with the verdict.
 function Add-Evidence([string]$Line) {
   $script:Evidence.Add($Line)
 }
 
-# Read the log with a permissive share mode (the app keeps it open for append).
-# Returns every COMPLETE line; an unterminated trailing line may still be mid-write,
-# so it is dropped here and counted on a later poll once its newline has landed.
-# Returns $null when the file cannot be read at this instant (callers retry).
 function Read-CompleteLogLines([string]$Path) {
   try {
     $fs = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
@@ -110,29 +45,24 @@ function Read-CompleteLogLines([string]$Path) {
   return @($parts[0..($n - 1)])
 }
 
-# New log lines starting at $FromIndex (the count of complete lines already consumed).
 function Read-NewLogLines([string]$Path, [int]$FromIndex) {
   $all = Read-CompleteLogLines $Path
   if ($null -eq $all -or $FromIndex -ge $all.Count) { return @() }
   return @($all[$FromIndex..($all.Count - 1)])
 }
 
-# Append the last $Count complete log lines to the evidence block (failure context).
 function Add-LogContext([int]$Count) {
   $all = Read-CompleteLogLines $script:LogPath
   if ($null -eq $all -or $all.Count -eq 0) { return }
   $from = [Math]::Max(0, $all.Count - $Count)
   foreach ($line in @($all[$from..($all.Count - 1)])) { Add-Evidence "log: $line" }
 }
-# True when something already listens on the app's single-instance port - the same
-# check the app relies on (bound listener at 127.0.0.1:17843 = instance running;
-# a refused connection = free).
 function Test-PotflixLockHeld {
   $client = New-Object System.Net.Sockets.TcpClient
   try {
     $iar = $client.BeginConnect('127.0.0.1', 17843, $null, $null)
     if (-not $iar.AsyncWaitHandle.WaitOne(1000)) { return $false }
-    $client.EndConnect($iar)     # throws when the port refuses the connection
+    $client.EndConnect($iar)
     return $true
   } catch {
     return $false
@@ -141,7 +71,6 @@ function Test-PotflixLockHeld {
   }
 }
 
-# Wait (bounded) until no process named $Name exists. Returns $true when gone.
 function Wait-ProcessGoneByName([string]$Name, [int]$TimeoutSeconds) {
   $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
   while ($true) {
@@ -151,17 +80,11 @@ function Wait-ProcessGoneByName([string]$Name, [int]$TimeoutSeconds) {
   }
 }
 
-# Ask PotPlayer to close the way a user would: taskkill /IM WITHOUT /F posts
-# WM_CLOSE (taskkill /F or Stop-Process would terminate it and prove nothing about
-# the real close path). Confirms the process exits within the timeout; never kills.
 function Close-PotPlayerGently([int]$TimeoutSeconds) {
   & taskkill.exe /IM PotPlayerMini64.exe 2>$null | Out-Null
   return (Wait-ProcessGoneByName -Name 'PotPlayerMini64' -TimeoutSeconds $TimeoutSeconds)
 }
 
-# Stop the potflix instance this run started. The app exits gracefully only via its
-# tray menu, which a script cannot drive, so Stop-Process is the pragmatic cleanup
-# for a test process - acceptable here because the check itself is already over.
 function Stop-StartedApp {
   if ($null -eq $script:AppProc) { return }
   $p = $script:AppProc
@@ -178,10 +101,6 @@ function Stop-StartedApp {
   }
 }
 
-# Unless -KeepLog was passed: trim exactly what this run appended to the log, so
-# the file returns to its pre-run state and repeated runs stay attributable.
-# Guarded: only acts when the file's prefix is byte-identical to the pre-run
-# snapshot (append-only writer); otherwise the file is left untouched, loudly.
 function Restore-LogIfUnchanged {
   if ($KeepLog) {
     Write-Host "[live-check] log kept (-KeepLog): $($script:LogPath)"
@@ -226,7 +145,6 @@ function Restore-LogIfUnchanged {
   }
 }
 
-# Fail the check the way the top-level catch understands: message, cleanup, exit 1.
 function Fail([string]$Message) {
   throw ([System.Exception]::new($script:FailPrefix + $Message))
 }
@@ -234,8 +152,6 @@ function Fail([string]$Message) {
 if ($MyInvocation.InvocationName -eq '.') { return }
 
 
-# Windows only. $IsWindows exists on PowerShell 6+; Windows PowerShell 5.1 has no
-# such variable and runs only on Windows anyway.
 if ($null -ne $IsWindows -and -not $IsWindows) {
   Write-Host 'PRECONDITION FAILED: live-check.ps1 runs on Windows only.' -ForegroundColor Red
   exit 2
@@ -246,7 +162,6 @@ if ($CardTimeoutSeconds -lt 1 -or $ClearTimeoutSeconds -lt 1) {
   exit 2
 }
 
-# -Exe defaults to ..\dist\potflix.exe relative to this script.
 $scriptDir = $PSScriptRoot
 if (-not $scriptDir) { $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path }
 if (-not $Exe) { $Exe = Join-Path $scriptDir '..\dist\potflix.exe' }
@@ -269,10 +184,6 @@ if (-not (Test-Path -LiteralPath $File)) {
   exit 2
 }
 
-# The card is pushed to Discord over its IPC pipe; without it the check cannot
-# pass, so say so up front instead of timing out later. This script never starts,
-# stops or restarts Discord. The pipe path is built from parts so no single
-# source line carries the UNC shape.
 $sep = [char]92
 $pipeDir = $sep + 'pipe'
 $pipeServer = $sep + $sep + '.' + $pipeDir
@@ -283,8 +194,6 @@ if (-not (Test-Path -LiteralPath $pipe)) {
   exit 2
 }
 
-# This run owns the player lifetime and closes PotPlayer by image name, so an
-# already-open PotPlayer would both break the check and get closed by mistake.
 $existingPlayers = @(Get-Process -Name PotPlayerMini64 -ErrorAction SilentlyContinue)
 if ($existingPlayers.Count -gt 0) {
   Write-Host "PRECONDITION FAILED: PotPlayerMini64 is already running (pid $($existingPlayers[0].Id))." -ForegroundColor Red
@@ -292,8 +201,6 @@ if ($existingPlayers.Count -gt 0) {
   exit 2
 }
 
-# Same check the app relies on: a listener on 127.0.0.1:17843 means an instance is
-# already running. Never kill it - exit and tell the operator.
 if (Test-PotflixLockHeld) {
   Write-Host 'PRECONDITION FAILED: a Potflix instance already holds the single-instance lock 127.0.0.1:17843.' -ForegroundColor Red
   Write-Host 'Exit Potflix from its tray menu, then rerun; this script never kills a running instance.'
@@ -320,7 +227,7 @@ Write-Host '[live-check] Potflix live end-to-end check: player closed -> card cl
 Write-Host "  app:  $exePath"
 Write-Host "  file: $File"
 
-$scriptExit = 1   # pessimistic; set to 0 only after the whole cycle is verified
+$scriptExit = 1
 try {
   Add-Evidence "run started $(Get-Date -Format 'HH:mm:ss')"
   Add-Evidence "app:  $exePath"
@@ -373,8 +280,6 @@ try {
   }
   $script:PlayerLaunched = $true
 
-  # A player that dies on startup would otherwise only surface as a long card
-  # timeout later; catch the obvious case here.
   $playerProc = $null
   $deadline = (Get-Date).AddSeconds(10)
   while (-not $playerProc -and (Get-Date) -lt $deadline) {
@@ -386,9 +291,6 @@ try {
   }
 
   Write-Host "[live-check] waiting up to ${CardTimeoutSeconds}s for the card push and its Discord ack"
-  # The pushed title is the file's cleaned title; compare alphanumerics only so the
-  # U+0A789 colon and other punctuation cannot break the match, and the unrelated
-  # Idle/Browsing card is rejected.
   $baseNorm = (([System.IO.Path]::GetFileNameWithoutExtension($File)) -replace '[^A-Za-z0-9]', '').ToLowerInvariant()
   $cardLine = $null
   $cardAbs = 0
@@ -516,9 +418,6 @@ try {
     Write-Host "LIVE CHECK FAILED (unexpected error): $msg" -ForegroundColor Red
   }
 } finally {
-  # Cleanup always runs: close PotPlayer if this run started it (same gentle close,
-  # still never a force-kill), stop the app this run started, trim this run's log
-  # lines unless -KeepLog.
   if ($script:PlayerLaunched -and (Get-Process -Name PotPlayerMini64 -ErrorAction SilentlyContinue)) {
     Write-Host '[live-check] cleanup: PotPlayer still running - sending the same gentle close'
     if (-not (Close-PotPlayerGently -TimeoutSeconds 15)) {

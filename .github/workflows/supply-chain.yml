@@ -1,6 +1,5 @@
 name: supply-chain
 
-# Free-tier GitHub-hosted check on a public repository.
 on:
   schedule:
     - cron: "17 19 * * 0"
@@ -8,10 +7,6 @@ on:
 
 permissions:
   contents: read
-  # rustsec/audit-check reports through the API rather than the exit code: a
-  # check run on workflow_dispatch, an issue on the weekly schedule. Without
-  # these the audit completes, finds what it finds, and then fails to publish
-  # that result with "Resource not accessible by integration".
   checks: write
   issues: write
 
@@ -26,10 +21,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      # The action compiles cargo-audit, whose MSRV tracks current stable. Pin
-      # the compiler here instead of inheriting whatever the runner image
-      # happens to ship.
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
       - uses: rustsec/audit-check@69366f33c96575abad1ee0dba8212993eecbe998 # v2.0.0
         with:
           token: ${{ secrets.GITHUB_TOKEN }}

@@ -1,11 +1,5 @@
 name: lock-refresh
 
-# Regenerate JavaScript lockfiles when a manifest or lockfile changes on a
-# same-repository pull request, then push the refreshed lock back to the PR head.
-# Hard guards: never run install scripts, never run cargo update, never write
-# on fork PRs or dependabot PRs, never push to the default branch, never force.
-# Cargo.lock is reconciled with unlocked cargo metadata so cargo adds only what
-# the manifest requires; a dependency that does not resolve still fails the job.
 
 on:
   pull_request:
@@ -29,8 +23,6 @@ concurrency:
 
 jobs:
   refresh-lockfiles:
-    # Same-repo PRs only; dependabot never gets a write token. Manual dispatch
-    # stays available, but the default-branch guard in the job still applies.
     if: >-
       (github.event_name == 'workflow_dispatch' ||
        github.event.pull_request.head.repo.full_name == github.repository)
@@ -165,7 +157,6 @@ jobs:
           HEAD_REF: ${{ steps.lockinfo.outputs.head_ref }}
         run: |
           set -euo pipefail
-          # Stage only lockfiles: JS locks plus Cargo.lock. No manifests, no source.
           mapfile -d '' locks < <(find . -type f \( -name bun.lock -o -name bun.lockb -o -name pnpm-lock.yaml -o -name package-lock.json -o -name Cargo.lock \) -not -path '*/node_modules/*' -not -path '*/target/*' -print0)
           if [ "${#locks[@]}" -gt 0 ]; then
             git add -A -- "${locks[@]}"

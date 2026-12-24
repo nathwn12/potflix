@@ -1,11 +1,6 @@
 Add-Type -AssemblyName System.Drawing
 $ErrorActionPreference = 'Stop'
 
-# Draws the CURRENT Potflix mark from assets/icon.svg: rounded square #E5343F
-# on transparent, white P bowl with the red play notch cut out of it. Geometry
-# only (lines, arcs, triangles scaled from the 512 viewBox) -- no fonts, no
-# dark background rect, so the output cannot drift with installed fonts.
-# Play/pause/stop keep the same #E5343F tile with a white transport glyph.
 
 function Add-RoundRect($gp, $x, $y, $w, $h, $r) {
   $d = $r * 2
@@ -25,15 +20,12 @@ function New-Icon($size, $path, $kind) {
   $red = New-Object System.Drawing.SolidBrush([System.Drawing.ColorTranslator]::FromHtml('#E5343F'))
   $white = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::White)
 
-  # Base tile: assets/icon.svg rect x=40 y=40 w=432 h=432 rx=96.
   $tile = New-Object System.Drawing.Drawing2D.GraphicsPath
   Add-RoundRect $tile (40*$k) (40*$k) (432*$k) (432*$k) (96*$k)
   $g.FillPath($red, $tile)
   $tile.Dispose()
 
   if ($kind -eq 'logo') {
-    # P bowl: M159 386 V126 H288 A65 65 0 0 1 288 256 H223 V386 Z.
-    # GDI+ AddArc takes the ellipse BOUNDING BOX, not an SVG endpoint; the SVG's `A65 65 0 0 1 288 256` is a r=65 semicircle centred at (288,191), so its box starts at 288-65=223 and its right edge is 353 (the 288 in the SVG is the arc's start x, not the box). Do not change 223 back to 288.
     $p = New-Object System.Drawing.Drawing2D.GraphicsPath
     $p.AddLine(159*$k, 386*$k, 159*$k, 126*$k)
     $p.AddLine(159*$k, 126*$k, 288*$k, 126*$k)
@@ -43,7 +35,6 @@ function New-Icon($size, $path, $kind) {
     $p.CloseFigure()
     $g.FillPath($white, $p)
     $p.Dispose()
-    # Play notch: M246.4 149.4 L246.4 232.6 L329.6 191 Z.
     $notch = [System.Drawing.PointF[]]@(
       [System.Drawing.PointF]::new([float](246.4*$k), [float](149.4*$k)),
       [System.Drawing.PointF]::new([float](246.4*$k), [float](232.6*$k)),
@@ -51,7 +42,6 @@ function New-Icon($size, $path, $kind) {
     )
     $g.FillPolygon($red, $notch)
     $g.Flush()
-    # Centring guard: alpha bbox (tile) vs white-ink bbox (mark); LockBits + Marshal.Copy 32bppArgb so 1024 is fast; alpha>8 is ink, RGB all >230 is white.
     $rect = New-Object System.Drawing.Rectangle(0, 0, $bmp.Width, $bmp.Height)
     $ldata = $bmp.LockBits($rect, [System.Drawing.Imaging.ImageLockMode]::ReadOnly, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
     try {

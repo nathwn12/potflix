@@ -915,8 +915,6 @@ pub fn compute_settings_layout_with_presets(
     push_row(&mut l, BTN_ADD, "Add folder".into(), BTN_OUTLINE, &mut y);
     push_row(&mut l, BTN_SCAN, "Scan now".into(), BTN_OUTLINE, &mut y);
     {
-        // Scan speed: one segmented row, three equal segments, laid out
-        // in the visible flow (no scroll trap) like the Theme row.
         let band_top = y;
         let band_h = sc(48);
         let seg_h = sc(BTN_H);
@@ -1781,8 +1779,6 @@ pub fn compute_card_narrow(
     l.stage = panel;
     let foot = status_top.min(panel.bottom);
     let apply_top = foot - sc(SP_2) - sc(32) - sc(SP_1) - sc(BTN_H);
-    // The advanced-match row lives in the reserved slot above Apply, but
-    // only after a selection (DESIGN-UNLOCK D2); at rest there is none.
     let show_advanced_match = state.playing && state.has_selection && !state.advanced;
     let results_bottom = if show_advanced_match {
         apply_top - sc(SP_1) - sc(32) - sc(SP_1)
@@ -1835,9 +1831,6 @@ pub fn compute_card_narrow(
             rc: search_rc,
         },
     ];
-    // No second match affordance at rest (DESIGN-UNLOCK D2): the one search
-    // flow owns matching; the advanced-match button appears inside the
-    // results list after a selection, and the tray entry opens the dialog.
     if show_advanced_match {
         let adv_top = apply_top - sc(SP_1) - sc(32);
         l.btns.push(UiButton {
@@ -9024,9 +9017,6 @@ impl UiState {
             let mut order =
                 card_focus_order_for(state.advanced, state.has_selection, state.can_apply);
             if !state.has_selection {
-                // At rest there is no Fix match button (one search flow);
-                // it joins the tab order only as the in-results advanced
-                // match action after a selection.
                 order.retain(|&id| id != BTN_FIX_MATCH);
             }
             order
@@ -12072,9 +12062,6 @@ fn paint_narrow_settings(hdc: Gdi::HDC, rc: Rect, dpi: i32, st: &UiState, l: &Se
         let _ = theme_done;
     }
     if let Some(first) = l.btns.iter().find(|b| b.id == BTN_SCAN_GENTLE) {
-        // Painted band matches the laid-out 48px row (segments sit 6px
-        // below its top); extending from the segment top would eat into
-        // the Clear metadata row below.
         let top = first.rc.top - sc(6);
         let band = Rect {
             left: l.scan_title.left,
@@ -22396,8 +22383,6 @@ mod tests {
 
     #[test]
     fn media_folder_controls_are_in_settings_library_at_rest() {
-        // UI-wave contract: Library folders rows are visible in Settings
-        // without scrolling (Add folder / Scan now in the LIBRARY section).
         let st = settings_click_state();
         let l = st.layout_settings_for(MAIN_CLIENT_W, MAIN_CLIENT_H, 96);
         for id in [BTN_ADD, BTN_SCAN] {
@@ -22552,8 +22537,6 @@ mod tests {
 
     #[test]
     fn settings_scan_segments_are_visible_and_tab_reachable() {
-        // UI-wave contract: Scan speed is a visible segmented row in
-        // Settings at rest (no hidden scroll trap in the snapshot frame).
         let st = settings_click_state();
         let l = st.layout_settings_for(MAIN_CLIENT_W, MAIN_CLIENT_H, 96);
         for id in [BTN_SCAN_GENTLE, BTN_SCAN_BALANCED, BTN_SCAN_TURBO] {

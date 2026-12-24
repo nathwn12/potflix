@@ -1,6 +1,3 @@
-# `potflix-win` -- the Win32 surface split out of the Go root package:
-# `go\win32.go`, `go\tray.go`, `go\window.go`, `go\instance.go`,
-# `go\settings_sections.go`.
 
 [package]
 name = "potflix-win"
@@ -9,14 +6,6 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-# `Win32_UI_Input_KeyboardAndMouse`, `Win32_UI_Shell_Common` and
-# `Win32_UI_Controls_Dialogs` are additive to the workspace feature set:
-# `go\win32.go` declares `EnableWindow`, `TrackMouseEvent` (win32.go:149,278),
-# the folder picker `SHBrowseForFolderW`/`SHGetPathFromIDListW`
-# (win32.go:153-154), and `go\settings_sections.go` the Save-As/Open
-# `GetSaveFileNameW`/`GetOpenFileNameW` (settings_sections.go:292-293).
-# Features are additive, so this enables bindings for this crate only -- no
-# version, no other crate affected.
 windows-sys = { workspace = true, features = [
     "Win32_Graphics_Dwm",
     "Win32_Graphics_GdiPlus",
@@ -35,11 +24,6 @@ metadata = { path = "../metadata" }
 metadata-http = { path = "../metadata-http" }
 presence = { path = "../presence" }
 repair = { path = "../repair" }
-# The "Fix match" picker's two in-repo edges (intra-workspace path deps, no
-# external crate): `metadata-core` for the resolver's own filename parse
-# (`parse_raw`, so the name field starts from the same cleaned title the
-# resolver and the card path use) and `titleclean` for that path's cleaning
-# pass as the fallback when the parse declines a title.
 metadata-core = { path = "../metadata-core" }
 titleclean = { path = "../titleclean" }
 

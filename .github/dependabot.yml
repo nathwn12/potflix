@@ -1,5 +1,4 @@
 version: 2
-# Free on a public repository.
 updates:
   - package-ecosystem: "cargo"
     directory: "/rust"

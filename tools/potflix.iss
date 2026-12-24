@@ -1,8 +1,3 @@
-; Potflix installer (Inno Setup 6).
-;
-; Relative Source/Output paths resolve against this file's own directory
-; (`tools\`), hence the `..\` prefixes. Keep ArchitecturesAllowed /
-; ArchitecturesInstallIn64BitMode unset: minimal and version-proof.
 
 #define MyAppName "Potflix"
 #ifndef MyAppVersion

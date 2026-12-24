@@ -1,27 +1,3 @@
-# Potflix (Rust) -- Phase 0 workspace skeleton.
-#
-# Mirrors the Go module `potflix` in `..\go` (package layout: `go\README.md`).
-# Every direct dependency is PINNED to an exact version; `Cargo.lock` is
-# committed (never gitignored) and `--locked` is the build norm.
-#
-# Dependency policy (deliberate, do not relax without a recorded decision):
-#   * windows-sys -- raw Win32 FFI. The Rust equivalent of Go's
-#     syscall.NewLazyDLL / NewLazyProc. Feature-gated bindings, no C toolchain.
-#   * serde + serde_json -- provider JSON and the on-disk config/bundle formats.
-#   * ureq with `native-tls` (SChannel on Windows) -- HTTPS for the five keyless
-#     metadata providers (TVmaze, AniList, Jikan, iTunes, Wikipedia). OS-native
-#     TLS, so no C toolchain and no OpenSSL. rustls/ring is deliberately NOT in
-#     the graph.
-#   * NO Unicode / word-segmentation crate. `titleclean` must reproduce the
-#     JDK-11 tables exactly and ports that data verbatim from
-#     `go\internal\titleclean`, so no third-party Unicode tables may enter the
-#     dependency graph.
-#   * CRC32 for the crash-safe store is hand-rolled (table-driven IEEE), not a
-#     crate.
-#
-# Layout: one member crate per Go package under `crates\` -- a 1:1 map of
-# `go\internal\*` plus the split-up Go root package. Each crate owns its own
-# `src\lib.rs` and declares its own edges; versions live once, here.
 
 [workspace]
 members = ["crates/*"]
@@ -36,8 +12,6 @@ incremental = false
 opt-level = 3
 
 [workspace.package]
-# Single version cell: stamped into the exe VERSIONINFO (APP_VERSION) and read
-# back from it by tools\make-installer.ps1 to name Potflix-Setup-<version>.exe.
 version = "1.5.0"
 edition = "2024"
 rust-version = "1.99"

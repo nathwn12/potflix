@@ -1,5 +1,3 @@
-# `library` -- the Go package `go\internal\library`. Owns `[[bin]] metawarm`
-# (`go\cmd\metawarm`).
 
 [package]
 name = "library"
