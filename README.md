@@ -13,18 +13,7 @@
   <a href="https://github.com/nathwn12/potflix/actions/workflows/ci.yml"><img src="https://github.com/nathwn12/potflix/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
 </p>
 
-<p align="center">
-  <a href="#quick-start">Quick Start</a> ·
-  <a href="#why-potflix">Why Potflix</a> ·
-  <a href="#features">Features</a> ·
-  <a href="#install">Install</a> ·
-  <a href="#configure-it">Configure</a> ·
-  <a href="#requirements">Requirements</a> ·
-  <a href="#development">Development</a> ·
-  <a href="#data-sources-and-attribution">Data Sources</a> ·
-  <a href="#troubleshooting">Troubleshooting</a> ·
-  <a href="#license">License</a>
-</p>
+<p align="center"><a href="#quick-start">Quick Start</a> · <a href="#why-potflix">Why Potflix</a> · <a href="#features">Features</a> · <a href="#install">Install</a> · <a href="#configure-it">Configure</a> · <a href="#requirements">Requirements</a> · <a href="#development">Development</a> · <a href="#data-sources-and-attribution">Data Sources</a> · <a href="#troubleshooting">Troubleshooting</a> · <a href="#license">License</a></p>
 
 <p align="center">
   <img src="assets/screenshot-card.png" width="462" alt="Potflix card for Dune: Part Two (2024), a film whose header shows the year, kind, and runtime, with a search field and results below and the full version label in the status bar" />
