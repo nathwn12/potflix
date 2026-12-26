@@ -57,7 +57,15 @@ fn cap_synopsis_caps_at_a_sentence_or_word_boundary() {
         !got.ends_with("wor") && !got.ends_with('w'),
         "capSynopsis cut mid-word: {got:?}"
     );
-    assert!(got.ends_with("word"), "capSynopsis word boundary = {got:?}");
+    assert_eq!(
+        got.chars().last(),
+        Some('\u{2026}'),
+        "a cut that is not a whole sentence is signalled: {got:?}"
+    );
+    assert!(
+        got.trim_end_matches('\u{2026}').ends_with("word"),
+        "capSynopsis word boundary = {got:?}"
+    );
 
     let sentences = format!(
         "First sentence ends here. {}",
@@ -77,7 +85,11 @@ fn cap_synopsis_caps_at_a_sentence_or_word_boundary() {
         "capSynopsis emoji units = {}",
         got.encode_utf16().count()
     );
-    assert_eq!(got, "\u{1F600}".repeat(MAX_SYNOPSIS_UNITS / 2));
+    assert_eq!(
+        got,
+        format!("{}…", "\u{1F600}".repeat(MAX_SYNOPSIS_UNITS / 2 - 1)),
+        "a spaceless cut stays inside the cap and is signalled"
+    );
 }
 
 #[test]

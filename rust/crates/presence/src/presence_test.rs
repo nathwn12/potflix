@@ -942,7 +942,10 @@ fn build_activity_resolved_rich() {
         "default state must not carry the synopsis: {:?}",
         got.state
     );
-    assert_eq!(got.large_text, "", "no synopsis on the Discord wire");
+    assert_eq!(
+        got.large_text, "A brave synopsis",
+        "the poster hover tooltip carries the note"
+    );
 
     let got = build_activity_resolved(
         MOVIE_RAW,
@@ -957,10 +960,13 @@ fn build_activity_resolved_rich() {
     assert_eq!(got.name, "Movie", "header");
     assert_eq!(got.details, "", "details would repeat the header");
     assert_eq!(
-        got.state, "Just a synopsis",
-        "a movie with no runtime facts still leads with the note"
+        got.state, "",
+        "a movie default state never carries the note"
     );
-    assert_eq!(got.large_text, "", "no synopsis on the Discord wire");
+    assert_eq!(
+        got.large_text, "Just a synopsis",
+        "the note rides the poster hover tooltip"
+    );
 
     let got = build_activity_resolved(TV_TAG_ONLY_RAW, Some(&run_act), &Resolved::default());
     assert_eq!(got.name, "Show", "header");
@@ -981,19 +987,20 @@ fn build_activity_resolved_rich() {
     assert_eq!(got.name, "Movie", "header");
     assert_eq!(got.details, "", "details blanks");
     assert_eq!(
-        got.state.trim_end_matches('…').len(),
-        71,
-        "an over-long note is cut to the state budget, not dropped: {:?}",
+        got.state, "",
+        "a movie default state never carries the note: {:?}",
         got.state
     );
     assert!(
-        java_units(&got.state) <= STATE_SYNOPSIS_BUDGET,
-        "state length {} exceeds {STATE_SYNOPSIS_BUDGET}",
-        java_units(&got.state)
+        got.large_text.ends_with('…'),
+        "an over-long note is cut on the tooltip, not dropped: {:?}",
+        got.large_text
     );
-    assert_eq!(
-        got.large_text, "",
-        "no synopsis snippet on the Discord wire"
+    let n = java_units(&got.large_text);
+    assert!(
+        n <= 128,
+        "tooltip length {n} exceeds 128: {:?}",
+        got.large_text
     );
 }
 
@@ -1228,7 +1235,22 @@ fn movie_synopsis_preset_puts_the_note_on_the_state_line() {
         "an over-long note is cut, never dropped: {:?}",
         card.state
     );
-    assert_eq!(card.large_text, "", "no synopsis on the Discord wire");
+    assert!(
+        card.large_text.starts_with("A lost cameraman"),
+        "the poster hover tooltip carries the note: {:?}",
+        card.large_text
+    );
+    assert!(
+        card.large_text.ends_with('…'),
+        "an over-long note is cut on the tooltip: {:?}",
+        card.large_text
+    );
+    let n = java_units(&card.large_text);
+    assert!(
+        n <= 128,
+        "tooltip length {n} exceeds 128: {:?}",
+        card.large_text
+    );
     let short = compose_card(
         MOVIE_RAW,
         Some(&run_act),
@@ -1247,10 +1269,14 @@ fn movie_synopsis_preset_puts_the_note_on_the_state_line() {
         short.state, "Six minutes of tape survived. \u{b7} 111 min",
         "a note that fits whole keeps the runtime behind it"
     );
+    assert_eq!(
+        short.large_text, "Six minutes of tape survived.",
+        "the tooltip carries the whole note"
+    );
 }
 
 #[test]
-fn movie_default_preset_is_runtime_only_when_the_synopsis_field_is_off() {
+fn movie_default_preset_is_compact_metadata_when_the_synopsis_field_is_off() {
     const MOVIE_RAW: &str = "Backrooms.2026.1080p.mkv - PotPlayer";
     let run_act = Action {
         running: true,
@@ -1276,8 +1302,8 @@ fn movie_default_preset_is_runtime_only_when_the_synopsis_field_is_off() {
         let card = compose_card_scoped(MOVIE_RAW, Some(&run_act), &res, true, &spec, false);
         assert_eq!(
             (card.details.as_str(), card.state.as_str()),
-            ("", "111 min"),
-            "preset {preset}: with the field off the movie is title + runtime only"
+            ("", "Horror \u{b7} 111 min"),
+            "preset {preset}: with the field off the movie is compact metadata only"
         );
         assert!(
             !card.state.contains("cameraman"),
@@ -1285,6 +1311,16 @@ fn movie_default_preset_is_runtime_only_when_the_synopsis_field_is_off() {
             card.state
         );
         assert_eq!(card.large_text, "", "preset {preset}: no tooltip");
+        let on = compose_card_scoped(MOVIE_RAW, Some(&run_act), &res, true, &spec, true);
+        assert_eq!(
+            (on.details.as_str(), on.state.as_str()),
+            ("", "Horror \u{b7} 111 min"),
+            "preset {preset}: the default state stays compact metadata with the field on"
+        );
+        assert_eq!(
+            on.large_text, "A lost cameraman wanders an endless office.",
+            "preset {preset}: the note rides the poster hover tooltip"
+        );
     }
     let paused = Action {
         paused: true,
@@ -1294,7 +1330,7 @@ fn movie_default_preset_is_runtime_only_when_the_synopsis_field_is_off() {
     let card = compose_card_scoped(MOVIE_RAW, Some(&paused), &res, true, &default_spec(), false);
     assert_eq!(
         card.state,
-        format!("111 min{PAUSED_MARKER}"),
+        format!("Horror \u{b7} 111 min{PAUSED_MARKER}"),
         "the paused marker rides the default ladder"
     );
     assert!(!card.has_start, "a paused card carries no timer");
@@ -1308,7 +1344,7 @@ fn default_spec() -> CardSpec {
 }
 
 #[test]
-fn movie_default_preset_leads_with_the_note_when_the_field_is_on() {
+fn movie_default_preset_keeps_the_note_off_the_state_line() {
     const MOVIE_RAW: &str = "Dragon.Ball.Movie.1990.1080p.mkv - PotPlayer";
     let run_act = Action {
         running: true,
@@ -1332,21 +1368,20 @@ fn movie_default_preset_leads_with_the_note_when_the_field_is_on() {
     );
     assert_eq!(got.details, "", "movie details stay empty");
     assert_eq!(
-        got.state, "Years after the battle with Earth's greatest enemy, Majin Buu…",
-        "default preset leads with the cut note and no tail"
-    );
-    assert!(
-        !got.state.contains(" · "),
-        "a cut note never leaves a genres/runtime tail: {:?}",
+        got.state, "",
+        "the default preset never puts the note on the state line: {:?}",
         got.state
     );
-    let n = java_units(&got.state);
-    assert!(
-        n <= STATE_SYNOPSIS_BUDGET,
-        "state length {n} exceeds {STATE_SYNOPSIS_BUDGET}: {:?}",
-        got.state
+    assert_eq!(
+        got.large_text, syn,
+        "the whole note rides the poster hover tooltip"
     );
-    assert_eq!(got.large_text, "", "no synopsis on the Discord wire");
+    let n = java_units(&got.large_text);
+    assert!(
+        n <= 128,
+        "tooltip length {n} exceeds 128: {:?}",
+        got.large_text
+    );
 }
 
 #[test]
@@ -1380,24 +1415,41 @@ fn movie_description_field_toggles_the_triple_off_on_absent() {
             state: preset.to_string(),
         };
         let on = compose_card_scoped(MOVIE_RAW, Some(&run_act), &res, true, &spec, true);
+        let want_on = if preset == CARD_STATE_SYNOPSIS {
+            "A lost cameraman wanders an endless office that no floor plan admits…"
+        } else {
+            "Horror \u{b7} 111 min"
+        };
         assert_eq!(
-            on.state, "A lost cameraman wanders an endless office that no floor plan admits…",
-            "preset {preset}: on leads with the cut note"
+            on.state, want_on,
+            "preset {preset}: only the synopsis preset puts the note on the state line"
         );
-        let n = java_units(&on.state);
         assert!(
-            n <= STATE_SYNOPSIS_BUDGET,
-            "preset {preset}: state length {n} exceeds {STATE_SYNOPSIS_BUDGET}"
+            on.large_text.starts_with("A lost cameraman"),
+            "preset {preset}: the hint carries the note head: {:?}",
+            on.large_text
         );
+        assert!(
+            on.large_text.ends_with('…'),
+            "preset {preset}: an over-long note is cut on the hint: {:?}",
+            on.large_text
+        );
+        let n = java_units(&on.large_text);
+        assert!(n <= 128, "preset {preset}: hint length {n} exceeds 128");
         let off = compose_card_scoped(MOVIE_RAW, Some(&run_act), &res, true, &spec, false);
+        let want_off = if preset == CARD_STATE_SYNOPSIS {
+            "111 min"
+        } else {
+            "Horror \u{b7} 111 min"
+        };
         assert_eq!(
             (
                 off.details.as_str(),
                 off.state.as_str(),
                 off.large_text.as_str()
             ),
-            ("", "111 min", ""),
-            "preset {preset}: off is runtime only with no note anywhere"
+            ("", want_off, ""),
+            "preset {preset}: off drops the note everywhere, keeping only metadata"
         );
         assert!(
             !off.state.contains("cameraman"),
@@ -1407,13 +1459,23 @@ fn movie_description_field_toggles_the_triple_off_on_absent() {
         let paused = compose_card_scoped(MOVIE_RAW, Some(&paused_act), &res, true, &spec, true);
         assert!(
             paused.state.ends_with(PAUSED_MARKER),
-            "preset {preset}: the paused marker rides the note: {:?}",
+            "preset {preset}: the paused marker rides the state: {:?}",
+            paused.state
+        );
+        let want_paused_head = if preset == CARD_STATE_SYNOPSIS {
+            "A lost cameraman"
+        } else {
+            "Horror \u{b7} 111 min"
+        };
+        assert!(
+            paused.state.starts_with(want_paused_head),
+            "preset {preset}: the paused state keeps the same head: {:?}",
             paused.state
         );
         assert!(
-            paused.state.starts_with("A lost cameraman"),
-            "preset {preset}: the paused line keeps the note head: {:?}",
-            paused.state
+            paused.large_text.starts_with("A lost cameraman"),
+            "preset {preset}: the paused hint keeps the note head: {:?}",
+            paused.large_text
         );
         let absent = compose_card_scoped(
             MOVIE_RAW,
@@ -1494,7 +1556,10 @@ fn series_synopsis_preset_is_gated_by_the_description_field() {
         "no description text reaches the state line: {:?}",
         off.state
     );
-    assert_eq!(off.large_text, "", "the hover slot stays empty");
+    assert_eq!(
+        off.large_text, "",
+        "with the field off the hover slot stays empty"
+    );
     let on = compose_card_scoped(TV_RAW, Some(&run_act), &res, false, &spec, true);
     assert_eq!(
         on.state, "S02E04 - Allsafe is controlled and the Dark Army waits for the signal",
@@ -1540,7 +1605,10 @@ fn series_default_state_is_code_plus_episode() {
         crate::STATE_BUDGET,
         got.state
     );
-    assert_eq!(got.large_text, "", "no synopsis on the Discord wire");
+    assert_eq!(
+        got.large_text, syn,
+        "the poster hover tooltip carries the episode note"
+    );
     assert_eq!(
         got.details, "",
         "details blanks: the header carries the series title"
@@ -1579,14 +1647,34 @@ fn media_rpc_contract_movie_and_episode() {
     assert_eq!(movie.type_, "PLAYING", "activity kind marker");
     assert_eq!(movie.name, "Dune: Part Two", "header is the movie title");
     assert_eq!(movie.details, "", "movie details stay empty");
-    assert!(
-        movie
-            .state
-            .starts_with("A retired operative living quietly"),
-        "the default preset leads with the description: {:?}",
+    assert_eq!(
+        movie.state, "Sci-Fi, Adventure \u{b7} 2h 46m",
+        "the default preset stays compact metadata, never the note: {:?}",
         movie.state
     );
-    assert_eq!(movie.large_text, "", "Discord hover slot stays empty");
+    assert!(
+        !movie.state.contains("retired operative"),
+        "no note word reaches a movie state line: {:?}",
+        movie.state
+    );
+    assert!(
+        movie
+            .large_text
+            .starts_with("A retired operative living quietly"),
+        "the note rides the poster hover tooltip: {:?}",
+        movie.large_text
+    );
+    assert!(
+        movie.large_text.ends_with('…'),
+        "a note over the tooltip budget is cut: {:?}",
+        movie.large_text
+    );
+    let n = java_units(&movie.large_text);
+    assert!(
+        n <= 128,
+        "tooltip length {n} exceeds 128: {:?}",
+        movie.large_text
+    );
     assert_eq!(movie.large_image, ART, "movie poster");
     assert_eq!(movie.small_image, "", "no status asset");
     assert_eq!(movie.small_text, "", "no status text");
@@ -1618,15 +1706,28 @@ fn media_rpc_contract_movie_and_episode() {
         !episode.details.contains("Problem Dog") && !episode.state.contains("retired operative"),
         "episode identity is split correctly"
     );
-    assert_eq!(
-        episode.large_text, "",
-        "episode prose must not ride: {:?}",
+    assert!(
+        episode
+            .large_text
+            .starts_with("A retired operative living quietly"),
+        "the episode note rides the poster hover tooltip: {:?}",
+        episode.large_text
+    );
+    assert!(
+        episode.large_text.ends_with('…'),
+        "a note over the tooltip budget is cut: {:?}",
+        episode.large_text
+    );
+    let n = java_units(&episode.large_text);
+    assert!(
+        n <= 128,
+        "tooltip length {n} exceeds 128: {:?}",
         episode.large_text
     );
 }
 
 #[test]
-fn movie_tooltip_stays_empty_even_for_an_overlong_synopsis() {
+fn movie_tooltip_carries_the_note_trimmed_to_the_budget() {
     const MOVIE_RAW: &str = "Movie.mkv - PotPlayer";
     let run_act = Action {
         running: true,
@@ -1649,27 +1750,33 @@ fn movie_tooltip_stays_empty_even_for_an_overlong_synopsis() {
         },
     );
     assert_eq!(got.details, "", "movie details stay empty");
-    assert!(
-        got.state
-            .starts_with("Ready Player One is a 2018 American science fiction"),
-        "no runtime facts, so the description owns the line: {:?}",
-        got.state
-    );
-    let n = java_units(&got.state);
-    assert!(
-        n <= STATE_SYNOPSIS_BUDGET,
-        "state length {n} exceeds {STATE_SYNOPSIS_BUDGET}: {:?}",
+    assert_eq!(
+        got.state, "",
+        "a movie default state never carries the note: {:?}",
         got.state
     );
     assert_eq!(got.name, "Ready Player One", "header is the movie title");
-    assert_eq!(
-        got.large_text, "",
-        "no synopsis snippet in Discord's hover slot"
+    assert!(
+        got.large_text
+            .starts_with("Ready Player One is a 2018 American science fiction"),
+        "the hover tooltip carries the note: {:?}",
+        got.large_text
+    );
+    assert!(
+        got.large_text.ends_with('…'),
+        "a note over the tooltip budget is cut: {:?}",
+        got.large_text
+    );
+    let n = java_units(&got.large_text);
+    assert!(
+        n <= 128,
+        "tooltip length {n} exceeds 128: {:?}",
+        got.large_text
     );
 }
 
 #[test]
-fn build_activity_resolved_movie_has_empty_details_and_no_tooltip() {
+fn build_activity_resolved_movie_keeps_the_note_on_the_poster_hint() {
     const MOVIE_RAW: &str = "Dune.Part.Two.2024.1080p.mkv - PotPlayer";
     let run_act = Action {
         running: true,
@@ -1691,7 +1798,7 @@ fn build_activity_resolved_movie_has_empty_details_and_no_tooltip() {
     );
     assert_eq!(got.details, "", "movie details stay empty");
     assert_eq!(got.state, "", "state");
-    assert_eq!(got.large_text, "", "large_text");
+    assert_eq!(got.large_text, "", "no synopsis means no tooltip");
     assert_eq!(got.name, "Dune: Part Two", "header is the movie title");
 
     let got = build_activity_resolved(
@@ -1706,7 +1813,7 @@ fn build_activity_resolved_movie_has_empty_details_and_no_tooltip() {
     assert_eq!(got.name, "Dune: Part Two", "header");
     assert_eq!(got.details, "", "details would repeat the header");
     assert_eq!(got.state, "", "state");
-    assert_eq!(got.large_text, "", "large_text");
+    assert_eq!(got.large_text, "", "no synopsis means no tooltip");
 
     let got = build_activity_resolved(
         MOVIE_RAW,
@@ -1724,10 +1831,18 @@ fn build_activity_resolved_movie_has_empty_details_and_no_tooltip() {
     );
     assert_eq!(got.details, "", "movie details stay empty");
     assert_eq!(
-        got.state, "Paul unites the Fremen · Sci-Fi · 2h 46m",
-        "the note leads, then genres then runtime"
+        got.state, "Sci-Fi · 2h 46m",
+        "the default state is compact metadata, never the note"
     );
-    assert_eq!(got.large_text, "", "no synopsis on the Discord wire");
+    assert!(
+        !got.state.contains("Paul"),
+        "no note word reaches a movie state line: {:?}",
+        got.state
+    );
+    assert_eq!(
+        got.large_text, "Paul unites the Fremen",
+        "the note rides the poster hover tooltip"
+    );
 
     let got = build_activity_resolved(
         MOVIE_RAW,
@@ -1744,10 +1859,13 @@ fn build_activity_resolved_movie_has_empty_details_and_no_tooltip() {
     assert_eq!(got.name, "Dune", "header");
     assert_eq!(got.details, "", "details would repeat the header");
     assert_eq!(
-        got.state, "A quest · 2h 19m",
-        "a whole note keeps the runtime tail"
+        got.state, "2h 19m",
+        "the runtime alone is the whole default metadata"
     );
-    assert_eq!(got.large_text, "", "no synopsis on the Discord wire");
+    assert_eq!(
+        got.large_text, "A quest",
+        "the whole note rides the poster hover tooltip"
+    );
 
     let syn = format!("{}finale", "epic ".repeat(40));
     let got = build_activity_resolved(
@@ -1765,22 +1883,26 @@ fn build_activity_resolved_movie_has_empty_details_and_no_tooltip() {
     );
     assert_eq!(got.name, "Dune", "header");
     assert_eq!(got.details, "", "movie details stay empty");
-    assert!(
-        got.state.starts_with("epic epic epic"),
-        "an over-long note is cut onto the line, not replaced by the runtime: {:?}",
+    assert_eq!(
+        got.state, "Adventure · 2h 46m",
+        "the runtime metadata never yields to an over-long note: {:?}",
         got.state
     );
     assert!(
-        !got.state.contains(" · "),
-        "a cut note carries no genres/runtime tail: {:?}",
-        got.state
+        got.large_text.starts_with("epic epic epic"),
+        "an over-long note is cut on the tooltip: {:?}",
+        got.large_text
     );
-    assert_eq!(got.large_text, "", "no synopsis snippet on the wire");
-    let n = java_units(&got.state);
     assert!(
-        n <= STATE_SYNOPSIS_BUDGET,
-        "state length {n} exceeds {STATE_SYNOPSIS_BUDGET}: {:?}",
-        got.state
+        got.large_text.ends_with('…'),
+        "a note over the tooltip budget ends with the ellipsis: {:?}",
+        got.large_text
+    );
+    let n = java_units(&got.large_text);
+    assert!(
+        n <= 128,
+        "tooltip length {n} exceeds 128: {:?}",
+        got.large_text
     );
 
     let got = build_activity_resolved(
@@ -1802,18 +1924,17 @@ fn build_activity_resolved_movie_has_empty_details_and_no_tooltip() {
     );
     assert_eq!(
         got.state,
-        format!("Paul unites the Fremen \u{b7} Sci-Fi \u{b7} 2h 46m{PAUSED_MARKER}"),
-        "paused state keeps the note, the tail and the marker"
+        format!("Sci-Fi \u{b7} 2h 46m{PAUSED_MARKER}"),
+        "paused state keeps the metadata and the marker, never the note"
     );
-    assert!(
-        got.state.ends_with(PAUSED_MARKER),
-        "paused state = {:?}, want suffix {PAUSED_MARKER:?}",
-        got.state
+    assert_eq!(
+        got.large_text, "Paul unites the Fremen",
+        "the paused card still carries the note on the poster hint"
     );
     let n = java_units(&got.state);
     assert!(
-        n <= STATE_SYNOPSIS_BUDGET,
-        "paused state length {n} exceeds {STATE_SYNOPSIS_BUDGET}: {:?}",
+        n <= 128,
+        "paused state length {n} exceeds 128: {:?}",
         got.state
     );
 
@@ -1864,8 +1985,8 @@ fn build_activity_resolved_series_state() {
         got.state
     );
     assert_eq!(
-        got.large_text, "",
-        "episode-pinned prose never rides the tooltip: {:?}",
+        got.large_text, "A brave new world unfolds",
+        "the episode note rides the tooltip: {:?}",
         got.large_text
     );
 }
@@ -2294,7 +2415,7 @@ fn synopsis_state_budget_72() {
 }
 
 #[test]
-fn synopsis_state_trims_series_and_wire_tooltip_is_empty() {
+fn synopsis_state_trims_series_and_the_hint_is_capped() {
     const TV_RAW: &str = "Show.S01E02.Pilot.1080p.mkv - PotPlayer";
     const MOVIE_RAW: &str = "Movie.mkv - PotPlayer";
     let run_act = Action {
@@ -2359,8 +2480,8 @@ fn synopsis_state_trims_series_and_wire_tooltip_is_empty() {
             act.large_text
         );
         assert_eq!(
-            act.large_text, "",
-            "{name}: Discord hover slot is always empty"
+            act.large_text, *syn,
+            "{name}: a note inside the tooltip budget rides whole"
         );
         if name.starts_with("movie") {
             assert_eq!(
@@ -2389,6 +2510,11 @@ fn synopsis_state_trims_series_and_wire_tooltip_is_empty() {
             "{name}: series state stays inside the synopsis budget: {:?}",
             act.state
         );
+        assert!(
+            act.state.starts_with("S1 E2"),
+            "{name}: the series state keeps the code: {:?}",
+            act.state
+        );
     }
     let over_syn = "s".repeat(200);
     let over = compose(
@@ -2407,8 +2533,15 @@ fn synopsis_state_trims_series_and_wire_tooltip_is_empty() {
         "over-cap: state length {n} exceeds {STATE_SYNOPSIS_BUDGET}"
     );
     assert_eq!(
-        over.large_text, "",
-        "over-cap: Discord hover slot stays empty"
+        over.large_text,
+        format!("{}\u{2026}", "s".repeat(127)),
+        "over-cap: the tooltip is cut to the budget"
+    );
+    let n = java_units(&over.large_text);
+    assert!(
+        n <= 128,
+        "over-cap: tooltip length {n} exceeds 128: {:?}",
+        over.large_text
     );
     assert_eq!(
         over.name, "Over Film",
@@ -2450,7 +2583,10 @@ fn wire_hover_slot_never_duplicates_the_header() {
         "large_text {:?} duplicates name; want the synopsis",
         got.large_text
     );
-    assert_eq!(got.large_text, "", "no synopsis on the Discord wire");
+    assert_eq!(
+        got.large_text, "A brave synopsis",
+        "the poster hover tooltip carries the note"
+    );
 }
 
 #[test]
@@ -2913,7 +3049,10 @@ fn absolute_special_and_movie_code_shapes() {
         },
     );
     assert_eq!(got.details, "", "movie details stay empty");
-    assert_eq!(got.state, "2h 46m", "movie state ignores the code");
+    assert_eq!(
+        got.state, "Sci-Fi \u{b7} 2h 46m",
+        "movie state is genres and runtime, ignoring the code"
+    );
     assert_eq!(got.large_text, "", "movie tooltip empty without a synopsis");
 }
 
@@ -2943,7 +3082,10 @@ fn series_default_state_carries_code_plus_title() {
     assert_eq!(got.name, "Death Note", "header");
     assert_eq!(got.details, "", "details blanks");
     assert_eq!(got.state, "S01E03 \u{b7} Dealings", "state");
-    assert_eq!(got.large_text, "", "tooltip hides episode prose");
+    assert_eq!(
+        got.large_text, syn,
+        "the poster hover tooltip carries the episode note"
+    );
     let n = java_units(&got.state);
     assert!(n <= 128, "state length {n} exceeds 128: {:?}", got.state);
     let got = build_activity_resolved(
@@ -3062,9 +3204,21 @@ fn series_default_state_carries_code_plus_title() {
         },
     );
     assert_eq!(got.state, "S01E03 \u{b7} Dealings", "long synopsis state");
-    assert_eq!(
-        got.large_text, "",
-        "episode prose never rides, however long: {:?}",
+    assert!(
+        got.large_text
+            .starts_with("A retired operative living quietly"),
+        "the tooltip carries the note, however long: {:?}",
+        got.large_text
+    );
+    assert!(
+        got.large_text.ends_with('…'),
+        "a note over the tooltip budget is cut: {:?}",
+        got.large_text
+    );
+    let n = java_units(&got.large_text);
+    assert!(
+        n <= 128,
+        "tooltip length {n} exceeds 128: {:?}",
         got.large_text
     );
     let got = build_activity_resolved(
@@ -3083,7 +3237,7 @@ fn series_default_state_carries_code_plus_title() {
         },
     );
     assert_eq!(got.details, "", "movie details stay empty");
-    assert_eq!(got.state, "2h 46m", "movie state");
+    assert_eq!(got.state, "Sci-Fi \u{b7} 2h 46m", "movie state");
     for (preset, want) in [
         (crate::cardspec::CARD_STATE_TAG, "S1 E3"),
         (
@@ -3161,11 +3315,14 @@ fn movie_t5a_details_is_synopsis_never_title() {
         "details must never carry the synopsis: {:?}",
         got.details
     );
-    assert_eq!(got.large_text, "", "no synopsis on the Discord wire");
+    assert_eq!(
+        got.large_text, "Paul unites the Fremen",
+        "the note rides the poster hover tooltip, never details"
+    );
 }
 
 #[test]
-fn movie_t5a_state_is_year_genres_runtime() {
+fn movie_t5a_state_is_genres_and_runtime_never_the_note() {
     const MOVIE_RAW: &str = "Dune.Part.Two.2024.1080p.mkv - PotPlayer";
     let run_act = Action {
         running: true,
@@ -3188,8 +3345,12 @@ fn movie_t5a_state_is_year_genres_runtime() {
         },
     );
     assert_eq!(
-        got.state, "Paul unites the Fremen \u{b7} Sci-Fi \u{b7} 2h 46m",
-        "movie state leads with the note"
+        got.state, "Sci-Fi \u{b7} 2h 46m",
+        "movie state is genres and runtime only, never the note"
+    );
+    assert_eq!(
+        got.large_text, "Paul unites the Fremen",
+        "the note rides the poster hover tooltip"
     );
     let got = build_activity_resolved(
         "Movie.2019.1080p.mkv - PotPlayer",
@@ -3205,9 +3366,10 @@ fn movie_t5a_state_is_year_genres_runtime() {
         },
     );
     assert_eq!(
-        got.state, "A synopsis \u{b7} Crime, Drama, Thriller \u{b7} 2h 3m",
-        "brief example shape: note, genres, runtime"
+        got.state, "Crime, Drama, Thriller \u{b7} 2h 3m",
+        "brief example shape: genres then runtime, never the note"
     );
+    assert_eq!(got.large_text, "A synopsis", "the note rides the tooltip");
     assert_eq!(got.details, "", "movie details stay empty");
     let got = build_activity_resolved(
         "Movie.2019.1080p.mkv - PotPlayer",
@@ -3222,8 +3384,8 @@ fn movie_t5a_state_is_year_genres_runtime() {
         },
     );
     assert_eq!(
-        got.state, "2h 3m",
-        "no note means the runtime alone stays on the line"
+        got.state, "Crime, Drama, Thriller \u{b7} 2h 3m",
+        "no note still leaves the genres and runtime pair on the line"
     );
 }
 
@@ -3250,7 +3412,7 @@ fn movie_t5a_details_fallbacks_skip_missing_never_title() {
         },
     );
     assert_eq!(got.details, "", "movie details stay empty");
-    assert_eq!(got.state, "2h 46m", "state");
+    assert_eq!(got.state, "Sci-Fi \u{b7} 2h 46m", "state");
     let got = build_activity_resolved(
         MOVIE_RAW,
         Some(&run_act),
@@ -3264,7 +3426,7 @@ fn movie_t5a_details_fallbacks_skip_missing_never_title() {
     );
     assert_eq!(got.name, "Dune: Part Two", "header without a year");
     assert_eq!(got.details, "", "movie details stay empty");
-    assert_eq!(got.state, "2h 46m", "state");
+    assert_eq!(got.state, "Sci-Fi \u{b7} 2h 46m", "state");
     let got = build_activity_resolved(
         "Movie.mkv - PotPlayer",
         Some(&run_act),
@@ -3345,10 +3507,13 @@ fn movie_default_details_and_state_never_repeat() {
     );
     assert_eq!(got.details, "", "movie details stay empty");
     assert_eq!(
-        got.state, "Paul unites the Fremen \u{b7} Sci-Fi \u{b7} 2h 46m",
-        "movie state leads with the note"
+        got.state, "Sci-Fi \u{b7} 2h 46m",
+        "movie state is compact metadata, never the note"
     );
-    assert_eq!(got.large_text, "", "no synopsis on the Discord wire");
+    assert_eq!(
+        got.large_text, "Paul unites the Fremen",
+        "the note rides the poster hover tooltip"
+    );
     let got = build_activity_resolved(
         MOVIE_RAW,
         Some(&run_act),
@@ -3362,7 +3527,7 @@ fn movie_default_details_and_state_never_repeat() {
         },
     );
     assert_eq!(got.details, "", "movie details stay empty");
-    assert_eq!(got.state, "2h 46m", "state stays runtime");
+    assert_eq!(got.state, "Sci-Fi \u{b7} 2h 46m", "state stays metadata");
     assert_eq!(got.large_text, "", "no synopsis means no tooltip");
     let got = build_activity_resolved(
         MOVIE_RAW,
@@ -3377,11 +3542,11 @@ fn movie_default_details_and_state_never_repeat() {
     );
     assert_eq!(got.name, "Dune: Part Two", "header without a year");
     assert_eq!(got.details, "", "movie details stay empty");
-    assert_eq!(got.state, "2h 46m", "state");
+    assert_eq!(got.state, "Sci-Fi \u{b7} 2h 46m", "state");
 }
 
 #[test]
-fn movie_t5a_tooltip_empty_tv_unchanged() {
+fn movie_t5a_tooltip_carries_the_note_tv_unchanged() {
     const MOVIE_RAW: &str = "Movie.mkv - PotPlayer";
     const TV_RAW: &str = "Show.S01E02.Pilot.1080p.mkv - PotPlayer";
     let run_act = Action {
@@ -3405,7 +3570,10 @@ fn movie_t5a_tooltip_empty_tv_unchanged() {
             ..Resolved::default()
         },
     );
-    assert_eq!(got.large_text, "", "no synopsis on the Discord wire");
+    assert_eq!(
+        got.large_text, "Paul unites the Fremen",
+        "the poster hover tooltip carries the note"
+    );
     let got = build_activity_resolved(
         MOVIE_RAW,
         Some(&run_act),
@@ -3429,7 +3597,10 @@ fn movie_t5a_tooltip_empty_tv_unchanged() {
             ..Resolved::default()
         },
     );
-    assert_eq!(got.large_text, "", "TV tooltip hides episode prose");
+    assert_eq!(
+        got.large_text, "A brave synopsis",
+        "TV tooltip carries the note too"
+    );
 }
 
 #[test]
@@ -3465,7 +3636,7 @@ fn movie_t5a_no_title_in_details_or_state() {
 }
 
 #[test]
-fn movie_large_text_is_always_empty_even_for_long_synopsis() {
+fn movie_large_text_carries_the_note_capped_at_the_budget() {
     const MOVIE_RAW: &str = "Movie.mkv - PotPlayer";
     let run_act = Action {
         running: true,
@@ -3486,19 +3657,28 @@ fn movie_large_text_is_always_empty_even_for_long_synopsis() {
                 ..Resolved::default()
             },
         );
-        assert_eq!(got.large_text, "", "no synopsis snippet on the wire");
         assert_eq!(got.name, "Some Film", "header stays the title");
         assert_eq!(got.details, "", "movie details stay empty");
-        assert!(
-            got.state.starts_with("word word") || got.state.starts_with('s'),
-            "no runtime means the note owns the line: {:?}",
+        assert_eq!(
+            got.state, "",
+            "no runtime facts leaves the movie state empty, never the note: {:?}",
             got.state
         );
-        let n = java_units(&got.state);
         assert!(
-            n <= STATE_SYNOPSIS_BUDGET,
-            "state length {n} exceeds {STATE_SYNOPSIS_BUDGET}: {:?}",
-            got.state
+            got.large_text.starts_with("word word") || got.large_text.starts_with('s'),
+            "the note rides the poster hover tooltip: {:?}",
+            got.large_text
+        );
+        assert!(
+            got.large_text.ends_with('…'),
+            "an over-long note is cut on the tooltip: {:?}",
+            got.large_text
+        );
+        let n = java_units(&got.large_text);
+        assert!(
+            n <= 128,
+            "tooltip length {n} exceeds 128: {:?}",
+            got.large_text
         );
     }
 }
@@ -3531,8 +3711,12 @@ fn movie_t5a_paused_keeps_marker_and_budgets() {
     );
     assert_eq!(
         got.state,
-        format!("Paul unites the Fremen \u{b7} Sci-Fi \u{b7} 2h 46m{PAUSED_MARKER}"),
-        "paused state keeps the note, the tail and the marker"
+        format!("Sci-Fi \u{b7} 2h 46m{PAUSED_MARKER}"),
+        "paused state keeps the metadata and the marker, never the note"
+    );
+    assert_eq!(
+        got.large_text, "Paul unites the Fremen",
+        "the paused card still carries the note on the poster hint"
     );
     assert!(
         !got.state.contains("2024") && !got.state.contains("Dune"),
@@ -3541,8 +3725,8 @@ fn movie_t5a_paused_keeps_marker_and_budgets() {
     );
     let n = java_units(&got.state);
     assert!(
-        n <= STATE_SYNOPSIS_BUDGET,
-        "paused state length {n} exceeds {STATE_SYNOPSIS_BUDGET}: {:?}",
+        n <= 128,
+        "paused state length {n} exceeds 128: {:?}",
         got.state
     );
     let n = java_units(&got.details);
@@ -3584,7 +3768,10 @@ fn movie_t5a_tv_t4_unchanged() {
         got.state, "S01E02 \u{b7} Confrontation",
         "TV state is code · episode"
     );
-    assert_eq!(got.large_text, "", "TV tooltip hides episode prose");
+    assert_eq!(
+        got.large_text, "A brave synopsis",
+        "the TV tooltip carries the note"
+    );
     let got = build_activity_resolved(
         TV_RAW,
         Some(&run_act),
@@ -3681,7 +3868,7 @@ fn activity_header_is_the_media_title_never_the_app_name() {
 }
 
 #[test]
-fn movie_card_is_year_and_genres_over_runtime() {
+fn movie_card_state_is_genres_and_runtime_within_the_meta_budget() {
     const MOVIE_RAW: &str = "Dune.Part.Two.2024.1080p.mkv - PotPlayer";
     let run_act = Action {
         running: true,
@@ -3709,10 +3896,20 @@ fn movie_card_is_year_and_genres_over_runtime() {
         "the title must never repeat on a body line: {:?}",
         got.details
     );
-    assert_eq!(got.state, "2h 46m", "state is the runtime alone");
+    assert_eq!(
+        got.state, "Sci-Fi, Adventure \u{b7} 2h 46m",
+        "a metadata pair that fits whole keeps both halves"
+    );
     assert!(
-        !got.state.contains("Sci-Fi") && !got.state.contains("Dune"),
-        "genres and title live on line 1, never line 2: {:?}",
+        !got.state.contains("Dune"),
+        "the title never reaches the state line: {:?}",
+        got.state
+    );
+    let n = java_units(&got.state);
+    assert!(
+        n <= crate::MOVIE_META_BUDGET,
+        "state length {n} exceeds {}: {:?}",
+        crate::MOVIE_META_BUDGET,
         got.state
     );
 }
@@ -3821,7 +4018,10 @@ fn paused_marks_last_populated_line_without_timestamps() {
         },
     );
     assert_eq!(got.details, "", "movie details stay empty");
-    assert_eq!(got.state, "2h 46m \u{b7} Paused", "marker on the state");
+    assert_eq!(
+        got.state, "Sci-Fi \u{b7} 2h 46m \u{b7} Paused",
+        "marker on the metadata state"
+    );
     let got = build_activity_resolved(
         "Dune.Part.Two.2024.1080p.mkv - PotPlayer",
         Some(&paused),
@@ -3834,7 +4034,11 @@ fn paused_marks_last_populated_line_without_timestamps() {
         },
     );
     assert_eq!(got.details, "", "movie details stay empty when paused");
-    assert_eq!(got.state, "", "no runtime means no marker on a movie line");
+    assert_eq!(
+        got.state,
+        format!("Sci-Fi{PAUSED_MARKER}"),
+        "with no runtime the genres alone carry the marker"
+    );
     let got = build_activity_resolved(
         "Show.S01E02.Confrontation.1080p.mkv - PotPlayer",
         Some(&paused),
@@ -3914,7 +4118,7 @@ fn unknown_card_is_title_and_code_only() {
 }
 
 #[test]
-fn wire_hover_slot_is_empty_for_every_synopsis_shape() {
+fn wire_hover_slot_carries_every_synopsis_shape() {
     const MOVIE_RAW: &str = "Dune.Part.Two.2024.1080p.mkv - PotPlayer";
     const TV_RAW: &str = "Show.S01E02.Confrontation.1080p.mkv - PotPlayer";
     let run_act = Action {
@@ -3937,8 +4141,8 @@ fn wire_hover_slot_is_empty_for_every_synopsis_shape() {
         },
     );
     assert_eq!(
-        got.large_text, "",
-        "work prose never rides the wire tooltip"
+        got.large_text, "Paul unites the Fremen",
+        "work prose rides the wire tooltip"
     );
     let got = build_activity_resolved(
         MOVIE_RAW,
@@ -3952,8 +4156,8 @@ fn wire_hover_slot_is_empty_for_every_synopsis_shape() {
         },
     );
     assert_eq!(
-        got.large_text, "",
-        "unmarked prose never rides: {:?}",
+        got.large_text, "Paul unites the Fremen",
+        "unmarked prose rides too: {:?}",
         got.large_text
     );
     let got = build_activity_resolved(
@@ -3969,8 +4173,8 @@ fn wire_hover_slot_is_empty_for_every_synopsis_shape() {
         },
     );
     assert_eq!(
-        got.large_text, "",
-        "episode prose never rides: {:?}",
+        got.large_text, "A very short pin.",
+        "episode prose rides: {:?}",
         got.large_text
     );
     let long = format!("{}tail", "word ".repeat(40));
@@ -3984,9 +4188,21 @@ fn wire_hover_slot_is_empty_for_every_synopsis_shape() {
             ..Resolved::default()
         },
     );
-    assert_eq!(
-        got.large_text, "",
-        "a long work note never rides the wire tooltip"
+    assert!(
+        got.large_text.starts_with("word word"),
+        "a long work note rides the wire tooltip: {:?}",
+        got.large_text
+    );
+    assert!(
+        got.large_text.ends_with('…'),
+        "a note over the tooltip budget is cut: {:?}",
+        got.large_text
+    );
+    let n = java_units(&got.large_text);
+    assert!(
+        n <= 128,
+        "tooltip length {n} exceeds 128: {:?}",
+        got.large_text
     );
 }
 

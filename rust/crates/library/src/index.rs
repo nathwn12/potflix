@@ -78,6 +78,7 @@ impl FileRecord {
             season: self.season,
             episode: self.episode as i32,
             absolute: self.absolute,
+            playback_minutes: 0,
         }
     }
 }

@@ -11,7 +11,7 @@ use store::{Db, Options as StoreOptions};
 use crate::Error;
 use crate::timefmt::{now_rfc3339, parse_rfc3339};
 
-pub const CACHE_SCHEMA: i32 = 9;
+pub const CACHE_SCHEMA: i32 = 10;
 
 pub const NEGATIVE_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -33,10 +33,21 @@ pub fn cache_key_title(s: &str) -> String {
 pub fn cache_key(q: &Query) -> String {
     let title = cache_key_title(&q.title);
     if q.kind == Kind::MOVIE {
+        if q.playback_minutes > 0 {
+            return format!("movie|{title}|{}|{}m", q.year, q.playback_minutes);
+        }
         format!("movie|{title}|{}", q.year)
     } else {
         format!("series|{title}|{}|{}", q.year, q.season)
     }
+}
+
+pub(crate) fn playback_from_key(key: &str) -> i32 {
+    key.strip_prefix("movie|")
+        .and_then(|s| s.rsplit('|').next())
+        .and_then(|s| s.strip_suffix('m'))
+        .and_then(|s| s.parse().ok())
+        .unwrap_or_default()
 }
 
 pub fn cache_file_name(key: &str) -> String {
@@ -60,7 +71,23 @@ pub fn cache_file_name_for(key: &str) -> String {
     cache_file_name(key)
 }
 
+/// Dev builds carrying the fresh-install marker beside the exe keep all
+/// state in <exe_dir>/potflix-data so they never touch the installed
+/// build's cache. Prod builds resolve through LOCALAPPDATA below.
+pub fn fresh_install_data_dir() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    if dir.join("potflix-fresh-install.txt").is_file() {
+        Some(dir.join("potflix-data"))
+    } else {
+        None
+    }
+}
+
 pub fn default_cache_dir() -> String {
+    if let Some(fresh) = fresh_install_data_dir() {
+        return fresh.join("meta").to_string_lossy().into_owned();
+    }
     if let Ok(dir) = std::env::var("LOCALAPPDATA")
         && !dir.is_empty()
     {

@@ -289,6 +289,13 @@ pub(crate) const NAME_BUDGET: usize = 128;
 pub(crate) const DETAILS_BUDGET: usize = 128;
 pub(crate) const STATE_BUDGET: usize = 128;
 
+/// Discord caps the poster hover tooltip at 128 units; overflow is dropped.
+pub(crate) const LARGE_TEXT_BUDGET: usize = 128;
+
+/// A movie's default state line stays compact metadata, never prose: a genre
+/// list that will not fit whole is dropped for the runtime, never squeezed.
+pub(crate) const MOVIE_META_BUDGET: usize = 48;
+
 pub(crate) const LARGE_IMAGE_BUDGET: usize = 300;
 
 pub(crate) const JOINER: &str = " \u{b7} ";
@@ -656,8 +663,17 @@ pub fn header_line(a: &Activity) -> String {
     format!("Watching {}", a.name)
 }
 
-fn compose_large_text_inner(_r: &Resolved, _is_movie: bool) -> String {
-    String::new()
+/// The poster hover tooltip carries the note for a movie and an episode alike,
+/// so the state line stays playback facts and the note is never truncated onto it.
+fn compose_large_text_inner(r: &Resolved, _is_movie: bool, synopsis_on: bool) -> String {
+    if !synopsis_on {
+        return String::new();
+    }
+    let full = rp_text(&r.synopsis, HUGE);
+    if full.is_empty() {
+        return String::new();
+    }
+    trim_word(&full, LARGE_TEXT_BUDGET)
 }
 
 fn compose_large_image_inner(r: &Resolved) -> String {
@@ -721,6 +737,41 @@ fn rung_genres_length(r: &Resolved, a: Option<&Action>) -> String {
         )
     } else {
         trim_word(&prefix, STATE_BUDGET)
+    }
+}
+
+/// Compact metadata for a movie card: "Genres · Runtime" when the pair fits
+/// whole, else the runtime alone, else the genres alone. Never a cut list.
+fn rung_movie_meta(r: &Resolved, a: Option<&Action>) -> String {
+    let paused = a.is_some_and(|x| x.paused);
+    let cap = if paused {
+        MOVIE_META_BUDGET.saturating_sub(PAUSED_MARKER.len())
+    } else {
+        MOVIE_META_BUDGET
+    };
+    let g = rp_text(&r.genres, HUGE);
+    let l = rp_text(&r.length, HUGE);
+    let mut parts: Vec<&str> = Vec::new();
+    if !g.is_empty() {
+        parts.push(&g);
+    }
+    if !l.is_empty() {
+        parts.push(&l);
+    }
+    let joined = parts.join(JOINER);
+    let line = if !joined.is_empty() && utf16_units(&joined) <= cap {
+        joined
+    } else if !l.is_empty() {
+        trim_word(&l, cap)
+    } else if !g.is_empty() {
+        trim_word(&g, cap)
+    } else {
+        return String::new();
+    };
+    if paused {
+        with_state_time(&line, PAUSED_MARKER)
+    } else {
+        line
     }
 }
 
@@ -911,6 +962,8 @@ pub(crate) fn compose_details_for(
     }
 }
 
+/// The movie default rung. Short metadata only: the note lives in the poster
+/// hover tooltip, so the state line never carries a sentence fragment.
 fn default_movie_state(r: &Resolved, a: Option<&Action>) -> String {
     let paused = a.is_some_and(|x| x.paused);
     let base = rp_text(&r.length, STATE_BUDGET);
@@ -1023,6 +1076,8 @@ fn compose_state_inner(
     let tag = rung_tag(raw_title, a);
     let synopsis = rung_synopsis_alone(r, a);
     let clean = rung_clean_title(raw_title, a);
+    // Series rungs keep the existing synopsis gate; the movie ladder loses the
+    // note entirely (tooltip only), so only the presets that ask for it reach desc.
     if is_movie {
         let desc = rung_description_line(r, a, synopsis_on);
         match state_preset {
@@ -1046,8 +1101,9 @@ fn compose_state_inner(
                 return default_movie_state(r, a);
             }
             _ => {
-                if !desc.is_empty() {
-                    return desc;
+                let meta = rung_movie_meta(r, a);
+                if !meta.is_empty() {
+                    return meta;
                 }
                 return default_movie_state(r, a);
             }
@@ -1138,7 +1194,7 @@ pub fn compose_card_scoped(
         details,
         state,
         large_image: compose_large_image_inner(r),
-        large_text: compose_large_text_inner(r, is_movie),
+        large_text: compose_large_text_inner(r, is_movie, synopsis_on),
         paused,
         ..Activity::default()
     };

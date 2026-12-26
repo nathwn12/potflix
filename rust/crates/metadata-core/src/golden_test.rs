@@ -10,6 +10,7 @@ fn q(kind: Kind, title: &str, year: i32, season: i64, episode: i32, absolute: bo
         season,
         episode,
         absolute,
+        playback_minutes: 0,
     }
 }
 

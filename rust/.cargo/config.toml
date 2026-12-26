@@ -1,0 +1,3 @@
+[build]
+# 8 physical cores; caps rustc fan-out so the desktop stays responsive.
+jobs = 8

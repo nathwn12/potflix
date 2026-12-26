@@ -3,6 +3,7 @@ use std::io::Read;
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
+use std::time::Instant;
 use std::time::{Duration, SystemTime};
 
 use metadata_http::cancel::Cancel;
@@ -20,6 +21,72 @@ const ARTWORK_BUDGET: usize = 300;
 const ARTWORK_TTL: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 static IN_FLIGHT: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
+
+const FAILED_ARTWORK_TTL: Duration = Duration::from_secs(10 * 60);
+
+static FAILED_ARTWORK: LazyLock<Mutex<std::collections::HashMap<String, Instant>>> =
+    LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
+
+/// Records a failed fetch. Returns true only for the first failure inside
+/// the TTL window, so the caller logs (and reports) exactly once.
+fn record_artwork_failure(url: &str) -> bool {
+    let now = Instant::now();
+    let mut failed = FAILED_ARTWORK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(&at) = failed.get(url)
+        && now.duration_since(at) < FAILED_ARTWORK_TTL
+    {
+        return false;
+    }
+    failed.insert(url.to_string(), now);
+    true
+}
+
+fn artwork_failure_recent(url: &str) -> bool {
+    let now = Instant::now();
+    let mut failed = FAILED_ARTWORK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    match failed.get(url) {
+        Some(&at) if now.duration_since(at) < FAILED_ARTWORK_TTL => true,
+        Some(_) => {
+            failed.remove(url);
+            false
+        }
+        None => false,
+    }
+}
+
+fn clear_artwork_failure(url: &str) {
+    FAILED_ARTWORK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(url);
+}
+
+/// Failure path for a background fetch: negative-cache the URL for ten
+/// minutes, log once, and on a permanent failure tell the resolver (via the UiState hook
+/// the app wires to its Resolver) that this artwork URL is dead. Returns
+/// true when this call was the one that logged.
+fn note_artwork_failure(url: &str, reason: &FetchError, dead_hook: &dyn Fn(&str) -> bool) -> bool {
+    if !record_artwork_failure(url) {
+        return false;
+    }
+    let message = match reason {
+        FetchError::Http(code) => format!("HTTP {code}"),
+        FetchError::InvalidImage => "invalid artwork image".into(),
+        FetchError::Retry(message) => message.clone(),
+    };
+    crate::window::app_logf(&format!("artwork: fetch {url}: {message}"));
+    if matches!(
+        reason,
+        FetchError::Http(404 | 410) | FetchError::InvalidImage
+    ) {
+        dead_hook(url);
+    }
+    true
+}
 
 fn url_hash(url: &str) -> u64 {
     let mut hash = 0xcbf2_9ce4_8422_2325u64;
@@ -186,7 +253,7 @@ pub fn is_http_url(url: &str) -> bool {
 
 #[must_use]
 pub fn cache_path(url: &str) -> PathBuf {
-    app_support::config::metadata_dir()
+    crate::settings::metadata_dir_path()
         .join(CACHE_DIR)
         .join(format!("{:016x}.img", url_hash(url)))
 }
@@ -216,6 +283,14 @@ pub fn is_cached(url: &str) -> bool {
 }
 
 pub fn put_cached(url: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
+    write_cache(url, bytes, |_| Ok(()))
+}
+
+fn write_cache(
+    url: &str,
+    bytes: &[u8],
+    validate: impl FnOnce(&Path) -> std::io::Result<()>,
+) -> std::io::Result<PathBuf> {
     if !is_http_url(url) || bytes.is_empty() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
@@ -231,6 +306,10 @@ pub fn put_cached(url: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
         std::process::id()
     ));
     std::fs::write(&tmp, bytes)?;
+    if let Err(err) = validate(&tmp) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(err);
+    }
     if path.exists() {
         let _ = std::fs::remove_file(&path);
     }
@@ -281,65 +360,77 @@ pub fn unusable_url(url: &str) -> bool {
     art.contains("X-Amz-Signature") || art.contains("X-Amz-Credential") || art.contains("Expires=")
 }
 
-fn fetch_cover(cancel: &Cancel, client: &HttpClient, url: &str) -> Result<Vec<u8>, String> {
+#[derive(Debug)]
+enum FetchError {
+    Http(u16),
+    InvalidImage,
+    Retry(String),
+}
+
+fn fetch_cover(cancel: &Cancel, client: &HttpClient, url: &str) -> Result<Vec<u8>, FetchError> {
     if !artwork_url_is_public(url) {
-        return Err("artwork: blocked non-public host".to_string());
+        return Err(FetchError::Retry(
+            "artwork: blocked non-public host".to_string(),
+        ));
     }
     let client = client.clone().with_redirect_guard(artwork_url_is_public);
     let response = client
         .get_with_accept(cancel, url, "image/*")
-        .map_err(|e| format!("request failed: {e}"))?;
+        .map_err(|e| FetchError::Retry(format!("request failed: {e}")))?;
     let status = response.status();
-    if !status.is_success() {
-        return Err(format!("HTTP {}", status.as_u16()));
+    if status.as_u16() != 200 {
+        return Err(FetchError::Http(status.as_u16()));
     }
     let mut body = response.into_body();
     let mut bytes = Vec::new();
     body.as_reader()
-        .take(MAX_COVER_BYTES)
+        .take(MAX_COVER_BYTES + 1)
         .read_to_end(&mut bytes)
-        .map_err(|e| format!("body read failed: {e}"))?;
-    if bytes.is_empty() {
-        return Err("empty body".to_string());
+        .map_err(|e| FetchError::Retry(format!("body read failed: {e}")))?;
+    if bytes.len() as u64 > MAX_COVER_BYTES {
+        return Err(FetchError::Retry("cover exceeds size limit".to_string()));
     }
     Ok(bytes)
 }
 
-static SIBLING_TRIED: LazyLock<Mutex<HashSet<String>>> =
-    LazyLock::new(|| Mutex::new(HashSet::new()));
-
-fn fetch_jpeg_sibling(cancel: &Cancel, client: &HttpClient, url: &str) -> Result<Vec<u8>, String> {
-    {
-        let mut tried = SIBLING_TRIED
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if !tried.insert(url.to_string()) {
-            return Err("JPEG sibling already attempted".to_string());
+fn cache_download(url: &str, bytes: &[u8]) -> Result<(), FetchError> {
+    if !gdiplus_magic_ok(bytes) {
+        return Err(FetchError::InvalidImage);
+    }
+    if !crate::window::gdiplus_start() {
+        return Err(FetchError::Retry("GDI+ unavailable".into()));
+    }
+    let mut invalid = false;
+    write_cache(url, bytes, |path| {
+        if let Some(cover) = decode_cache_file(path)
+            && unsafe { gp::GdipImageForceValidation(cover.image.cast()) } == 0
+        {
+            return Ok(());
         }
-    }
-    let sibling = jpeg_sibling(url).ok_or_else(|| "no JPEG sibling".to_string())?;
-    let bytes = fetch_cover(cancel, client, &sibling)?;
-    if !gdiplus_magic_ok(&bytes) {
-        return Err("JPEG sibling is not a GDI+ image".to_string());
-    }
-    Ok(bytes)
-}
-
-fn fetch_and_cache(url: &str, start_at_sibling: bool) -> Result<(), String> {
-    let cancel = metadata_http::Cancel::with_deadline(FETCH_DEADLINE);
-    let client = metadata_http::HttpClient::new(FETCH_TIMEOUT);
-    let bytes = if start_at_sibling {
-        fetch_jpeg_sibling(&cancel, &client, url)?
-    } else {
-        let bytes = fetch_cover(&cancel, &client, url)?;
-        if cover_route(&bytes) == CoverRoute::Decode {
-            bytes
+        invalid = true;
+        Err(std::io::Error::other("invalid artwork image"))
+    })
+    .map(|_| ())
+    .map_err(|e| {
+        if invalid {
+            FetchError::InvalidImage
         } else {
-            fetch_jpeg_sibling(&cancel, &client, url)?
+            FetchError::Retry(format!("cache write failed: {e}"))
         }
-    };
-    put_cached(url, &bytes).map_err(|e| format!("cache write failed: {e}"))?;
-    Ok(())
+    })
+}
+
+fn fetch_and_cache(
+    url: &str,
+    fetch: impl Fn(&str) -> Result<Vec<u8>, FetchError>,
+) -> Result<(), FetchError> {
+    let result = cache_download(url, &fetch(url)?);
+    if matches!(&result, Err(FetchError::InvalidImage))
+        && let Some(sibling) = jpeg_sibling(url)
+    {
+        return cache_download(url, &fetch(&sibling)?);
+    }
+    result
 }
 
 fn signal_artwork_ready() {
@@ -352,7 +443,7 @@ fn signal_artwork_ready() {
 }
 
 pub fn ensure_async(url: &str) {
-    if unusable_url(url) || !is_http_url(url) || is_cached(url) {
+    if unusable_url(url) || !is_http_url(url) || is_cached(url) || artwork_failure_recent(url) {
         return;
     }
     {
@@ -365,24 +456,19 @@ pub fn ensure_async(url: &str) {
     }
     let url = url.to_string();
     std::thread::spawn(move || {
-        if let Err(reason) = fetch_and_cache(&url, false) {
-            crate::window::app_logf(&format!("artwork: fetch {url}: {reason}"));
+        let cancel = Cancel::with_deadline(FETCH_DEADLINE);
+        let client = HttpClient::new(FETCH_TIMEOUT);
+        match fetch_and_cache(&url, |target| fetch_cover(&cancel, &client, target)) {
+            Ok(()) => clear_artwork_failure(&url),
+            Err(reason) => {
+                let dead_hook = { crate::window::ui().artwork_dead.clone() };
+                note_artwork_failure(&url, &reason, dead_hook.as_ref());
+            }
         }
         IN_FLIGHT
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(&url);
-        signal_artwork_ready();
-    });
-}
-
-#[cfg(not(test))]
-fn ensure_jpeg_sibling_once(url: &str) {
-    let url = url.to_string();
-    std::thread::spawn(move || {
-        if let Err(reason) = fetch_and_cache(&url, true) {
-            crate::window::app_logf(&format!("artwork: JPEG sibling {url}: {reason}"));
-        }
         signal_artwork_ready();
     });
 }
@@ -457,13 +543,21 @@ impl Cover {
         let path = cache_path(url);
         let mut file = std::fs::File::open(&path).ok()?;
         let mut header = [0u8; 12];
-        let _ = file.read(&mut header);
-        if cover_route(&header) == CoverRoute::SiblingJpeg {
-            #[cfg(not(test))]
-            ensure_jpeg_sibling_once(url);
-            return None;
+        let n = file.read(&mut header).ok()?;
+        drop(file);
+        if cover_route(&header[..n]) == CoverRoute::Decode {
+            if let Some(cover) = decode_cache_file(&path) {
+                return Some(cover);
+            }
+            if !crate::window::gdiplus_start() {
+                return None;
+            }
         }
-        decode_cache_file(&path)
+        #[cfg(not(test))]
+        if std::fs::remove_file(&path).is_ok() {
+            ensure_async(url);
+        }
+        None
     }
 
     pub(crate) fn draw(&self, graphics: *mut gp::GpGraphics, rc: win32::Rect, radius: i32) {
@@ -700,6 +794,142 @@ mod tests {
         assert!(!metadata::resolver::artwork_unusable(&exact));
     }
 
+    #[test]
+    fn failed_artwork_is_negative_cached_for_ten_minutes_and_logs_once() {
+        let url = "https://example.com/negative-cache-once.jpg";
+        clear_artwork_failure(url);
+        assert!(!artwork_failure_recent(url));
+
+        let dead_calls = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let seen = std::sync::Arc::clone(&dead_calls);
+        let hook = move |u: &str| {
+            seen.lock().unwrap().push(u.to_string());
+            true
+        };
+        assert!(
+            note_artwork_failure(url, &FetchError::Http(404), &hook),
+            "first failure logs"
+        );
+        assert!(artwork_failure_recent(url), "failure is negatively cached");
+        assert!(
+            !note_artwork_failure(url, &FetchError::Http(404), &hook),
+            "repeat inside the TTL neither logs nor reports again"
+        );
+        assert_eq!(
+            dead_calls.lock().unwrap().as_slice(),
+            [url.to_string()],
+            "the 404 resolver hook fires exactly once"
+        );
+
+        // Expire the entry by hand: the next failure is a fresh first failure.
+        FAILED_ARTWORK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(
+                url.to_string(),
+                Instant::now() - FAILED_ARTWORK_TTL - Duration::from_secs(1),
+            );
+        assert!(
+            !artwork_failure_recent(url),
+            "expired failure no longer suppresses"
+        );
+        assert!(
+            note_artwork_failure(url, &FetchError::Http(500), &hook),
+            "logs again after TTL"
+        );
+        assert_eq!(
+            dead_calls.lock().unwrap().len(),
+            1,
+            "a non-404 failure never reaches the dead-artwork hook"
+        );
+        clear_artwork_failure(url);
+    }
+
+    #[test]
+    fn invalid_downloads_report_once_without_entering_cache() {
+        crate::test_env::EnvGuard::with_scratch("invalid-download", |_| {
+            let url = "https://example.com/broken.jpg";
+            assert!(crate::window::gdiplus_start());
+            for bytes in [b"".as_slice(), b"<html>error", b"\xff\xd8\xff\xe0junk"] {
+                let error = fetch_and_cache(url, |_| Ok(bytes.to_vec())).unwrap_err();
+                assert!(matches!(error, FetchError::InvalidImage));
+                assert!(!cache_path(url).exists());
+                let calls = std::cell::Cell::new(0);
+                let hook = |target: &str| {
+                    assert_eq!(target, url);
+                    calls.set(calls.get() + 1);
+                    true
+                };
+                note_artwork_failure(url, &error, &hook);
+                note_artwork_failure(url, &error, &hook);
+                assert_eq!(calls.get(), 1);
+                clear_artwork_failure(url);
+            }
+        });
+    }
+
+    #[test]
+    fn valid_sibling_is_cached_under_original_url() {
+        crate::test_env::EnvGuard::with_scratch("valid-sibling", |_| {
+            let url = "https://example.com/valid/img";
+            let gif = b"GIF89a\x01\0\x01\0\x80\0\0\0\0\0\xff\xff\xff,\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\0;";
+            fetch_and_cache(url, |target| {
+                if target == url {
+                    return Ok(b"RIFF".to_vec());
+                }
+                assert_eq!(target, "https://example.com/valid/img.jpg");
+                Ok(gif.to_vec())
+            })
+            .unwrap();
+            assert_eq!(std::fs::read(cache_path(url)).unwrap(), gif.as_slice());
+        });
+    }
+
+    #[test]
+    fn sibling_network_failure_is_retryable_and_gone_is_permanent() {
+        let url = "https://example.com/fixture/img";
+        for status in [410, 429, 503, 0] {
+            let error = fetch_and_cache(url, |target| {
+                if target == url {
+                    return Ok(b"RIFF".to_vec());
+                }
+                assert_eq!(target, "https://example.com/fixture/img.jpg");
+                if status == 0 {
+                    return Err(FetchError::Retry("timeout fetching /404/410".into()));
+                }
+                Err(FetchError::Http(status))
+            })
+            .unwrap_err();
+            let called = std::cell::Cell::new(false);
+            note_artwork_failure(url, &error, &|target| {
+                assert_eq!(target, url);
+                called.set(true);
+                true
+            });
+            assert_eq!(called.get(), status == 410);
+            clear_artwork_failure(url);
+        }
+    }
+
+    #[test]
+    fn ensure_async_skips_recently_failed_artwork() {
+        let url = "https://example.com/negative-cache-skip.jpg";
+        clear_artwork_failure(url);
+        IN_FLIGHT
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(url);
+        assert!(record_artwork_failure(url));
+        ensure_async(url);
+        assert!(
+            !IN_FLIGHT
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .contains(url),
+            "a URL inside the negative-cache window starts no fetch"
+        );
+        clear_artwork_failure(url);
+    }
     #[test]
     fn a_cover_crops_to_fill_its_slot_whatever_the_source_aspect() {
         let slot = win32::Rect {

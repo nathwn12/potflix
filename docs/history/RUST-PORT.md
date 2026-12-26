@@ -333,37 +333,42 @@ further where the owner's live card proved the Go behaviour wrong:
     own episode name; empty when neither side is known), plus the paused
     marker; MOVIE line 1 `Title (Year)` (the clean filename title when the
     lookup misses; the year is reserved out of the budget), line 2 the
-    description-first rung `rung_description_line`: the note cut to
-    `STATE_SYNOPSIS_BUDGET` = 72 units, with `Genres` and then `Runtime`
-    appended only when each fits whole beside a note that was not cut, so a
-    cut note stands alone and a movie with no note keeps `Genres · Runtime`
-    with missing parts skipped; the Designer's `Synopsis` field (on by
-    default) gates the rung, and with it off line 2 is the bare
-    `Genres · Runtime` again. The paused marker closes either shape.
+    metadata rung `rung_movie_meta`: `Genres · Runtime` when the pair fits
+    whole inside `MOVIE_META_BUDGET` = 48 units, else the runtime alone, else
+    the genres alone (never a cut genre list), then `default_movie_state`.
+    The movie default ladder carries no note rung at all, so line 2 is the
+    same short metadata whether the Designer's `Synopsis` field is on or off;
+    the paused marker closes it.
     A season-0/absent season never fabricates `S00`: an absolute episode
     renders `E02` from its absolute number, and a season-0 shape whose numbers
     disagree renders the absolute one. A series keeps the synopsis off its
-    body lines under the default; a movie prints the description first on line
-    2 while the `Synopsis` field is on, so line 2 reports it and the bare
-    `Genres · Runtime` is what an off field or an absent note yields. The
-    LARGE image slot carries no `large_text`: the shipped composer returns an
-    empty slot, so no hover snippet rides the wire for either kind. The
-    complete stored note is not truncated: it lives in Potflix's own Card-view
-    `Synopsis` tooltip (hover or keyboard focus, pin-able with Enter), which
-    reads the stored record. `large_image` is the resolved provider poster URL
-    or EMPTY: the branded app mark is never a missing-art fallback (owner
+    body lines under the default; a movie prints its short metadata on line 2
+    with the `Synopsis` field on or off, so the note is not a state-line
+    matter under the default. The LARGE image slot carries the note instead:
+    `compose_large_text_inner` returns `trim_word(&note, LARGE_TEXT_BUDGET)`,
+    `LARGE_TEXT_BUDGET` = 128 units, word-trimmed and gated by the Designer's
+    `Synopsis` field, so the poster hover tooltip carries the note for a movie
+    and a series alike and is empty when the record is unknown, the note is
+    empty, or the field is off. The complete stored note is not truncated: it
+    lives in Potflix's own Card-view `Synopsis` tooltip (hover or keyboard
+    focus, pin-able with Enter), which reads the stored record.
+    `large_image` is the resolved provider poster URL or EMPTY: the branded
+    app mark is never a missing-art fallback (owner
     decision 2026-10-28), so a file with no poster carries no image and, when
     no asset field has a value, no `assets` key at all. The small slot is
     never populated: no status icon rides the card, and the Card view paints
     no `P` mark, FILM/SERIES badge or play/pause glyph over or instead of the
     art. Slot budgets in UTF-16 units held in one place (`NAME_BUDGET`,
-    `DETAILS_BUDGET`, `STATE_BUDGET`, `STATE_SYNOPSIS_BUDGET`): header 128
-    (the title the fill ladders compare against), line 1 128, line 2 128 (every
-    note-bearing movie state line is capped at `STATE_SYNOPSIS_BUDGET` = 72, not
-    just the explicit `Synopsis` preset: the Default and `Tag` movie rungs call
-    the same description rung, and genres and runtime are appended only when
-    they fit whole inside that 72; line 1 and the no-note fallbacks stay on
-    `STATE_BUDGET` = 128); body lines join with `JOINER`
+    `DETAILS_BUDGET`, `STATE_BUDGET`, `STATE_SYNOPSIS_BUDGET`,
+    `LARGE_TEXT_BUDGET`, `MOVIE_META_BUDGET`): header 128 (the title the fill
+    ladders compare against), line 1 128, line 2 128 (a note-bearing movie
+    state line is capped at `STATE_SYNOPSIS_BUDGET` = 72, which now means the
+    two explicit presets only -- `Synopsis` and `Tag` call the same
+    description rung -- while the Default and any retired id go to
+    `rung_movie_meta` (capped at `MOVIE_META_BUDGET` = 48) and
+    `default_movie_state` and so stay inside `STATE_BUDGET`; line 1 and the
+    no-note fallbacks stay on `STATE_BUDGET` = 128), the poster hover note
+    `LARGE_TEXT_BUDGET` = 128; body lines join with `JOINER`
     (U+00B7 with single spaces); cuts (`trim_word`, `smart_trim_synopsis`) are always signalled: a cut landing on a sentence end returns the complete sentence with its own `.`/`!`/`?` and no ellipsis, and every other cut ends with a single `…` —
     never silently truncated; a whole-word end wherever the text has word boundaries; always a terminator otherwise (a spaceless note — long token, CJK text — cut on a character boundary, still ending with that `…`). Every provider mapper caps the note at fetch time
     (`cap_synopsis`, `MAX_SYNOPSIS_UNITS` = 128 UTF-16 code units), so the
@@ -379,18 +384,18 @@ further where the owner's live card proved the Go behaviour wrong:
     by construction: no body line repeats the header text, the series title
     rides only the header, a movie's bare title rides the header while
     `Title (Year)` rides line 1. The Designer's `Synopsis` field is the one
-    gate on description text: on (the default) a movie's line 2 leads with the
-    note, off it is the bare `Genres · Runtime`, and no series line carries a
-    note while it is off, so no description reaches Discord anywhere with the
-    field off; the wire's `large_text` is empty with the field on too, so the
-    hover slot never carries a note at all. Two state presets can also carry
-    synopsis text, both read through the same gate. The explicit `Synopsis`
-    preset places shortened synopsis text on the state line at
-    `STATE_SYNOPSIS_BUDGET` = 72 (`presence\src\lib.rs:1004`
-    `compose_state_inner`, rung at `:735`). The explicit `Tag` preset calls
+    gate on description text: with it on (the default) the note rides the
+    poster hover tooltip as `large_text`, with it off the tooltip is empty and
+    no series line carries a note either, so no description reaches Discord
+    anywhere with the field off. Only two explicit state presets can also carry
+    note text, both read through the same gate and both capped at
+    `STATE_SYNOPSIS_BUDGET` = 72; the movie Default carries none. The
+    explicit `Synopsis` preset places shortened synopsis text on the state
+    line at `STATE_SYNOPSIS_BUDGET` = 72 (`presence\src\lib.rs:1057`
+    `compose_state_inner`, rung at `:786`). The explicit `Tag` preset calls
     the shortened synopsis rung later in its ladder: for a movie after the tag
-    and before the `Genres · Runtime` rung (`presence\src\lib.rs:1029-1056`),
-    for a series after the tag rung (`presence\src\lib.rs:1057-1073`), so the
+    and before the `Genres · Runtime` rung (`presence\src\lib.rs:1084-1096`),
+    for a series after the tag rung (`presence\src\lib.rs:1113-1129`), so the
     state line can carry a synopsis fragment under either preset. With the
     field off the two explicit series presets fall back to the tag →
     clean-title → default-episode ladder, while `Default` goes straight to

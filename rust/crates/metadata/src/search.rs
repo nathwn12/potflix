@@ -13,12 +13,63 @@ use crate::resolver::{Source, make_search_sources};
 pub const SEARCH_LIMIT: usize = 24;
 
 pub const REGULAR_LEGS: &[&str] = &["cinemeta", "tvmaze", "imdb"];
+
+/// Movie-only legs. JustWatch is the one with a real popularity order, so it
+/// answers for a release the other catalogs miss.
+pub const MOVIE_LEGS: &[&str] = &["cinemeta", "justwatch", "imdb"];
 pub const ANIME_LEGS: &[&str] = &["anilist", "tenrai", "kitsu", "bangumi", "animeschedule"];
+
+/// How long a provider that answered with a hard refusal (403 / 401 / 410 /
+/// 451 — the shapes IMDb returns when it blocks a client) is skipped. Retrying
+/// it on every keystroke burns latency and quota for an answer that will not
+/// change, so a refused leg goes quiet for a while instead.
+const PROVIDER_COOLDOWN: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
+fn provider_cooldowns() -> &'static std::sync::Mutex<HashMap<String, std::time::Instant>> {
+    static COOLDOWNS: std::sync::OnceLock<std::sync::Mutex<HashMap<String, std::time::Instant>>> =
+        std::sync::OnceLock::new();
+    COOLDOWNS.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+}
+
+fn provider_is_cooling(provider: &str) -> bool {
+    let mut map = provider_cooldowns()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    match map.get(provider) {
+        Some(&until) if std::time::Instant::now() < until => true,
+        Some(_) => {
+            map.remove(provider);
+            false
+        }
+        None => false,
+    }
+}
+
+/// A hard refusal is a permanent-looking rejection of this client, not a
+/// transient outage: 401, 403, 410 and 451. Everything else (timeouts, 429,
+/// 5xx) stays retryable.
+fn is_hard_refusal(err: &Error) -> bool {
+    let message = err.message();
+    [" 401 ", " 403 ", " 410 ", " 451 "]
+        .iter()
+        .any(|code| message.contains(code))
+}
+
+fn cool_provider(provider: &str) {
+    provider_cooldowns()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(
+            provider.to_string(),
+            std::time::Instant::now() + PROVIDER_COOLDOWN,
+        );
+}
 
 fn legs_for(want: Kind) -> &'static [&'static str] {
     if want == Kind::MOVIE {
         &[
             "cinemeta",
+            "justwatch",
             "imdb",
             "anilist",
             "tenrai",
@@ -231,6 +282,15 @@ fn search_core(
             continue;
         }
         for source in sources.iter().filter(|source| source.name() == *leg) {
+            if provider_is_cooling(source.name()) {
+                if let Some(log) = log {
+                    log(&format!(
+                        "search: leg {} skipped (cooling down after a refusal)",
+                        source.name()
+                    ));
+                }
+                continue;
+            }
             legs.push((legs.len(), Arc::clone(source)));
         }
     }
@@ -247,6 +307,11 @@ fn search_core(
                     let outcome = leg_candidates(source.as_ref(), cancel, name, year, want);
                     let elapsed_ms = started.elapsed().as_millis();
                     let Ok(candidates) = outcome else {
+                        if let Some(err) = outcome.err()
+                            && is_hard_refusal(&err)
+                        {
+                            cool_provider(&provider);
+                        }
                         if let Some(log) = log {
                             log(&format!(
                                 "search: leg {provider} fail 0 rows {elapsed_ms}ms"
@@ -283,7 +348,7 @@ fn search_core(
             .map(|handle| handle.join().unwrap_or_default())
             .collect()
     });
-    let mut hits: Vec<(usize, Candidate)> = Vec::new();
+    let mut hits: Vec<(usize, usize, Candidate)> = Vec::new();
     let mut seen: HashSet<(String, String)> = HashSet::new();
     let mut failed: Vec<String> = Vec::new();
     for (order, rows, fail) in per_leg {
@@ -292,9 +357,9 @@ fn search_core(
         {
             failed.push(provider);
         }
-        for candidate in rows {
+        for (position, candidate) in rows.into_iter().enumerate() {
             if seen.insert((candidate.provider.clone(), candidate.provider_id.clone())) {
-                hits.push((order, candidate));
+                hits.push((order, position, candidate));
             }
         }
     }
@@ -317,6 +382,7 @@ fn leg_candidates(
         season: 0,
         episode: 0,
         absolute: false,
+        playback_minutes: 0,
     };
     let rows = source.find_all(cancel, &q)?;
     Ok(rows
@@ -344,17 +410,30 @@ fn year_admits(candidate_year: i32, year: i32) -> bool {
     year <= 0 || candidate_year == year
 }
 
-fn rank_hits(hits: Vec<(usize, Candidate)>, name: &str, year: i32, want: Kind) -> Vec<Candidate> {
-    let mut keyed: Vec<(Closeness, usize, Candidate)> = hits
+fn rank_hits(
+    hits: Vec<(usize, usize, Candidate)>,
+    name: &str,
+    year: i32,
+    want: Kind,
+) -> Vec<Candidate> {
+    let mut keyed: Vec<(Closeness, usize, usize, Candidate)> = hits
         .into_iter()
-        .map(|(order, cand)| (closeness(name, year, Some(want), &cand), order, cand))
+        .map(|(order, position, cand)| {
+            (
+                closeness(name, year, Some(want), &cand),
+                order,
+                position,
+                cand,
+            )
+        })
         .collect();
-    keyed.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
-    keyed.into_iter().map(|(_, _, cand)| cand).collect()
+    keyed.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+    keyed.into_iter().map(|(_, _, _, cand)| cand).collect()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Closeness {
+    exact_year_miss: u8,
     similarity: std::cmp::Reverse<i64>,
     year_rank: u8,
     extent_miss: u8,
@@ -377,6 +456,7 @@ pub const PROVIDER_ORDER: &[&str] = &[
     "kitsu",
     "bangumi",
     "animeschedule",
+    "justwatch",
     "cinemeta",
     "imdb",
 ];
@@ -387,6 +467,16 @@ fn provider_rank(provider: &str) -> usize {
         .iter()
         .position(|known| *known == provider)
         .unwrap_or(PROVIDER_ORDER.len())
+}
+
+/// With a query year, an exact normalized title in that exact year is its
+/// own tier above every exact-title row in a wrong or unknown year, so a
+/// 2026 "Obsession" can never lose to an older namesake on similarity or
+/// provider order alone.
+fn exact_year_miss(query: &str, year: i32, cand: &Candidate) -> u8 {
+    u8::from(
+        !(year > 0 && cand.year == year && normalize_title(query) == normalize_title(&cand.title)),
+    )
 }
 
 fn closeness(query: &str, year: i32, prefer: Option<Kind>, cand: &Candidate) -> Closeness {
@@ -400,6 +490,7 @@ fn closeness(query: &str, year: i32, prefer: Option<Kind>, cand: &Candidate) -> 
     };
     let shape_miss = u8::from(prefer.is_some_and(|kind| cand.kind != kind));
     Closeness {
+        exact_year_miss: exact_year_miss(query, year, cand),
         similarity: std::cmp::Reverse((similarity.clamp(0.0, 1.0) * 1_000_000.0).round() as i64),
         year_rank,
         extent_miss: 0,
@@ -499,6 +590,7 @@ fn closeness_evidenced(
     };
     let shape_miss = u8::from(prefer.is_some_and(|kind| cand.kind != kind));
     Closeness {
+        exact_year_miss: exact_year_miss(query, year, cand),
         similarity: std::cmp::Reverse((similarity.clamp(0.0, 1.0) * 1_000_000.0).round() as i64),
         year_rank,
         extent_miss,
@@ -774,6 +866,7 @@ fn fetch_identity(
         season: 0,
         episode: 0,
         absolute: false,
+        playback_minutes: 0,
     };
     let found = source.find(cancel, &q)?;
     let want_id = provider_id.trim();
@@ -837,6 +930,55 @@ fn pins_from_table(episodes: &[Episode]) -> Vec<EpisodePin> {
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod provider_cooldown_tests {
+    use super::{PROVIDER_COOLDOWN, cool_provider, is_hard_refusal, provider_is_cooling};
+    use crate::Error;
+
+    #[test]
+    fn only_hard_refusals_cool_a_provider() {
+        for code in ["401", "403", "410", "451"] {
+            let err = Error::other(format!("metadata: unexpected HTTP status {code} Forbidden"));
+            assert!(is_hard_refusal(&err), "{code} is a hard refusal");
+        }
+        for other in [
+            "metadata: request failed: timeout",
+            "metadata: unexpected HTTP status 429 Too Many Requests",
+            "metadata: unexpected HTTP status 503 Service Unavailable",
+            "metadata: decode response: eof",
+        ] {
+            assert!(
+                !is_hard_refusal(&Error::other(other)),
+                "{other} stays retryable"
+            );
+        }
+    }
+
+    #[test]
+    fn a_cooling_provider_is_skipped_until_the_window_passes() {
+        let name = "cooldown-probe-leg";
+        assert!(!provider_is_cooling(name), "starts warm");
+        cool_provider(name);
+        assert!(provider_is_cooling(name), "cooled right after a refusal");
+        assert!(
+            PROVIDER_COOLDOWN.as_secs() >= 60,
+            "the window is not a blink"
+        );
+
+        super::provider_cooldowns()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(
+                name.to_string(),
+                std::time::Instant::now() - std::time::Duration::from_secs(1),
+            );
+        assert!(
+            !provider_is_cooling(name),
+            "an expired entry is pruned and the leg returns"
+        );
+    }
 }
 
 #[cfg(test)]
@@ -1579,6 +1721,128 @@ mod tests {
         assert_eq!(
             search_with(&sources, &cancel(), "Edgerunners", 0, Kind::SERIES).len(),
             1
+        );
+    }
+
+    #[test]
+    fn obsession_2026_ranks_the_justwatch_film_first_in_its_exact_year_tier() {
+        let movie_cand =
+            |provider: &str, id: &str, year: i32, poster: &str, synopsis: &str| Candidate {
+                kind: Kind::MOVIE,
+                title: "Obsession".to_string(),
+                year,
+                provider: provider.to_string(),
+                provider_id: id.to_string(),
+                poster: poster.to_string(),
+                synopsis: synopsis.to_string(),
+                genres: String::new(),
+                length: String::new(),
+                episode_count: 0,
+            };
+        let ranked = rank_rows(
+            "Obsession",
+            2026,
+            Some(Kind::MOVIE),
+            vec![
+                movie_cand("cinemeta", "tt0002019", 2019, "", "Older namesake."),
+                movie_cand(
+                    "cinemeta",
+                    "tt39060004",
+                    2026,
+                    "https://images.metahub.space/poster/large/tt39060004/img.jpg",
+                    "Set in fictional Detroit 1984.",
+                ),
+                movie_cand("justwatch", "tm-unknown-year", 0, "", "Undated namesake."),
+                movie_cand(
+                    "justwatch",
+                    "tm-obsession-2026",
+                    2026,
+                    "https://images.justwatch.com/poster/obsession-2026.jpg",
+                    "A wish comes true at a cost.",
+                ),
+                movie_cand("cinemeta", "tt0002004", 2004, "", "Oldest namesake."),
+            ],
+        );
+        assert_eq!(
+            identities(&ranked),
+            vec![
+                ("justwatch".to_string(), "tm-obsession-2026".to_string()),
+                ("cinemeta".to_string(), "tt39060004".to_string()),
+                ("justwatch".to_string(), "tm-unknown-year".to_string()),
+                ("cinemeta".to_string(), "tt0002019".to_string()),
+                ("cinemeta".to_string(), "tt0002004".to_string()),
+            ],
+            "exact title + exact year first (JustWatch before Cinemeta inside              the tier), then exact-title wrong/unknown-year rows"
+        );
+
+        let merged = merge_same_work(ranked);
+        assert_eq!(
+            merged.len(),
+            3,
+            "2026 rows splice into one work: {merged:?}"
+        );
+        assert_eq!(merged[0].provider, "justwatch");
+        assert_eq!(merged[0].provider_id, "tm-obsession-2026");
+        assert_eq!(
+            merged[0].poster, "https://images.justwatch.com/poster/obsession-2026.jpg",
+            "the merged 2026 work keeps the JustWatch poster, not the metahub 404"
+        );
+        assert!(
+            merged[0].synopsis.contains("wish"),
+            "the merged 2026 work keeps the JustWatch synopsis: {:?}",
+            merged[0].synopsis
+        );
+        assert_eq!(merged[1].provider_id, "tt0002019");
+        assert_eq!(merged[2].provider_id, "tt0002004");
+    }
+
+    #[test]
+    fn obsession_2026_search_serves_the_justwatch_row_over_the_cinemeta_namesake() {
+        let movie = |source_id: &str, artwork: &str, synopsis: &str| Media {
+            source: "fake".to_string(),
+            source_id: source_id.to_string(),
+            kind: Kind::MOVIE,
+            title: "Obsession".to_string(),
+            year: 2026,
+            artwork: artwork.to_string(),
+            synopsis: synopsis.to_string(),
+            ..Media::default()
+        };
+        let cinemeta: Arc<dyn Source> = FakeSource::with_media(
+            "cinemeta",
+            movie(
+                "tt39060004",
+                "https://images.metahub.space/poster/large/tt39060004/img.jpg",
+                "Set in fictional Detroit 1984.",
+            ),
+        )
+        .shared();
+        let justwatch: Arc<dyn Source> = FakeSource::with_media(
+            "justwatch",
+            movie(
+                "tm-obsession-2026",
+                "https://images.justwatch.com/poster/obsession-2026.jpg",
+                "A wish comes true at a cost.",
+            ),
+        )
+        .shared();
+        let hits = search_with(
+            &[cinemeta, justwatch],
+            &cancel(),
+            "Obsession",
+            2026,
+            Kind::MOVIE,
+        );
+        assert_eq!(
+            hits.len(),
+            1,
+            "both 2026 rows splice into one work: {hits:?}"
+        );
+        assert_eq!(hits[0].provider, "justwatch");
+        assert_eq!(hits[0].provider_id, "tm-obsession-2026");
+        assert_eq!(
+            hits[0].poster,
+            "https://images.justwatch.com/poster/obsession-2026.jpg"
         );
     }
 

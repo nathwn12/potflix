@@ -377,13 +377,29 @@ fn cache_root() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
+fn fresh_from(exe_dir: &Path, marker_present: bool) -> Option<PathBuf> {
+    marker_present.then(|| exe_dir.join("potflix-data"))
+}
+
+fn fresh_data_dir() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    fresh_from(dir, dir.join("potflix-fresh-install.txt").is_file())
+}
+
 fn potflix_dir() -> PathBuf {
+    if let Some(fresh) = fresh_data_dir() {
+        return fresh;
+    }
     cache_root()
         .map(|root| root.join(CONFIG_DIR_NAME))
         .unwrap_or_else(|| exe_dir_or_dot().join(CONFIG_DIR_NAME))
 }
 
 pub fn config_path() -> PathBuf {
+    if let Some(fresh) = fresh_data_dir() {
+        return fresh.join(CONFIG_FILE_NAME);
+    }
     cache_root()
         .map(|root| root.join(CONFIG_DIR_NAME).join(CONFIG_FILE_NAME))
         .unwrap_or_else(|| exe_dir_or_dot().join(CONFIG_FILE_NAME))
@@ -394,6 +410,9 @@ pub fn metadata_dir() -> PathBuf {
 }
 
 pub fn scan_index_path() -> PathBuf {
+    if let Some(fresh) = fresh_data_dir() {
+        return fresh.join(SCAN_INDEX_FILE_NAME);
+    }
     cache_root()
         .map(|root| root.join(CONFIG_DIR_NAME).join(SCAN_INDEX_FILE_NAME))
         .unwrap_or_else(|| exe_dir_or_dot().join(SCAN_INDEX_FILE_NAME))
@@ -1398,6 +1417,25 @@ mod tests {
             std::fs::read_dir(dir).expect("read store dir").count(),
             1,
             "the store directory holds the store alone"
+        );
+    }
+
+    #[test]
+    fn fresh_marker_routes_to_potflix_data_beside_exe() {
+        let exe_dir = Path::new("C:\\dev\\potflix-1.5.1-dev");
+        assert_eq!(
+            fresh_from(exe_dir, true),
+            Some(exe_dir.join("potflix-data")),
+            "dev marker: isolated fresh dir"
+        );
+        assert_eq!(
+            fresh_from(exe_dir, false),
+            None,
+            "no marker: prod LAD paths"
+        );
+        assert!(
+            fresh_data_dir().is_none(),
+            "test exe carries no marker, so prod resolution is untouched"
         );
     }
 

@@ -12,7 +12,7 @@ use crate::search::Candidate;
 
 pub const SEARCH_CACHE_FILE_NAME: &str = "search-cache.json";
 
-pub const SEARCH_CACHE_VERSION: i32 = 2;
+pub const SEARCH_CACHE_VERSION: i32 = 3;
 
 pub const SEARCH_CACHE_TTL_SECS: u64 = 7 * 24 * 60 * 60;
 
@@ -575,6 +575,58 @@ mod tests {
         assert_eq!(
             served.rows[0].poster, "https://images.metahub.space/poster/large/tt26657236/img.jpg",
             "the rebuilt page carries the poster"
+        );
+    }
+
+    #[test]
+    fn a_previous_version_file_is_discarded_whole_so_no_row_serves() {
+        let dir = TempDir::new();
+        let path = cache_path(&dir);
+        let stale = serde_json::json!({
+            "version": SEARCH_CACHE_VERSION - 1,
+            "entries": [{
+                "key": "obsession|2026|movie",
+                "rows": [
+                    {
+                        "kind": "MOVIE",
+                        "title": "Obsession",
+                        "year": 2026,
+                        "provider": "cinemeta",
+                        "provider_id": "tt39060004",
+                        "poster": "https://images.metahub.space/poster/large/tt39060004/img.jpg",
+                        "synopsis": "Set in fictional Detroit 1984.",
+                        "genres": "Horror",
+                        "length": "35 min",
+                        "episode_count": 0
+                    }
+                ],
+                "failed": [],
+                "stored_at_secs": now_unix_secs()
+            }]
+        });
+        assert_eq!(
+            SEARCH_CACHE_VERSION, 3,
+            "the bumped-away search cache version is 2"
+        );
+        std::fs::write(&path, serde_json::to_vec(&stale).expect("stale json")).expect("seed v2");
+
+        let cache = SearchCache::load_from(&path);
+        assert!(
+            cache.get("obsession|2026|movie").is_none(),
+            "a v2 page must not answer after the bump"
+        );
+        assert!(
+            !path.exists(),
+            "the stale file is quarantined, not merged row by row"
+        );
+        assert!(
+            corrupt_backup_for(&path).is_some(),
+            "the discarded page is kept aside for diagnosis"
+        );
+        assert!(
+            SearchCache::load_from(&path)
+                .get("obsession|2026|movie")
+                .is_none()
         );
     }
 

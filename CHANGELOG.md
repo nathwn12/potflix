@@ -13,12 +13,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.5.1] - 2026-12-26
 
 - Fixed blank poster boxes in search rows and the selected preview: a Cinemeta catalog row now carries its own large-variant poster, so the card is never art-less before the details fetch lands.
-- Fixed the movie card ignoring the state presets: the Synopsis designer field (on by default) now puts the description first on the movie state line at 72 units, with genres and runtime appended only when they fit whole, so the default preset is runtime-only if the field is off or the note is missing.
-- Search-cache version bumped to 2, so a page of poster-less rows written by 1.5.0 is discarded whole instead of served after the upgrade.
+- Fixed the movie card ignoring the state presets: the note now rides the poster hover tooltip (word-trimmed to 128 units), and the movie default state line is short metadata (Genres · Runtime); the Designer Synopsis field continues to gate all note text (no note anywhere with it off).
+- Movie filenames with Extended, Extended Cut, Extended Edition or Extended Version now match the base title and year, including Rango (2011).
+- Movie matching uses PotPlayer duration to distinguish namesakes and separate their cached results. Manual corrections still win.
+- Potflix checks the active movie poster in the background even with the picker closed. Missing or corrupt images trigger fallback. Conflicting runtimes and catalog IDs disqualify replacement art.
+- Fixed the wrong-film winner for a popular release: JustWatch now leads the movie chain and carries a real popularity order, race results settle on the highest-ranked source instead of whoever answered first, and the picker ranks an exact title plus exact year above lookalikes (Obsession (2026) now wins over a 35-minute film of the same name).
+- Fixed a poster link that loads nothing and never recovers: an artwork URL that answers 404 for a stored record now demotes that record, and the movie fallback chain (JustWatch, Wikipedia, Cinemeta, AniList) fetches a working poster instead of retrying the dead URL every second.
+- Cache supersede: a cache written by any build before 1.5.1 is discarded and rebuilt from scratch (record schema 9 → 10, search-cache version 2 → 3). Saved corrections in `overrides.json` are not cache and carry over.
+- A catalog that answers 401/403/410/451 is skipped for 30 minutes instead of being retried on every keystroke.
+
+Dev builds only:
+
+- A build carrying `potflix-fresh-install.txt` beside the exe keeps all state in `potflix-data` in its own folder, starts empty, and clears its own cache on each launch, so a test build can never touch the installed build's settings or caches.
 
 Tooling, not part of the app fix:
 
 - `tools/rust-test.ps1` selected every testable artifact, so the plain `titleclean` CLI was executed as a test harness and its `usage:` error was read as a failed test; it now selects only artifacts compiled as harnesses (`profile.test`). The CLI stays covered by the titleclean parity step in `tools\check.ps1`.
+- Build speed: the release profile now uses `lto = false`, `codegen-units = 32` and `incremental = true` (a one-file edit rebuilds in ~2 s instead of ~49 s), `rust/.cargo/config.toml` caps rustc at 8 jobs so the desktop stays responsive, and the old fat-LTO single-unit build moved to `--profile dist` (`tools/rust-build.ps1 -Dist`) for release artifacts.
 
 ## [1.5.0] - 2026-12-14
 

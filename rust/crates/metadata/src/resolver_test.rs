@@ -398,6 +398,36 @@ fn ordered_sources_tvmaze_first() {
 }
 
 #[test]
+fn ordered_sources_movie_prefers_justwatch_then_cinemeta() {
+    let dir = TempDir::new();
+    let resolver = resolver_with(
+        &dir.path(),
+        vec![
+            FakeSource::new("cinemeta").shared(),
+            FakeSource::new("anilist").shared(),
+            FakeSource::new("justwatch").shared(),
+            FakeSource::new("imdb").shared(),
+        ],
+    );
+    let movie = Query {
+        kind: Kind::MOVIE,
+        title: "Obsession".to_string(),
+        year: 2026,
+        ..Query::default()
+    };
+    let names: Vec<String> = resolver
+        .ordered_sources(&movie)
+        .iter()
+        .map(|source| source.name().to_string())
+        .collect();
+    assert_eq!(
+        names,
+        vec!["justwatch", "cinemeta", "anilist", "imdb"],
+        "movie preference is justwatch rank 0, cinemeta rank 1"
+    );
+}
+
+#[test]
 fn resolution_buttons_series_and_movie() {
     let series = FakeSource::with_media(
         "tvmaze",

@@ -143,3 +143,19 @@ fn resolve_query_cases() {
     let (show, _) = context_from_path(r"M:\1ARCHIVE\Show\Gag Reel\clip.mkv");
     assert_eq!(show, "Show", "ContextFromPath(Gag Reel leaf) show");
 }
+
+#[test]
+fn extended_movie_release() {
+    for raw in [
+        "Rango 2011 Extended 1080p BluRay x264-OFT.mkv - PotPlayer",
+        "Rango Extended 2011.mkv",
+        "Rango.2011.EXTENDED.CUT.1080p.mkv",
+    ] {
+        let q = resolve_query(raw, "");
+        assert_eq!(
+            (q.kind, q.title.as_str(), q.year),
+            (Kind::MOVIE, "Rango", 2011),
+            "{raw}"
+        );
+    }
+}

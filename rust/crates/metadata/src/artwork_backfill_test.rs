@@ -246,7 +246,7 @@ fn movie_rank_uses_anilist_after_cinemeta() {
     let (_, res, calls) = run(
         &dir,
         movie_winner(signed_artwork()),
-        vec![hit("anilist", WINNER_TITLE, STABLE_COVER, WINNER_YEAR)],
+        vec![movie_hit("anilist", STABLE_COVER)],
     );
     assert!(res.found && res.is_movie, "lookup = {res:?}");
     assert_eq!(res.artwork, STABLE_COVER);
@@ -466,4 +466,306 @@ fn cancelled_art_walk_skips_dormant_source() {
     assert!(res.found, "lookup = {res:?}");
     assert_eq!(res.artwork, signed_artwork(), "no art under cancellation");
     assert_eq!(calls.load(Ordering::SeqCst), 0, "no dormant call");
+}
+const DEAD_COVER: &str = "https://images.metahub.space/poster/large/tt39060004/img.jpg";
+const JW_COVER: &str = "https://images.justwatch.com/poster/50497/s718/beerus.jpg";
+
+fn movie_hit(source: &str, artwork: &str) -> FakeSource {
+    let mut media = winner_media(
+        source,
+        WINNER_TITLE,
+        WINNER_YEAR,
+        artwork.into(),
+        Kind::MOVIE,
+    );
+    media.synopsis.clear();
+    FakeSource::with_media(source, media)
+}
+
+fn justwatch_movie_hit(artwork: &str) -> FakeSource {
+    FakeSource::with_media(
+        "justwatch",
+        Media {
+            source: "justwatch".to_string(),
+            source_id: "tm50497".to_string(),
+            kind: Kind::MOVIE,
+            title: WINNER_TITLE.to_string(),
+            year: WINNER_YEAR,
+            artwork: artwork.to_string(),
+            ..Media::default()
+        },
+    )
+}
+
+fn wait_for_cached_artwork(dir: &TempDir, q: &Query, want: &str) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        if let Some(entry) = cache_load_entry(&dir.path(), &cache_key(q))
+            && let Some(media) = entry.media
+            && media.artwork == want
+        {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "cached artwork never became {want}"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn dead_art_resolver(
+    dir: &TempDir,
+    fallback: FakeSource,
+) -> (crate::Resolver, Arc<std::sync::atomic::AtomicI32>) {
+    let calls = fallback.counter();
+    let winner = movie_winner(DEAD_COVER.to_string()).shared();
+    let resolver = resolver_with_art(
+        dir,
+        vec![Arc::clone(&winner)],
+        vec![winner, fallback.shared()],
+    );
+    (resolver, calls)
+}
+
+#[test]
+fn artwork_dead_replaces_dead_art_via_fallback_and_ignores_unknown_urls() {
+    let dir = TempDir::new();
+    let (resolver, calls) = dead_art_resolver(&dir, justwatch_movie_hit(JW_COVER));
+    let q = beerus_query();
+    let res = resolver
+        .lookup_now(&Cancel::background(), &q)
+        .expect("LookupNow");
+    assert!(res.found, "lookup = {res:?}");
+    assert_eq!(
+        res.artwork, DEAD_COVER,
+        "the dead poster serves until reported"
+    );
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        0,
+        "usable art needs no fallback"
+    );
+
+    assert!(
+        !resolver.artwork_dead("https://example.com/never-served.jpg"),
+        "an unknown URL matches nothing"
+    );
+    assert!(!resolver.artwork_dead(""), "an empty URL matches nothing");
+    assert_eq!(calls.load(Ordering::SeqCst), 0, "no fallback for a miss");
+
+    assert!(
+        resolver.artwork_dead(DEAD_COVER),
+        "the served dead URL matches"
+    );
+    wait_for_cached_artwork(&dir, &q, JW_COVER);
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "one fallback call");
+
+    let res = resolver
+        .lookup_now(&Cancel::background(), &q)
+        .expect("LookupNow after backfill");
+    assert_eq!(res.artwork, JW_COVER, "the replacement poster now serves");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        1,
+        "the replacement is served from memory/cache, not refetched"
+    );
+    assert!(
+        !resolver.artwork_dead(DEAD_COVER),
+        "once replaced, the dead URL no longer matches"
+    );
+}
+
+#[test]
+fn artwork_dead_during_backfill_does_not_spawn_a_second_one() {
+    let dir = TempDir::new();
+    let mut fallback = justwatch_movie_hit(JW_COVER);
+    fallback.delay = Duration::from_millis(600);
+    let (resolver, calls) = dead_art_resolver(&dir, fallback);
+    let q = beerus_query();
+    let res = resolver
+        .lookup_now(&Cancel::background(), &q)
+        .expect("LookupNow");
+    assert_eq!(res.artwork, DEAD_COVER);
+
+    assert!(
+        resolver.artwork_dead(DEAD_COVER),
+        "first report spawns backfill"
+    );
+    assert!(
+        resolver.artwork_dead(DEAD_COVER),
+        "a repeat report while in flight still matches"
+    );
+    wait_for_cached_artwork(&dir, &q, JW_COVER);
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        1,
+        "the in-flight backfill was reused, not spawned twice"
+    );
+}
+
+#[test]
+fn movie_art_checks_shared_ids_and_runtime() {
+    use crate::artwork::{movie_art_conflicts, runtime_conflicts};
+    let mut winner = winner_media(
+        "imdb",
+        WINNER_TITLE,
+        WINNER_YEAR,
+        String::new(),
+        Kind::MOVIE,
+    );
+    winner.source_id = "tt1234567".into();
+    winner.length = "100 min".into();
+    let mut hit = winner.clone();
+    hit.source = "cinemeta".into();
+    hit.source_id = "tt1234568".into();
+    assert!(movie_art_conflicts(&winner, &hit));
+    hit.source = "justwatch".into();
+    hit.source_id = "tm50497".into();
+    hit.length = "105 min".into();
+    assert!(!movie_art_conflicts(&winner, &hit));
+    hit.kind = Kind::SERIES;
+    assert!(movie_art_conflicts(&winner, &hit));
+    hit.kind = Kind::MOVIE;
+    hit.length = "106 min".into();
+    assert!(movie_art_conflicts(&winner, &hit));
+    assert!(!runtime_conflicts(100, "120 min"));
+    assert!(runtime_conflicts(100, "121 min"));
+    assert!(!runtime_conflicts(100, ""));
+    assert!(!runtime_conflicts(0, "100 min"));
+}
+
+#[test]
+fn library_warm_hit_requires_a_matching_movie_duration() {
+    let dir = TempDir::new();
+    let (resolver, _) = dead_art_resolver(&dir, justwatch_movie_hit(JW_COVER));
+    let mut q = Query {
+        kind: Kind::MOVIE,
+        episode: 0,
+        ..beerus_query()
+    };
+    let mut media = winner_media(
+        "cinemeta",
+        WINNER_TITLE,
+        WINNER_YEAR,
+        JW_COVER.into(),
+        Kind::MOVIE,
+    );
+    media.length = "109 min".into();
+    crate::cache::cache_store(&dir.path(), &crate::cache::cache_key(&q), &media).unwrap();
+    q.playback_minutes = 35;
+    assert!(resolver.resolve_cached(&q).is_none());
+    q.playback_minutes = 108;
+    assert_eq!(resolver.resolve_cached(&q).unwrap().artwork, JW_COVER);
+}
+
+#[test]
+fn dead_manual_movie_poster_repairs_without_changing_the_pin() {
+    let dir = TempDir::new();
+    let (resolver, calls) = dead_art_resolver(&dir, justwatch_movie_hit(JW_COVER));
+    let media = winner_media(
+        "cinemeta",
+        WINNER_TITLE,
+        WINNER_YEAR,
+        DEAD_COVER.into(),
+        Kind::MOVIE,
+    );
+    assert_eq!(resolver.pinned_poster(&media, DEAD_COVER, 109), DEAD_COVER);
+    resolver.artwork_dead(DEAD_COVER);
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while resolver.pinned_poster(&media, DEAD_COVER, 109) != JW_COVER {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(media.artwork, DEAD_COVER);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn picker_failure_before_playback_repairs_the_duration_specific_record() {
+    let dir = TempDir::new();
+    let (resolver, calls) = dead_art_resolver(&dir, justwatch_movie_hit(JW_COVER));
+    let q = Query {
+        kind: Kind::MOVIE,
+        playback_minutes: 109,
+        episode: 0,
+        ..beerus_query()
+    };
+    assert!(!resolver.artwork_dead(DEAD_COVER));
+    let cancel = Cancel::background();
+    resolver.lookup_now(&cancel, &q).unwrap();
+    assert!(resolver.resolve(&cancel, &q).unwrap().artwork.is_empty());
+    wait_for_cached_artwork(&dir, &q, JW_COVER);
+    assert_eq!(resolver.resolve(&cancel, &q).unwrap().artwork, JW_COVER);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn dead_poster_echo_falls_through_to_next_source() {
+    let dir = TempDir::new();
+    let resolver = resolver_with_art(
+        &dir,
+        vec![movie_winner(DEAD_COVER.into()).shared()],
+        vec![
+            justwatch_movie_hit(DEAD_COVER).shared(),
+            movie_hit("wikipedia", JW_COVER).shared(),
+        ],
+    );
+    let q = beerus_query();
+    assert_eq!(
+        resolver
+            .lookup_now(&Cancel::background(), &q)
+            .unwrap()
+            .artwork,
+        DEAD_COVER
+    );
+    assert!(resolver.artwork_dead(DEAD_COVER));
+    wait_for_cached_artwork(&dir, &q, JW_COVER);
+}
+
+#[test]
+fn search_registers_justwatch_once() {
+    assert_eq!(
+        crate::resolver::make_search_sources()
+            .iter()
+            .filter(|s| s.name() == "justwatch")
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn serial_and_racing_movie_lookups_drop_runtime_conflicts() {
+    for count in [1, 2] {
+        let dir = TempDir::new();
+        let sources = ["justwatch", "cinemeta"]
+            .into_iter()
+            .take(count)
+            .map(|source| {
+                let mut media = winner_media(
+                    source,
+                    WINNER_TITLE,
+                    WINNER_YEAR,
+                    JW_COVER.into(),
+                    Kind::MOVIE,
+                );
+                media.length = "60 min".into();
+                FakeSource::with_media(source, media).shared()
+            })
+            .collect();
+        let resolver = resolver_with(&dir.path(), sources);
+        let q = Query {
+            kind: Kind::MOVIE,
+            title: WINNER_TITLE.into(),
+            year: WINNER_YEAR,
+            playback_minutes: 120,
+            ..Query::default()
+        };
+        assert!(
+            !resolver
+                .lookup_now(&Cancel::background(), &q)
+                .unwrap()
+                .found
+        );
+    }
 }

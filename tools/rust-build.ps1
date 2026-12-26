@@ -1,5 +1,6 @@
 param(
-  [string]$Out = ""
+  [string]$Out = "",
+  [switch]$Dist
 )
 $ErrorActionPreference = 'Stop'
 
@@ -8,11 +9,12 @@ if ([string]::IsNullOrWhiteSpace($Out)) { $Out = Join-Path $root 'dist\potflix.e
 $Out = [IO.Path]::GetFullPath($Out)
 New-Item -ItemType Directory -Force (Split-Path $Out -Parent) | Out-Null
 
+$profile = if ($Dist) { 'dist' } else { 'release' }
 Push-Location (Join-Path $root 'rust')
 try {
-  cargo build --workspace --release --locked
+  cargo build --workspace --profile $profile --locked
   if ($LASTEXITCODE -ne 0) { throw "cargo build failed (exit $LASTEXITCODE)" }
-  Copy-Item (Join-Path $root 'rust\target\release\potflix.exe') $Out -Force
+  Copy-Item (Join-Path $root "rust\target\$profile\potflix.exe") $Out -Force
 } finally {
   Pop-Location
 }

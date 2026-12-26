@@ -115,6 +115,21 @@ pub fn parse_raw(raw_title: &str) -> Query {
     let mut q = parse(&c.title, &c.episode_tag, &c.episode_name);
     salvage_year(&mut q, &c.episode_tag, s, &c.episode_name);
     salvage_season_pack(&mut q, s);
+    // The year can survive in the cleaned title when an edition follows it.
+    if q.kind == Kind::MOVIE && q.year > 0 {
+        static EXTENDED: LazyLock<Regex> =
+            LazyLock::new(|| re(r"(?i) +extended(?: +(?:cut|edition|version))?$", true));
+        if let Some((start, _)) = EXTENDED.find(&q.title) {
+            let base = q.title[..start].trim_end();
+            let title = base
+                .strip_suffix(&format!(" {}", q.year))
+                .unwrap_or(base)
+                .trim_end();
+            if !title.is_empty() {
+                q.title = title.to_owned();
+            }
+        }
+    }
     q
 }
 

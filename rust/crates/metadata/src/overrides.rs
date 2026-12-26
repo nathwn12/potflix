@@ -145,6 +145,9 @@ pub fn now_ms() -> i64 {
 }
 
 pub fn default_path() -> PathBuf {
+    if let Some(dir) = crate::cache::fresh_install_data_dir() {
+        return dir.join(STORE_FILE_NAME);
+    }
     if let Ok(root) = std::env::var("LOCALAPPDATA")
         && !root.is_empty()
     {

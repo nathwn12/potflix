@@ -189,6 +189,44 @@ fn cache_previous_schema_is_miss() {
 }
 
 #[test]
+fn cache_schema_nine_record_is_not_served() {
+    let dir = TempDir::new();
+    let d = dir.path();
+    let key = cache_key(&series_query("Schema Nine", 1));
+    let stale = CacheFile {
+        key: key.clone(),
+        schema: CACHE_SCHEMA - 1,
+        media: Media {
+            source: "cinemeta".to_string(),
+            source_id: "tt39060004".to_string(),
+            kind: Kind::MOVIE,
+            title: "Obsession".to_string(),
+            year: 2026,
+            synopsis: "Set in fictional Detroit 1984.".to_string(),
+            fetched_at: crate::timefmt::now_rfc3339(),
+            ..Media::default()
+        },
+        not_found: false,
+        checked_at: format_rfc3339(SystemTime::now()),
+    };
+    assert_eq!(stale.schema, 9, "the bumped-away schema is 9");
+    let data = serde_json::to_vec(&stale).expect("encode schema 9 record");
+    store_raw_record(&d, &key, &data);
+    assert!(
+        cache_load(&d, &key).is_none(),
+        "a schema 9 positive must never answer after the bump"
+    );
+    assert!(cache_load_entry(&d, &key).is_none());
+    assert!(!cache_live(&d, &key));
+    assert!(decode_cache_entry(&data, &key).is_none());
+    assert_eq!(
+        count_negatives(&d),
+        0,
+        "a stale positive is not counted as a negative"
+    );
+}
+
+#[test]
 fn cache_has_is_presence_only() {
     let dir = TempDir::new();
     let d = dir.path();

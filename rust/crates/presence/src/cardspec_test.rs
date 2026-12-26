@@ -218,8 +218,8 @@ fn card_spec_default_golden_independent() {
         },
     );
     assert!(
-        d.is_empty() && s == "Paul unites the Fremen \u{b7} Sci-Fi \u{b7} 2h 46m",
-        "movie render = ({d:?}, {s:?}), want empty details under the description"
+        d.is_empty() && s == "Sci-Fi \u{b7} 2h 46m",
+        "movie render = ({d:?}, {s:?}), want empty details and the compact metadata line"
     );
     let (d, s) = def.render("", Some(&Action::default()), &Resolved::default());
     assert!(
@@ -414,45 +414,55 @@ fn card_spec_kind_adapt() {
         raw: &'static str,
         res: Resolved,
         spec: CardSpec,
+        is_movie: bool,
         want_d: &'static str,
         want_s: String,
+        /// The poster hover tooltip is the only surface for the note.
+        want_lt: &'static str,
     }
     let mid = |a: &str, b: &str| format!("{a}{MID}{b}");
     let dash = |a: &str, b: &str| format!("{a}{DASH}{b}");
     let cases = vec![
         Case {
-            name: "movie default leads with the note",
+            name: "movie default is compact metadata, never the note",
             raw: m_raw,
+            is_movie: true,
             res: movie.clone(),
             spec: default_card_spec(),
             want_d: "",
-            want_s: format!("Paul unites the Fremen{MID}Sci-Fi{MID}2h 46m"),
+            want_s: format!("Sci-Fi{MID}2h 46m"),
+            want_lt: "Paul unites the Fremen",
         },
         Case {
             name: "movie episode keeps empty details",
             raw: m_raw,
+            is_movie: true,
             res: movie.clone(),
             spec: CardSpec {
                 details: CARD_DETAILS_EPISODE.to_string(),
                 state: CARD_STATE_DEFAULT.to_string(),
             },
             want_d: "",
-            want_s: format!("Paul unites the Fremen{MID}Sci-Fi{MID}2h 46m"),
+            want_s: format!("Sci-Fi{MID}2h 46m"),
+            want_lt: "Paul unites the Fremen",
         },
         Case {
             name: "movie series drops the year line",
             raw: m_raw,
+            is_movie: true,
             res: movie.clone(),
             spec: CardSpec {
                 details: CARD_DETAILS_SERIES.to_string(),
                 state: CARD_STATE_DEFAULT.to_string(),
             },
             want_d: "",
-            want_s: format!("Paul unites the Fremen{MID}Sci-Fi{MID}2h 46m"),
+            want_s: format!("Sci-Fi{MID}2h 46m"),
+            want_lt: "Paul unites the Fremen",
         },
         Case {
-            name: "movie title preset keeps the note line",
+            name: "movie tag preset keeps the note line",
             raw: m_raw,
+            is_movie: true,
             res: movie,
             spec: CardSpec {
                 details: CARD_DETAILS_TITLE.to_string(),
@@ -460,10 +470,12 @@ fn card_spec_kind_adapt() {
             },
             want_d: "",
             want_s: format!("Paul unites the Fremen{MID}Sci-Fi{MID}2h 46m"),
+            want_lt: "Paul unites the Fremen",
         },
         Case {
             name: "movie synopsis preset carries the note first",
             raw: m_raw,
+            is_movie: true,
             res: Resolved {
                 series: "Dune: Part Two".to_string(),
                 year: 2024,
@@ -479,18 +491,22 @@ fn card_spec_kind_adapt() {
             },
             want_d: "",
             want_s: format!("Paul unites the Fremen{MID}Sci-Fi{MID}2h 46m"),
+            want_lt: "Paul unites the Fremen",
         },
         Case {
             name: "series default",
             raw: s_raw,
+            is_movie: false,
             res: series.clone(),
             spec: default_card_spec(),
             want_d: "",
             want_s: mid("S1 E2", "Canonical Episode"),
+            want_lt: "A brave synopsis",
         },
         Case {
             name: "series episode",
             raw: s_raw,
+            is_movie: false,
             res: series.clone(),
             spec: CardSpec {
                 details: CARD_DETAILS_EPISODE.to_string(),
@@ -498,10 +514,12 @@ fn card_spec_kind_adapt() {
             },
             want_d: "Canonical Episode",
             want_s: "S1 E2".to_string(),
+            want_lt: "A brave synopsis",
         },
         Case {
             name: "series series keeps title",
             raw: s_raw,
+            is_movie: false,
             res: series,
             spec: CardSpec {
                 details: CARD_DETAILS_SERIES.to_string(),
@@ -509,18 +527,22 @@ fn card_spec_kind_adapt() {
             },
             want_d: "",
             want_s: dash("S1 E2", "A brave synopsis"),
+            want_lt: "A brave synopsis",
         },
         Case {
             name: "anime default is series branch",
             raw: a_raw,
+            is_movie: false,
             res: anime.clone(),
             spec: default_card_spec(),
             want_d: "",
             want_s: mid("S1 E1", "The Hero's Rest"),
+            want_lt: "An elf mourns",
         },
         Case {
             name: "anime series ignores year",
             raw: a_raw,
+            is_movie: false,
             res: anime.clone(),
             spec: CardSpec {
                 details: CARD_DETAILS_SERIES.to_string(),
@@ -528,10 +550,12 @@ fn card_spec_kind_adapt() {
             },
             want_d: "",
             want_s: "S1 E1".to_string(),
+            want_lt: "An elf mourns",
         },
         Case {
             name: "anime title",
             raw: a_raw,
+            is_movie: false,
             res: anime,
             spec: CardSpec {
                 details: CARD_DETAILS_TITLE.to_string(),
@@ -539,16 +563,24 @@ fn card_spec_kind_adapt() {
             },
             want_d: "",
             want_s: dash("S1 E1", "An elf mourns"),
+            want_lt: "An elf mourns",
         },
     ];
     for c in &cases {
-        let (d, s) = c.spec.render(c.raw, Some(&run), &c.res);
+        let card = compose_card(c.raw, Some(&run), &c.res, c.is_movie, &c.spec);
         assert!(
-            d == c.want_d && s == c.want_s,
-            "{}: render = ({d:?}, {s:?}), want ({:?}, {:?})",
+            card.details == c.want_d && card.state == c.want_s,
+            "{}: render = ({:?}, {:?}), want ({:?}, {:?})",
             c.name,
+            card.details,
+            card.state,
             c.want_d,
             c.want_s
+        );
+        assert_eq!(
+            card.large_text, c.want_lt,
+            "{}: large_text is the only surface for the note",
+            c.name
         );
     }
 }
@@ -817,22 +849,33 @@ fn assert_state_from_fixture(c: &CardSpecCase, got: &str) {
             );
             return;
         }
-        let head: String = r
-            .synopsis
-            .split_whitespace()
-            .next()
-            .unwrap_or("")
-            .chars()
-            .take(8)
-            .collect();
-        assert!(
-            body.starts_with(&head),
-            "{}: movie state {got:?} must lead with the note word {head:?}",
+        // The default movie preset is compact metadata, never prose: the
+        // note rides the poster hover tooltip instead.
+        let genres = crate::rp_text(&r.genres, 128);
+        let length = crate::rp_text(&r.length, 128);
+        let mut parts: Vec<&str> = Vec::new();
+        if !genres.is_empty() {
+            parts.push(&genres);
+        }
+        if !length.is_empty() {
+            parts.push(&length);
+        }
+        let joined = parts.join(JOIN);
+        let want = if !joined.is_empty() && crate::utf16_units(&joined) <= 48 {
+            joined
+        } else if !length.is_empty() {
+            length
+        } else {
+            genres
+        };
+        assert_eq!(
+            body, want,
+            "{}: a movie with a note still renders compact metadata",
             c.name
         );
         assert!(
-            crate::utf16_units(body) <= STATE_SYNOPSIS_BUDGET,
-            "{}: movie state over the synopsis budget",
+            !body.contains(r.synopsis.trim()),
+            "{}: the note never reaches a movie state line: {got:?}",
             c.name
         );
         return;
@@ -931,7 +974,8 @@ fn card_spec_serde_matches_go_omitempty() {
 }
 
 #[test]
-fn default_state_carries_synopsis_for_series() {
+fn hover_tooltip_carries_the_note_for_movies_and_series() {
+    use crate::compose_card_scoped;
     let run = Action {
         running: true,
         has_start: true,
@@ -955,11 +999,19 @@ fn default_state_carries_synopsis_for_series() {
         &movie,
     );
     assert_eq!(
-        got.state, "Paul unites the Fremen · Sci-Fi · 2h 46m",
-        "movie state leads with the note"
+        got.state, "Sci-Fi · 2h 46m",
+        "the movie default state line is compact metadata, never the note"
     );
     assert_eq!(got.details, "", "movie details stay empty");
-    assert_eq!(got.large_text, "", "the Discord hover slot is empty");
+    assert_eq!(
+        got.large_text, "Paul unites the Fremen",
+        "the poster hover tooltip is the only surface for the movie note"
+    );
+    assert!(
+        !got.state.contains("Paul"),
+        "the note never leaks onto the movie state line: {:?}",
+        got.state
+    );
     let (d, s) = default_card_spec().render(
         "Dune.Part.Two.2024.1080p.mkv - PotPlayer",
         Some(&run),
@@ -969,6 +1021,22 @@ fn default_state_carries_synopsis_for_series() {
         (d.as_str(), s.as_str()),
         (got.details.as_str(), got.state.as_str()),
         "default spec must agree with the builder"
+    );
+    let off = compose_card_scoped(
+        "Dune.Part.Two.2024.1080p.mkv - PotPlayer",
+        Some(&run),
+        &movie,
+        true,
+        &default_card_spec(),
+        false,
+    );
+    assert_eq!(
+        off.large_text, "",
+        "synopsis_on = false drops the tooltip note"
+    );
+    assert_eq!(
+        off.state, "Sci-Fi · 2h 46m",
+        "synopsis_on = false leaves the compact metadata line alone"
     );
     let series = Resolved {
         series: "Canonical Series".to_string(),
@@ -985,13 +1053,16 @@ fn default_state_carries_synopsis_for_series() {
         got.details, "",
         "series details blanks: the header already carries the series title"
     );
-    assert_eq!(got.state, "S1 E2 \u{b7} Canonical Episode", "series state");
+    assert_eq!(got.state, "S1 E2 · Canonical Episode", "series state");
     assert!(
         !got.state.contains("A brave synopsis"),
         "the shipped state line is playback only: {:?}",
         got.state
     );
-    assert_eq!(got.large_text, "", "series tooltip hides episode prose");
+    assert_eq!(
+        got.large_text, "A brave synopsis",
+        "the series note rides the poster hover tooltip"
+    );
     let (d, s) = default_card_spec().render(
         "Show.S01E02.Pilot.1080p.mkv - PotPlayer",
         Some(&run),
@@ -1014,15 +1085,37 @@ fn default_state_carries_synopsis_for_series() {
         "bare movie details blanks: the clean title is the header"
     );
     assert_eq!(
-        got.state, "Paul unites the Fremen",
-        "a bare movie still puts the note on the line"
+        got.state, "",
+        "a bare movie with no genres and no runtime keeps an empty state line"
     );
-    assert_eq!(got.large_text, "", "no synopsis on the Discord wire");
+    assert_eq!(
+        got.large_text, "Paul unites the Fremen",
+        "the bare movie still carries the note on the tooltip"
+    );
     let (d, s) = default_card_spec().render("Movie.mkv - PotPlayer", Some(&run), &bare_movie);
     assert_eq!(
         (d.as_str(), s.as_str()),
         (got.details.as_str(), got.state.as_str()),
         "default spec must agree with the builder"
+    );
+    let empty_note = Resolved {
+        is_movie: true,
+        genres: "Sci-Fi".to_string(),
+        length: "2h 46m".to_string(),
+        ..Resolved::default()
+    };
+    let got = build_activity_resolved(
+        "Dune.Part.Two.2024.1080p.mkv - PotPlayer",
+        Some(&run),
+        &empty_note,
+    );
+    assert_eq!(
+        got.large_text, "",
+        "an empty synopsis leaves the tooltip blank"
+    );
+    assert_eq!(
+        got.state, "Sci-Fi · 2h 46m",
+        "an empty synopsis leaves the metadata line alone"
     );
 }
 
@@ -1362,6 +1455,14 @@ fn slot_completeness_gate() {
                                 kind.label,
                                 if playing { "playing" } else { "paused" }
                             );
+                            // The poster hover tooltip is the only surface for the
+                            // note, for a movie and an episode alike.
+                            let note = crate::rp_text(&res.synopsis, crate::HUGE);
+                            let want_lt = if note.is_empty() {
+                                String::new()
+                            } else {
+                                crate::trim_word(&note, crate::LARGE_TEXT_BUDGET)
+                            };
                             assert!(!card.name.is_empty(), "{ctx}: name blank");
                             let raw_details =
                                 crate::compose_details_for(kind.raw, &res, kind.is_movie, dpreset);
@@ -1375,9 +1476,13 @@ fn slot_completeness_gate() {
                                 card.details.is_empty() || card.details != card.name,
                                 "{ctx}: details repeats the header"
                             );
+                            assert_eq!(
+                                card.large_text, want_lt,
+                                "{ctx}: the hover tooltip carries the trimmed note"
+                            );
                             assert!(
-                                card.large_text.is_empty(),
-                                "{ctx}: Discord hover slot must stay empty: {:?}",
+                                card.large_text.encode_utf16().count() <= crate::LARGE_TEXT_BUDGET,
+                                "{ctx}: large_text over the tooltip budget: {:?}",
                                 card.large_text
                             );
                             if poster {
@@ -1400,14 +1505,15 @@ fn slot_completeness_gate() {
                                         .strip_suffix(PAUSED_MARKER)
                                         .unwrap_or(&card.state)
                                 };
-                                let note = res.synopsis.trim();
+                                let preset_carries_note =
+                                    spreset == CARD_STATE_TAG || spreset == CARD_STATE_SYNOPSIS;
                                 if spreset == CARD_STATE_NONE {
                                     assert!(
                                         card.state.is_empty(),
                                         "{ctx}: none hides the movie state: {:?}",
                                         card.state
                                     );
-                                } else if !note.is_empty() {
+                                } else if !note.is_empty() && preset_carries_note {
                                     let head: String = note
                                         .split_whitespace()
                                         .next()
@@ -1417,7 +1523,7 @@ fn slot_completeness_gate() {
                                         .collect();
                                     assert!(
                                         body.starts_with(&head),
-                                        "{ctx}: movie state must lead with the note: {:?}",
+                                        "{ctx}: the note-bearing preset leads with the note: {:?}",
                                         card.state
                                     );
                                     if !playing {
@@ -1427,6 +1533,32 @@ fn slot_completeness_gate() {
                                             card.state
                                         );
                                     }
+                                } else if !note.is_empty() {
+                                    // The default preset is compact metadata: the note
+                                    // rides the poster hover tooltip instead.
+                                    let want = movie_meta(&res, !playing);
+                                    assert_eq!(
+                                        card.state, want,
+                                        "{ctx}: the default movie preset is compact metadata"
+                                    );
+                                    assert!(
+                                        !card.state.contains(&note),
+                                        "{ctx}: the note never reaches a movie state line: {:?}",
+                                        card.state
+                                    );
+                                    if !playing && !want.is_empty() {
+                                        assert!(
+                                            card.state.ends_with(PAUSED_MARKER),
+                                            "{ctx}: paused movie meta keeps the marker: {:?}",
+                                            card.state
+                                        );
+                                    }
+                                } else if spreset == CARD_STATE_DEFAULT {
+                                    let want = movie_meta(&res, !playing);
+                                    assert_eq!(
+                                        card.state, want,
+                                        "{ctx}: the default movie preset is compact metadata"
+                                    );
                                 } else if spreset == CARD_STATE_TAG && !res.genres.trim().is_empty()
                                 {
                                     assert!(
@@ -1472,11 +1604,6 @@ fn slot_completeness_gate() {
                                     );
                                 }
                             }
-                            assert!(
-                                card.large_text.is_empty(),
-                                "{ctx}: Discord hover slot must stay empty: {:?}",
-                                card.large_text
-                            );
                             for (slot, line, budget) in [
                                 ("name", card.name.as_str(), 128usize),
                                 ("details", card.details.as_str(), 128usize),
@@ -1501,15 +1628,15 @@ fn slot_completeness_gate() {
                                 card.state
                             );
                             assert_gate_cut("state", &card.state, state_budget, &ctx);
-                            if (vlabel == "nospace" || vlabel == "cjk")
-                                && spreset != CARD_STATE_NONE
-                            {
+                            if vlabel == "nospace" || vlabel == "cjk" {
                                 assert!(
-                                    card.large_text.is_empty(),
-                                    "{ctx}: large_text stays empty for long prose: {:?}",
+                                    card.large_text.ends_with('\u{2026}'),
+                                    "{ctx}: unbounded prose is cut in the tooltip: {:?}",
                                     card.large_text
                                 );
-                                if state_carries_synopsis(&card.state, &res.synopsis) {
+                                if spreset != CARD_STATE_NONE
+                                    && state_carries_synopsis(&card.state, &res.synopsis)
+                                {
                                     if playing {
                                         assert!(
                                             card.state.ends_with('\u{2026}'),
@@ -1525,12 +1652,27 @@ fn slot_completeness_gate() {
                                     }
                                 }
                             }
-                            if vlabel == "sentence" && spreset != CARD_STATE_NONE && !kind.is_movie
-                            {
-                                assert_eq!(card.large_text, "", "{ctx}: hover slot stays empty");
+                            if vlabel == "sentence" && spreset != CARD_STATE_NONE {
+                                assert!(
+                                    card.large_text.starts_with(&"x".repeat(8)),
+                                    "{ctx}: the tooltip carries the note itself: {:?}",
+                                    card.large_text
+                                );
                             }
                             if !res.synopsis.is_empty() {
-                                assert_eq!(card.large_text, "", "{ctx}: hover slot stays empty");
+                                assert_eq!(
+                                    card.large_text, want_lt,
+                                    "{ctx}: hover slot carries the trimmed note"
+                                );
+                                if kind.is_movie && spreset == CARD_STATE_DEFAULT {
+                                    let head: String =
+                                        res.synopsis.trim().chars().take(8).collect();
+                                    assert!(
+                                        !card.state.contains(head.trim()),
+                                        "{ctx}: the note never reaches a movie default state: {:?}",
+                                        card.state
+                                    );
+                                }
                                 if spreset != CARD_STATE_NONE
                                     && state_carries_synopsis(&card.state, &res.synopsis)
                                 {
@@ -1542,6 +1684,40 @@ fn slot_completeness_gate() {
                 }
             }
         }
+    }
+}
+
+/// A movie's default state line: "Genres · Runtime" when the pair fits whole,
+/// else the runtime alone, else the genres alone. Never a cut genre list.
+fn movie_meta(r: &Resolved, paused: bool) -> String {
+    let cap = if paused {
+        crate::MOVIE_META_BUDGET - PAUSED_MARKER.len()
+    } else {
+        crate::MOVIE_META_BUDGET
+    };
+    let g = crate::rp_text(&r.genres, crate::HUGE);
+    let l = crate::rp_text(&r.length, crate::HUGE);
+    let mut parts: Vec<&str> = Vec::new();
+    if !g.is_empty() {
+        parts.push(&g);
+    }
+    if !l.is_empty() {
+        parts.push(&l);
+    }
+    let joined = parts.join(crate::JOINER);
+    let line = if !joined.is_empty() && joined.encode_utf16().count() <= cap {
+        joined
+    } else if !l.is_empty() {
+        crate::trim_word(&l, cap)
+    } else if !g.is_empty() {
+        crate::trim_word(&g, cap)
+    } else {
+        return String::new();
+    };
+    if paused {
+        format!("{line}{PAUSED_MARKER}")
+    } else {
+        line
     }
 }
 
@@ -1710,8 +1886,12 @@ fn kept_line_combos_compose_without_repeating_the_header() {
     let card = compose_card(MOVIE_RAW, Some(&run), &movie, true, &default_card_spec());
     assert_eq!(card.details, "", "movie default details stay empty");
     assert_eq!(
-        card.state, "Paul unites the Fremen · Sci-Fi · 2h 46m",
-        "movie default state leads with the note"
+        card.state, "Sci-Fi · 2h 46m",
+        "movie default state is compact metadata, never the note"
+    );
+    assert_eq!(
+        card.large_text, "Paul unites the Fremen",
+        "the movie note rides the poster hover tooltip"
     );
     assert_eq!(card.name, "Dune: Part Two", "the header keeps the title");
     assert!(
@@ -1727,5 +1907,15 @@ fn kept_line_combos_compose_without_repeating_the_header() {
     assert_eq!(
         card.state, "Paul unites the Fremen \u{b7} Sci-Fi \u{b7} 2h 46m",
         "movie synopsis state leads with the note"
+    );
+    assert_eq!(
+        card.large_text, "Paul unites the Fremen",
+        "the synopsis preset still ships the tooltip note"
+    );
+    let card = compose_card(MOVIE_RAW, Some(&run), &movie, true, &default_card_spec());
+    assert!(
+        !card.state.contains("Paul unites the Fremen"),
+        "the note never reaches the default movie state line: {:?}",
+        card.state
     );
 }

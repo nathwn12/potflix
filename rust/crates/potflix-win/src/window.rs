@@ -4009,12 +4009,7 @@ pub const fn report_button_label() -> &'static str {
 
 #[must_use]
 pub fn repair_report_dir() -> std::path::PathBuf {
-    if let Ok(d) = std::env::var("LOCALAPPDATA")
-        && !d.is_empty()
-    {
-        return std::path::Path::new(&d).join("Potflix").join("inventory");
-    }
-    app_support::debuglog::exe_dir_or_dot().join("inventory")
+    crate::settings::base_dir().join("inventory")
 }
 
 #[must_use]
@@ -4194,7 +4189,7 @@ fn cached_search(key: &str) -> Option<metadata::CachedSearch> {
     {
         return map.get(key).cloned();
     }
-    metadata::search_cache_get(key)
+    metadata::SearchCache::load_from(&crate::settings::search_cache_path()).get(key)
 }
 
 fn store_search(key: &str, rows: &[Candidate], failed: &[String]) {
@@ -4213,7 +4208,8 @@ fn store_search(key: &str, rows: &[Candidate], failed: &[String]) {
         );
         return;
     }
-    metadata::search_cache_put(key, rows, failed);
+    let mut cache = metadata::SearchCache::load_from(&crate::settings::search_cache_path());
+    let _ = cache.put(key, rows, failed);
 }
 
 #[cfg(test)]
@@ -4387,6 +4383,9 @@ pub struct UiState {
     pub picker_path: String,
     picker_slot: Arc<Mutex<Vec<(u64, FixOutcome)>>>,
     pub picker_search: PickerSearch,
+    /// Wired by the app to its Resolver::artwork_dead; default is a no-op
+    /// (potflix-win cannot reach the app crate's resolver static).
+    pub artwork_dead: Arc<dyn Fn(&str) -> bool + Send + Sync>,
     pub cache_enabled: bool,
     pub preload: PreloadCache,
     pub presets_hint_filter: crate::search::KindFilter,
@@ -4469,6 +4468,7 @@ impl Default for UiState {
             picker_path: String::new(),
             picker_slot: Arc::new(Mutex::new(Vec::new())),
             picker_search: Arc::new(default_picker_search_uncached),
+            artwork_dead: Arc::new(|_| false),
             cache_enabled: false,
             preload: PreloadCache::default(),
             presets_hint_filter: crate::search::KindFilter::All,
@@ -4538,7 +4538,9 @@ fn default_scan_run(
 }
 
 fn default_scan_dirs() -> Vec<String> {
-    app_support::config::load_config().dirs
+    app_support::config::load_config_from(&crate::settings::config_path())
+        .unwrap_or_default()
+        .dirs
 }
 
 #[must_use]
@@ -5634,23 +5636,26 @@ fn fix_match_worker(job: FixJob) -> FixOutcome {
                 Err(_) => FixOutcome::Failed,
             }
         }
-        FixJob::Unmatch { scope, key } => match metadata::overrides::load() {
-            Ok(mut store) => match store.remove(scope, &key) {
-                Ok(()) => FixOutcome::Latched(FIX_MATCH_AUTO_STATUS.to_string()),
+        FixJob::Unmatch { scope, key } => {
+            match metadata::overrides::load_from(&crate::settings::overrides_path()) {
+                Ok(mut store) => match store.remove(scope, &key) {
+                    Ok(()) => FixOutcome::Latched(FIX_MATCH_AUTO_STATUS.to_string()),
+                    Err(_) => FixOutcome::Failed,
+                },
                 Err(_) => FixOutcome::Failed,
-            },
-            Err(_) => FixOutcome::Failed,
-        },
+            }
+        }
     }
 }
 
 fn fix_match_put(path: &str, over: &Override) -> Result<(), metadata::Error> {
-    let mut store = metadata::overrides::load().map_err(|err| {
-        app_logf(&format!(
-            "overrides: load failed, refusing to clobber matches: {err}"
-        ));
-        err
-    })?;
+    let mut store =
+        metadata::overrides::load_from(&crate::settings::overrides_path()).map_err(|err| {
+            app_logf(&format!(
+                "overrides: load failed, refusing to clobber matches: {err}"
+            ));
+            err
+        })?;
     store.put_correction(path, over.clone())
 }
 
@@ -5661,12 +5666,13 @@ fn fix_match_save_provisional(
     path: &str,
 ) -> Result<Override, metadata::Error> {
     let over = crate::search::provisional_override(cand, scope, key.to_string());
-    let mut store = metadata::overrides::load().map_err(|err| {
-        app_logf(&format!(
-            "overrides: load failed, refusing to clobber matches: {err}"
-        ));
-        err
-    })?;
+    let mut store =
+        metadata::overrides::load_from(&crate::settings::overrides_path()).map_err(|err| {
+            app_logf(&format!(
+                "overrides: load failed, refusing to clobber matches: {err}"
+            ));
+            err
+        })?;
     store.put_correction(path, over.clone())?;
     Ok(over)
 }
@@ -5926,7 +5932,7 @@ impl FixMatchState {
             seed_movie
         };
         let choices = fix_match_scope_choices(&now.path, is_movie);
-        let matched = metadata::overrides::load()
+        let matched = metadata::overrides::load_from(&crate::settings::overrides_path())
             .ok()
             .and_then(|store| store.resolve_for(&now.path).cloned());
         let screen = if matched.is_some() {
@@ -7985,9 +7991,8 @@ impl UiState {
     }
 
     pub fn enter_settings(&mut self) {
-        self.startup_state =
-            crate::settings::sync_startup_cache(&app_support::config::config_path());
-        let cfg = app_support::config::load_config();
+        self.startup_state = crate::settings::sync_startup_cache(&self.cfg_path());
+        let cfg = app_support::config::load_config_from(&self.cfg_path()).unwrap_or_default();
         self.scan_speed_state = cfg.effective_scan_speed().to_string();
         self.theme_state = cfg.effective_theme().to_string();
         set_live_theme(&self.theme_state);
@@ -7999,7 +8004,9 @@ impl UiState {
     }
 
     pub fn enter_card(&mut self) {
-        self.card_specs_state = app_support::config::load_config().effective_card_specs();
+        self.card_specs_state = app_support::config::load_config_from(&self.cfg_path())
+            .unwrap_or_default()
+            .effective_card_specs();
         self.open_card();
     }
 
@@ -9530,7 +9537,9 @@ impl UiState {
     }
 
     pub fn refresh_dir_list(&mut self) {
-        self.ui_dirs = app_support::config::load_config().dirs;
+        self.ui_dirs = app_support::config::load_config_from(&self.cfg_path())
+            .unwrap_or_default()
+            .dirs;
         let n = self.ui_dirs.len() as i32;
         self.sel_row = clamp_sel_row(self.sel_row, self.ui_dirs.len());
         if self.hover_row >= n {
@@ -9732,7 +9741,7 @@ impl UiState {
         if path.trim().is_empty() {
             return None;
         }
-        let stamp = std::fs::metadata(metadata::overrides::default_path())
+        let stamp = std::fs::metadata(crate::settings::overrides_path())
             .and_then(|m| m.modified())
             .ok();
         let memo = self
@@ -9743,7 +9752,7 @@ impl UiState {
             return memo.as_ref().and_then(|(_, _, found)| found.clone());
         }
         drop(memo);
-        let found = metadata::overrides::load()
+        let found = metadata::overrides::load_from(&crate::settings::overrides_path())
             .ok()
             .and_then(|store| store.resolve_for(&path).cloned())
             .map(|o| (o.provider, o.scope));
@@ -9836,7 +9845,7 @@ impl UiState {
                 self.set_status_text("Save failed.");
                 return;
             }
-        } else if let Err(e) = app_support::config::save_config(&cfg) {
+        } else if let Err(e) = app_support::config::save_config_to(&self.cfg_path(), &cfg) {
             app_logf(&format!("card: save failed: {e}"));
             self.set_status_text("Save failed.");
             return;
@@ -9859,7 +9868,7 @@ impl UiState {
     pub fn cfg_path(&self) -> std::path::PathBuf {
         self.test_config_path
             .clone()
-            .unwrap_or_else(app_support::config::config_path)
+            .unwrap_or_else(crate::settings::config_path)
     }
 
     fn load_config_for_write(&mut self, log_scope: &str) -> Option<app_support::config::Config> {
@@ -10208,7 +10217,7 @@ impl UiState {
     fn apply_clear_metadata(&mut self) {
         if let Err(e) = crate::settings::clear_metadata_cache(
             &crate::settings::metadata_dir(),
-            &metadata::search_cache_path(),
+            &crate::settings::search_cache_path(),
         ) {
             app_logf(&format!("library: clear metadata failed: {}", e.message()));
             self.set_status_text(fit_scan_status(&format!(
@@ -13443,7 +13452,12 @@ pub fn create_main_window() -> Result<(), String> {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         AdjustWindowRectEx, CreateWindowExW, RegisterClassExW, WNDCLASSEXW,
     };
-    set_live_theme(app_support::config::load_config().effective_theme());
+    crate::settings::ensure_fresh_cache_wiped();
+    set_live_theme(
+        app_support::config::load_config_from(&crate::settings::config_path())
+            .unwrap_or_default()
+            .effective_theme(),
+    );
     unsafe {
         crate::win32::OleInitialize(std::ptr::null());
     }
@@ -13516,7 +13530,8 @@ pub fn create_main_window() -> Result<(), String> {
         let mut st = ui();
         st.main_hwnd = hwnd as usize;
         st.ui_icon = class_icon as usize;
-        st.theme_state = app_support::config::load_config()
+        st.theme_state = app_support::config::load_config_from(&crate::settings::config_path())
+            .unwrap_or_default()
             .effective_theme()
             .to_string();
         set_live_theme(&st.theme_state);
@@ -16748,12 +16763,28 @@ mod tests {
             },
         );
         assert_eq!(st.preview_synopsis(), long, "full stored synopsis");
+        let opening: String = long.split(' ').take(8).collect::<Vec<_>>().join(" ");
         let (card, _) = st.preview_activity();
         assert!(
-            card.large_text.is_empty(),
-            "episode-sourced prose must never ride: {:?}",
+            !card.large_text.is_empty(),
+            "the poster tooltip carries the note for an episode too"
+        );
+        assert!(
+            card.large_text.starts_with(&opening),
+            "the tooltip opens with the note: {:?}",
             card.large_text
         );
+        assert!(
+            card.large_text.ends_with('\u{2026}'),
+            "a ~200-char note is word-trimmed with a trailing ellipsis: {:?}",
+            card.large_text
+        );
+        assert!(
+            card.large_text.encode_utf16().count() <= 128,
+            "the tooltip stays inside the 128-unit budget: {:?}",
+            card.large_text
+        );
+        let first_snippet = card.large_text.clone();
         st.record_preview(
             CardKind::Series,
             "Breaking.Bad.S04E07.Problem.Dog.1080p.mkv - PotPlayer".to_string(),
@@ -16775,7 +16806,10 @@ mod tests {
             },
         );
         let (card, _) = st.preview_activity();
-        assert_eq!(card.large_text, "", "no synopsis snippet on the wire");
+        assert_eq!(
+            card.large_text, first_snippet,
+            "synopsis_is_work no longer gates the tooltip"
+        );
         assert_eq!(
             st.preview_synopsis(),
             long,
@@ -18480,7 +18514,8 @@ mod tests {
                 "provisional: the merged synopsis rides the media snapshot"
             );
             assert!(over.episodes.is_empty(), "provisional: no episode table");
-            let store = metadata::overrides::load().expect("reload");
+            let store =
+                metadata::overrides::load_from(&crate::settings::overrides_path()).expect("reload");
             let got = store.resolve_for(&path).expect("corrected latch");
             assert_eq!(got.scope, Scope::Series);
             assert_eq!(got.title, "Show");
@@ -18498,7 +18533,8 @@ mod tests {
             fix_match_save_provisional(&fix_series_candidate(), Scope::Series, &key, &path)
                 .expect("provisional");
             fix_match_put(&path, &fix_full_series_override(&key)).expect("full save");
-            let store = metadata::overrides::load().expect("reload");
+            let store =
+                metadata::overrides::load_from(&crate::settings::overrides_path()).expect("reload");
             let got = store.resolve_for(&path).expect("full latch");
             assert_eq!(got.episodes.len(), 2);
             assert_eq!(got.episodes[0].title, "episode 1");
@@ -18517,8 +18553,8 @@ mod tests {
             let path = fix_movie_path();
             let movie_key = metadata::overrides::movie_key(&path);
             assert!(!movie_key.is_empty());
-            let mut store =
-                metadata::overrides::load().unwrap_or_else(|_| metadata::overrides::Store::empty());
+            let mut store = metadata::overrides::load_from(&crate::settings::overrides_path())
+                .unwrap_or_else(|_| metadata::overrides::Store::empty());
             store
                 .put(Override {
                     scope: Scope::Movie,
@@ -18549,7 +18585,8 @@ mod tests {
             assert_eq!(scope, Scope::Series, "movie file + TV choice saves Series");
             fix_match_save_provisional(&fix_series_candidate(), scope, &key, &path)
                 .expect("series correction");
-            let store = metadata::overrides::load().expect("reload");
+            let store =
+                metadata::overrides::load_from(&crate::settings::overrides_path()).expect("reload");
             assert!(
                 store.lookup_movie(&path).is_none(),
                 "the corrected series must clear the old movie latch"
@@ -18570,8 +18607,8 @@ mod tests {
             let path = fix_series_path();
             let show_key = metadata::overrides::series_key_for(&path).unwrap();
             let season_key = metadata::overrides::season_key_for(&path).unwrap();
-            let mut store =
-                metadata::overrides::load().unwrap_or_else(|_| metadata::overrides::Store::empty());
+            let mut store = metadata::overrides::load_from(&crate::settings::overrides_path())
+                .unwrap_or_else(|_| metadata::overrides::Store::empty());
             for (scope, key) in [(Scope::Series, show_key), (Scope::Season, season_key)] {
                 store
                     .put(Override {
@@ -18604,7 +18641,8 @@ mod tests {
             );
             fix_match_save_provisional(&fix_movie_candidate(), scope, &key, &path)
                 .expect("movie correction");
-            let store = metadata::overrides::load().expect("reload");
+            let store =
+                metadata::overrides::load_from(&crate::settings::overrides_path()).expect("reload");
             assert!(
                 store.lookup_series(&path).is_some(),
                 "the corrected movie must keep the show-wide series latch"
@@ -18758,7 +18796,8 @@ mod tests {
                 !err.to_string().is_empty(),
                 "the dialog reports the failure instead of spawning"
             );
-            let store = metadata::overrides::load().expect("reload");
+            let store =
+                metadata::overrides::load_from(&crate::settings::overrides_path()).expect("reload");
             assert!(
                 store.resolve_for(&path).is_none(),
                 "a failed provisional must leave no latch behind"
@@ -18788,7 +18827,8 @@ mod tests {
                 fix_match_latch_failure(false, "Show"),
                 FixOutcome::Failed
             ));
-            let store = metadata::overrides::load().expect("reload");
+            let store =
+                metadata::overrides::load_from(&crate::settings::overrides_path()).expect("reload");
             let got = store.resolve_for(&path).expect("provisional kept");
             assert_eq!(got.title, "Show");
             assert!(got.episodes.is_empty());
@@ -18800,8 +18840,8 @@ mod tests {
         crate::test_env::EnvGuard::with_scratch("fix-put-correction", |_dir| {
             let path = fix_series_path();
             let movie_key = metadata::overrides::movie_key(&path);
-            let mut store =
-                metadata::overrides::load().unwrap_or_else(|_| metadata::overrides::Store::empty());
+            let mut store = metadata::overrides::load_from(&crate::settings::overrides_path())
+                .unwrap_or_else(|_| metadata::overrides::Store::empty());
             store
                 .put(Override {
                     scope: Scope::Movie,
@@ -18818,7 +18858,8 @@ mod tests {
                 .expect("seed movie latch");
             let key = metadata::overrides::series_key_for(&path).unwrap();
             fix_match_put(&path, &fix_full_series_override(&key)).expect("full save");
-            let store = metadata::overrides::load().expect("reload");
+            let store =
+                metadata::overrides::load_from(&crate::settings::overrides_path()).expect("reload");
             assert!(store.lookup_movie(&path).is_none());
             let got = store.resolve_for(&path).expect("series latch");
             assert_eq!(got.episodes.len(), 2);
@@ -21981,16 +22022,32 @@ mod tests {
             },
         );
         let (before, have) = st.preview_activity();
-        assert!(have && !before.state.is_empty() && !before.large_image.is_empty());
+        assert!(have && !before.large_image.is_empty(), "covers are on");
+        assert_eq!(
+            before.state, "Sci-Fi \u{b7} 2h 46m",
+            "the movie state preset is the joined genres and runtime, never the note"
+        );
+        assert!(
+            before.details.is_empty(),
+            "a movie card carries no details line: {:?}",
+            before.details
+        );
+        assert_eq!(
+            before.large_text, "Paul unites with the Fremen.",
+            "the tooltip carries the note verbatim when it fits"
+        );
         st.toggle_designer_field(DesignerField::Details);
         assert!(!presence::live_designer().details);
         assert!(st.preview_activity().0.details.is_empty());
         let (off, _) = st.preview_activity();
         assert!(!off.large_image.is_empty(), "covers are always on");
-        assert!(
-            off.large_text.is_empty(),
-            "episode-sourced prose never rides the tooltip: {:?}",
-            off.large_text
+        assert_eq!(
+            off.large_text, "Paul unites with the Fremen.",
+            "Details off never touches the poster tooltip"
+        );
+        assert_eq!(
+            off.state, "Sci-Fi \u{b7} 2h 46m",
+            "Details off leaves the movie state preset alone"
         );
         st.toggle_designer_field(DesignerField::Timers);
         let (off, _) = st.preview_activity();

@@ -15,6 +15,10 @@ pub enum KindFilter {
 pub const ANIME_PROVIDERS: &[&str] = &["anilist", "kitsu", "tenrai", "bangumi", "animeschedule"];
 
 pub const REGULAR_PROVIDERS: &[&str] = &["cinemeta", "tvmaze", "imdb"];
+/// Regular legs that only answer for movies. JustWatch carries a real
+/// popularity order and is the fallback that covers a release the other
+/// catalogs know but have no poster for.
+pub const MOVIE_ONLY_PROVIDERS: &[&str] = &["justwatch"];
 pub const ANIME_LEG_PROVIDERS: &[&str] =
     &["anilist", "tenrai", "kitsu", "bangumi", "animeschedule"];
 
@@ -38,11 +42,12 @@ impl KindFilter {
                 "kitsu",
                 "bangumi",
                 "animeschedule",
+                "justwatch",
                 "cinemeta",
                 "imdb",
             ],
             KindFilter::Series => &["tvmaze", "cinemeta", "imdb"],
-            KindFilter::Movies => &["cinemeta", "imdb"],
+            KindFilter::Movies => &["justwatch", "cinemeta", "imdb"],
             KindFilter::AnimeSeries | KindFilter::AnimeMovies => {
                 &["anilist", "tenrai", "kitsu", "bangumi", "animeschedule"]
             }
@@ -53,6 +58,7 @@ impl KindFilter {
     pub fn providers_for_kind(kind: Kind) -> &'static [&'static str] {
         if kind == Kind::MOVIE {
             &[
+                "justwatch",
                 "cinemeta",
                 "imdb",
                 "anilist",
@@ -350,6 +356,60 @@ impl MediaPicker {
 }
 
 #[must_use]
+pub fn picker_provider_rank(provider: &str) -> usize {
+    let provider = provider.trim().to_ascii_lowercase();
+    KindFilter::All
+        .providers()
+        .iter()
+        .position(|known| *known == provider)
+        .unwrap_or(KindFilter::All.providers().len())
+}
+
+/// Picker tier for a year-qualified query: exact normalized title with the
+/// exact year first, exact title with a wrong or unknown year next, then
+/// everything else.
+#[must_use]
+pub fn picker_year_tier(query: &str, year: i32, cand: &Candidate) -> u8 {
+    let wanted = metadata_core::match_::normalize_title(query);
+    let exact = !wanted.is_empty() && wanted == metadata_core::match_::normalize_title(&cand.title);
+    if exact && cand.year == year {
+        0
+    } else if exact {
+        1
+    } else {
+        2
+    }
+}
+
+fn rank_picker_year_rows(
+    query: &str,
+    year: i32,
+    prefer: Option<Kind>,
+    evidence: Option<metadata::search::LocalRankEvidence<'_>>,
+    rows: Vec<Candidate>,
+) -> Vec<Candidate> {
+    let mut tiers: [Vec<(usize, usize, Candidate)>; 2] = [Vec::new(), Vec::new()];
+    let mut rest: Vec<Candidate> = Vec::new();
+    for (index, cand) in rows.into_iter().enumerate() {
+        let tier = picker_year_tier(query, year, &cand);
+        if tier < 2 {
+            tiers[tier as usize].push((picker_provider_rank(&cand.provider), index, cand));
+        } else {
+            rest.push(cand);
+        }
+    }
+    let mut out: Vec<Candidate> = Vec::new();
+    for tier_rows in tiers {
+        let mut tier_rows = tier_rows;
+        tier_rows.sort_by_key(|a| (a.0, a.1));
+        out.extend(tier_rows.into_iter().map(|(_, _, cand)| cand));
+    }
+    out.extend(metadata::search::rank_rows_with(
+        query, year, prefer, evidence, rest,
+    ));
+    out
+}
+#[must_use]
 pub fn merge_candidates(query: &str, passes: Vec<Vec<Candidate>>) -> Vec<Candidate> {
     merge_candidates_for(query, 0, None, passes)
 }
@@ -382,15 +442,27 @@ pub fn merge_candidates_evidenced(
             }
         }
     }
-    let out = metadata::search::rank_rows_with(
-        query,
-        year,
-        prefer,
-        evidence
-            .filter(|evidence| evidence.applies())
-            .map(LocalEvidence::rank_evidence),
-        out,
-    );
+    let out = if year > 0 {
+        rank_picker_year_rows(
+            query,
+            year,
+            prefer,
+            evidence
+                .filter(|evidence| evidence.applies())
+                .map(LocalEvidence::rank_evidence),
+            out,
+        )
+    } else {
+        metadata::search::rank_rows_with(
+            query,
+            year,
+            prefer,
+            evidence
+                .filter(|evidence| evidence.applies())
+                .map(LocalEvidence::rank_evidence),
+            out,
+        )
+    };
     metadata::merge_same_work(out)
 }
 
@@ -916,6 +988,60 @@ mod tests {
     }
 
     #[test]
+    fn year_qualified_picker_puts_exact_title_and_year_first_jw_before_cinemeta() {
+        use super::{Candidate, Kind, merge_candidates_for};
+
+        let cand = |title: &str, year: i32, provider: &str, id: &str| Candidate {
+            kind: Kind::MOVIE,
+            title: title.to_string(),
+            year,
+            provider: provider.to_string(),
+            provider_id: id.to_string(),
+            poster: format!("https://example.com/{id}.jpg"),
+            synopsis: String::new(),
+            genres: String::new(),
+            length: "109m".to_string(),
+            episode_count: 0,
+        };
+        let older = cand("Obsession", 1976, "cinemeta", "tt-older");
+        let cop = cand("Obsession Cop", 2026, "cinemeta", "tt-cop");
+        let mut unknown_year = cand("Obsession", 0, "imdb", "tt-unknown");
+        unknown_year.kind = Kind::SERIES; // series kind keeps it from splicing into the movie row
+        let jw = cand("Obsession", 2026, "justwatch", "jw-2026");
+        let same_year_cinemeta = cand("Obsession", 2026, "cinemeta", "tt-2026");
+
+        let merged = merge_candidates_for(
+            "Obsession",
+            2026,
+            None,
+            vec![vec![older, cop, unknown_year, jw, same_year_cinemeta]],
+        );
+
+        assert_eq!(
+            merged[0].provider, "justwatch",
+            "exact title + exact year tier first, JustWatch before Cinemeta: {merged:?}"
+        );
+        assert_eq!(merged[0].provider_id, "jw-2026");
+        assert_eq!(merged[0].year, 2026);
+        assert_eq!(
+            merged[1].year, 1976,
+            "exact title with a wrong year sits below the exact-year tier"
+        );
+        assert_eq!(
+            merged[2].provider, "imdb",
+            "exact title with an unknown year is in the same below tier, provider order inside it"
+        );
+        assert_eq!(
+            merged[3].title, "Obsession Cop",
+            "non-exact titles rank last"
+        );
+        assert_eq!(
+            merged.len(),
+            4,
+            "the two 2026 Obsessions splice into one work"
+        );
+    }
+    #[test]
     fn closeness_puts_the_exact_work_first_regardless_of_year() {
         use super::{merge_candidates, merge_candidates_for};
 
@@ -1011,8 +1137,18 @@ mod tests {
         );
         assert_eq!(
             KindFilter::All.providers(),
-            metadata::search::PROVIDER_ORDER,
-            "the picker's All order is the ranker's final tie-break"
+            &[
+                "tvmaze",
+                "anilist",
+                "tenrai",
+                "kitsu",
+                "bangumi",
+                "animeschedule",
+                "justwatch",
+                "cinemeta",
+                "imdb"
+            ],
+            "JustWatch runs before Cinemeta for movies"
         );
     }
 
@@ -1176,6 +1312,7 @@ mod tests {
                 "kitsu",
                 "bangumi",
                 "animeschedule",
+                "justwatch",
                 "cinemeta",
                 "imdb"
             ],
@@ -1403,6 +1540,7 @@ mod tests {
                 "kitsu",
                 "bangumi",
                 "animeschedule",
+                "justwatch",
                 "cinemeta",
                 "imdb"
             ]
@@ -1411,7 +1549,10 @@ mod tests {
             KindFilter::Series.providers(),
             &["tvmaze", "cinemeta", "imdb"]
         );
-        assert_eq!(KindFilter::Movies.providers(), &["cinemeta", "imdb"]);
+        assert_eq!(
+            KindFilter::Movies.providers(),
+            &["justwatch", "cinemeta", "imdb"]
+        );
         assert_eq!(
             KindFilter::AnimeSeries.providers(),
             &["anilist", "tenrai", "kitsu", "bangumi", "animeschedule"]
@@ -1736,11 +1877,15 @@ mod tests {
 
     #[test]
     fn regular_scope_calls_zero_anime_legs_and_anime_scope_zero_regular() {
-        use super::{ANIME_LEG_PROVIDERS, ANIME_PROVIDERS, KindFilter, REGULAR_PROVIDERS};
+        use super::{
+            ANIME_LEG_PROVIDERS, ANIME_PROVIDERS, KindFilter, MOVIE_ONLY_PROVIDERS,
+            REGULAR_PROVIDERS,
+        };
 
         assert_eq!(REGULAR_PROVIDERS.len(), 3, "regular path source count");
+        assert_eq!(MOVIE_ONLY_PROVIDERS.len(), 1, "movie-only source count");
         assert_eq!(ANIME_LEG_PROVIDERS.len(), 5, "anime path source count");
-        for name in REGULAR_PROVIDERS {
+        for name in REGULAR_PROVIDERS.iter().chain(MOVIE_ONLY_PROVIDERS) {
             assert!(
                 !ANIME_PROVIDERS.contains(name),
                 "regular leg {name} is never classed anime"
@@ -1755,7 +1900,7 @@ mod tests {
         for filter in [KindFilter::Series, KindFilter::Movies] {
             for name in filter.providers() {
                 assert!(
-                    REGULAR_PROVIDERS.contains(name),
+                    REGULAR_PROVIDERS.contains(name) || MOVIE_ONLY_PROVIDERS.contains(name),
                     "{filter:?} asks regular leg {name}"
                 );
                 assert!(
@@ -1764,6 +1909,20 @@ mod tests {
                 );
             }
         }
+        assert!(
+            KindFilter::Movies
+                .providers()
+                .iter()
+                .any(|name| MOVIE_ONLY_PROVIDERS.contains(name)),
+            "Movies includes the movie-only leg"
+        );
+        assert!(
+            !KindFilter::Series
+                .providers()
+                .iter()
+                .any(|name| MOVIE_ONLY_PROVIDERS.contains(name)),
+            "Series never asks the movie-only leg"
+        );
         assert_eq!(
             KindFilter::Series.providers().len(),
             3,
@@ -1786,7 +1945,7 @@ mod tests {
                 );
             }
         }
-        assert_eq!(KindFilter::All.providers().len(), 8);
+        assert_eq!(KindFilter::All.providers().len(), 9);
         let tv = super::search_cache_key("Show", 2008, KindFilter::Series);
         let anime = super::search_cache_key("Show", 2008, KindFilter::AnimeSeries);
         assert_ne!(tv, anime, "scope is part of the cache key");

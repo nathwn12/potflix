@@ -1,6 +1,7 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use windows_sys::Win32::Foundation::HWND;
@@ -11,6 +12,154 @@ use windows_sys::Win32::UI::Controls::Dialogs::{
 use crate::window::fit_scan_status;
 
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Marker file placed beside the exe for a dev/fresh install: the app then
+/// uses <exe_dir>/potflix-data instead of %LOCALAPPDATA%\Potflix and
+/// ignores its caches on every launch (see ensure_fresh_cache_wiped).
+pub const FRESH_INSTALL_MARKER: &str = "potflix-fresh-install.txt";
+pub const FRESH_DATA_DIR_NAME: &str = "potflix-data";
+
+/// Pure base-dir resolution: fresh marker wins, then
+/// %LOCALAPPDATA%\Potflix, then <exe_dir>/Potflix (the pre-existing
+/// app_support::config potflix_dir fallback).
+#[must_use]
+pub fn base_dir_from(
+    exe_dir: &Path,
+    marker_present: bool,
+    local_app_data: Option<&Path>,
+) -> PathBuf {
+    if marker_present {
+        return exe_dir.join(FRESH_DATA_DIR_NAME);
+    }
+    match local_app_data {
+        Some(root) if !root.as_os_str().is_empty() => {
+            root.join(app_support::config::CONFIG_DIR_NAME)
+        }
+        _ => exe_dir.join(app_support::config::CONFIG_DIR_NAME),
+    }
+}
+
+#[must_use]
+pub fn exe_dir() -> PathBuf {
+    match std::env::current_exe() {
+        Ok(exe) => exe
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from(".")),
+        Err(_) => PathBuf::from("."),
+    }
+}
+
+#[must_use]
+pub fn fresh_marker_present_at(exe_dir: &Path) -> bool {
+    exe_dir.join(FRESH_INSTALL_MARKER).is_file()
+}
+
+#[must_use]
+pub fn fresh_marker_present() -> bool {
+    fresh_marker_present_at(&exe_dir())
+}
+
+fn local_app_data() -> Option<PathBuf> {
+    std::env::var_os(app_support::config::LOCAL_APP_DATA_ENV)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+}
+
+/// Effective state root for this install (fresh dir or the usual
+/// %LOCALAPPDATA%\Potflix). Entering it also runs the once-per-process
+/// fresh wipe when the marker is present.
+#[must_use]
+pub fn base_dir() -> PathBuf {
+    ensure_fresh_cache_wiped();
+    let dir = exe_dir();
+    base_dir_from(
+        &dir,
+        fresh_marker_present_at(&dir),
+        local_app_data().as_deref(),
+    )
+}
+
+#[must_use]
+pub fn config_path() -> PathBuf {
+    base_dir().join(app_support::config::CONFIG_FILE_NAME)
+}
+
+#[must_use]
+pub fn overrides_path() -> PathBuf {
+    base_dir().join(metadata::overrides::STORE_FILE_NAME)
+}
+
+#[must_use]
+pub fn search_cache_path() -> PathBuf {
+    base_dir().join(metadata::searchcache::SEARCH_CACHE_FILE_NAME)
+}
+
+#[must_use]
+pub fn metadata_dir_path() -> PathBuf {
+    base_dir().join(app_support::config::META_DIR_NAME)
+}
+
+static FRESH_WIPE_DONE: OnceLock<()> = OnceLock::new();
+
+/// Once per process: a fresh (marker-present) install drops its caches at
+/// startup so every dev launch starts clean. No-op without the marker.
+pub fn ensure_fresh_cache_wiped() {
+    let _ = FRESH_WIPE_DONE.get_or_init(|| {
+        let dir = exe_dir();
+        if fresh_marker_present_at(&dir) {
+            wipe_fresh_cache_at(&base_dir_from(&dir, true, None));
+        }
+    });
+}
+
+/// Seam form of the wipe gate: wipes only when the marker is present in
+/// exe_dir; returns whether it wiped.
+pub fn wipe_fresh_cache_if_marker(exe_dir: &Path, local_app_data: Option<&Path>) -> bool {
+    if !fresh_marker_present_at(exe_dir) {
+        return false;
+    }
+    wipe_fresh_cache_at(&base_dir_from(exe_dir, true, local_app_data));
+    true
+}
+
+/// Removes only cache artifacts under a fresh base dir: the metadata store
+/// index (meta.idx*, the sibling of meta), legacy per-entry meta/*.json
+/// files, search-cache.json*, and meta/artwork/*. Sentinel state
+/// (config.json, overrides.json, the scan/library index) is preserved.
+pub fn wipe_fresh_cache_at(base: &Path) {
+    fn remove_prefixed(dir: &Path, prefix: &str) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            if entry.file_name().to_string_lossy().starts_with(prefix) {
+                let path = entry.path();
+                if path.is_dir() {
+                    let _ = std::fs::remove_dir_all(&path);
+                } else {
+                    let _ = std::fs::remove_file(&path);
+                }
+            }
+        }
+    }
+    remove_prefixed(base, "meta.idx");
+    remove_prefixed(base, "search-cache.json");
+    let meta = base.join(app_support::config::META_DIR_NAME);
+    if let Ok(entries) = std::fs::read_dir(&meta) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name();
+            let is_artwork_dir = name == "artwork";
+            let is_legacy_entry = path.is_file() && name.to_string_lossy().ends_with(".json");
+            if is_artwork_dir {
+                let _ = std::fs::remove_dir_all(&path);
+            } else if is_legacy_entry {
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+    }
+}
 
 #[must_use]
 pub fn clear_cache_status(titles: i32, records: i32) -> String {
@@ -462,16 +611,16 @@ pub fn startup_exe_path() -> String {
 
 #[must_use]
 pub fn metadata_dir() -> String {
-    app_support::config::metadata_dir()
-        .to_string_lossy()
-        .into_owned()
+    metadata_dir_path().to_string_lossy().into_owned()
 }
 
 #[must_use]
+pub fn scan_index_path_buf() -> PathBuf {
+    base_dir().join(app_support::config::SCAN_INDEX_FILE_NAME)
+}
+
 pub fn scan_index_path() -> String {
-    app_support::config::scan_index_path()
-        .to_string_lossy()
-        .into_owned()
+    scan_index_path_buf().to_string_lossy().into_owned()
 }
 
 fn open_run_key(access: u32) -> Option<windows_sys::Win32::System::Registry::HKEY> {
@@ -756,6 +905,126 @@ mod tests {
         );
     }
 
+    fn seed_fresh_base(base: &std::path::Path) {
+        std::fs::create_dir_all(base.join("meta").join("artwork").join("sub")).unwrap();
+        for rel in [
+            "meta.idx",
+            "meta.idx.bak",
+            "search-cache.json",
+            "search-cache.json.tmp",
+            "config.json",
+            "overrides.json",
+            "scanindex.json",
+            "library.idx",
+        ] {
+            std::fs::write(base.join(rel), b"seed").unwrap();
+        }
+        std::fs::write(base.join("meta").join("0123456789abcdef.json"), b"{}").unwrap();
+        std::fs::write(base.join("meta").join("keep.txt"), b"keep").unwrap();
+        std::fs::write(base.join("meta").join("artwork").join("a.img"), b"img").unwrap();
+        std::fs::write(
+            base.join("meta").join("artwork").join("sub").join("b.img"),
+            b"img",
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn base_dir_from_marker_lad_and_fallback() {
+        let exe = Path::new(r"C:\dev");
+        let lad = Path::new(r"C:\Users\x\AppData\Local");
+        assert_eq!(
+            base_dir_from(exe, true, Some(lad)),
+            Path::new(r"C:\dev").join("potflix-data"),
+            "marker beside the exe isolates the install"
+        );
+        assert_eq!(
+            base_dir_from(exe, false, Some(lad)),
+            lad.join("Potflix"),
+            "no marker keeps %LOCALAPPDATA%\\Potflix"
+        );
+        assert_eq!(
+            base_dir_from(exe, false, None),
+            Path::new(r"C:\dev").join("Potflix"),
+            "no marker and no LOCALAPPDATA keeps the exe/Potflix fallback"
+        );
+        assert_eq!(
+            base_dir_from(exe, false, Some(Path::new(""))),
+            Path::new(r"C:\dev").join("Potflix"),
+            "empty LOCALAPPDATA is the fallback too"
+        );
+    }
+
+    #[test]
+    fn fresh_wipe_removes_only_caches_and_preserves_sentinels() {
+        let scratch = Scratch::new("fresh-wipe");
+        let exe_dir = scratch.path().join("exe");
+        std::fs::create_dir_all(&exe_dir).unwrap();
+        std::fs::write(exe_dir.join(FRESH_INSTALL_MARKER), b"").unwrap();
+        let base = base_dir_from(&exe_dir, true, None);
+        seed_fresh_base(&base);
+
+        assert!(
+            wipe_fresh_cache_if_marker(&exe_dir, None),
+            "marker present: wipe runs"
+        );
+        for rel in [
+            "meta.idx",
+            "meta.idx.bak",
+            "search-cache.json",
+            "search-cache.json.tmp",
+        ] {
+            assert!(!base.join(rel).exists(), "cache removed: {rel}");
+        }
+        assert!(
+            !base.join("meta").join("artwork").exists(),
+            "artwork cache removed"
+        );
+        assert!(
+            !base.join("meta").join("0123456789abcdef.json").exists(),
+            "legacy meta entry removed"
+        );
+        for rel in [
+            "config.json",
+            "overrides.json",
+            "scanindex.json",
+            "library.idx",
+        ] {
+            assert!(base.join(rel).exists(), "sentinel preserved: {rel}");
+        }
+        assert!(
+            base.join("meta").join("keep.txt").exists(),
+            "non-cache meta files are preserved"
+        );
+    }
+
+    #[test]
+    fn no_marker_means_no_wipe_and_prod_paths_stay() {
+        let scratch = Scratch::new("fresh-nowipe");
+        let exe_dir = scratch.path().join("exe");
+        let lad = scratch.path().join("lad");
+        std::fs::create_dir_all(&exe_dir).unwrap();
+        let base = base_dir_from(&exe_dir, false, Some(&lad));
+        seed_fresh_base(&base);
+
+        assert!(!fresh_marker_present_at(&exe_dir));
+        assert!(
+            !wipe_fresh_cache_if_marker(&exe_dir, Some(&lad)),
+            "no marker: nothing is wiped"
+        );
+        for rel in [
+            "meta.idx",
+            "search-cache.json",
+            "config.json",
+            "overrides.json",
+        ] {
+            assert!(base.join(rel).exists(), "untouched without marker: {rel}");
+        }
+        assert!(
+            base.join("meta").join("artwork").join("a.img").exists(),
+            "artwork untouched without marker"
+        );
+    }
     #[test]
     fn startup_registry_is_source_of_truth_for_config_cache() {
         let scratch = Scratch::new("startup-truth");

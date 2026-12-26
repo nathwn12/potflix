@@ -141,19 +141,28 @@ fn chain_call_counts() {
             name: "movie hit at cinemeta",
             q: movie_q.clone(),
             answer_at: "cinemeta",
-            want: vec![("cinemeta", 1), ("anilist", 1)],
+            // JustWatch is rank 0 in the chain (miss) and again the first
+            // artwork fallback for the artless winner: two calls in all.
+            want: vec![
+                ("cinemeta", 1),
+                ("justwatch", 2),
+                ("wikipedia", 1),
+                ("anilist", 1),
+            ],
         },
         Case {
-            name: "movie hit at justwatch walks the movie legs then the unranked tail",
+            name: "movie hit at justwatch stops at the first movie leg",
             q: movie_q.clone(),
             answer_at: "justwatch",
+            // The chain stops at JustWatch (rank 0); Cinemeta runs once, as
+            // an artwork fallback for the artless winner.
             want: vec![
-                ("cinemeta", 2),
-                ("anilist", 2),
-                ("tenrai", 1),
-                ("kitsu", 1),
-                ("wikipedia", 1),
+                ("cinemeta", 1),
                 ("justwatch", 1),
+                ("wikipedia", 1),
+                ("anilist", 1),
+                ("tenrai", 0),
+                ("kitsu", 0),
             ],
         },
         Case {

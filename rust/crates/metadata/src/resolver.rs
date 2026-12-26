@@ -17,10 +17,11 @@ use crate::cache::{
     negative_mem_expiry, resolve_cache_dir,
 };
 use crate::tvmaze::TvmazeSource;
+use crate::wikipedia::WikipediaSource;
 use crate::{Error, anilist::AnilistSource, ann::AnnSource, bangumi::BangumiSource};
 use crate::{animeschedule::AnimescheduleSource, episodate::EpisodateSource};
 use crate::{cinemeta::CinemetaSource, imdb::ImdbClient, imdb::ImdbSource};
-use crate::{kitsu::KitsuSource, tenrai::TenraiSource};
+use crate::{justwatch::JustWatchSource, kitsu::KitsuSource, tenrai::TenraiSource};
 
 pub const NEGATIVE_BACKOFF: Duration = Duration::from_secs(10 * 60);
 
@@ -36,7 +37,7 @@ const CHAIN_STRONG_TITLE: f64 = 0.98;
 
 const CHAIN_WEIGHT_BASE: i32 = 100;
 
-const RACE_GRACE_DEFAULT: Duration = Duration::from_millis(300);
+const RACE_GRACE_DEFAULT: Duration = Duration::from_millis(600);
 
 const RACE_SPAWN_STAGGER: Duration = Duration::from_millis(50);
 
@@ -110,6 +111,10 @@ fn make_default_sources(timeout: Duration) -> Vec<Arc<dyn Source>> {
             "https://v3-cinemeta.strem.io",
             client.clone(),
         )),
+        Arc::new(JustWatchSource::new(
+            crate::justwatch::JUSTWATCH_DEFAULT_BASE,
+            client.clone(),
+        )),
         Arc::new(AnimescheduleSource::new(
             "https://animeschedule.net",
             client.clone(),
@@ -128,6 +133,11 @@ pub(crate) fn make_search_sources() -> Vec<Arc<dyn Source>> {
         crate::bangumi::BANGUMI_DEFAULT_BASE,
         client,
     )));
+
+    sources.push(Arc::new(WikipediaSource::new(
+        crate::wikipedia::WIKIPEDIA_DEFAULT_BASE,
+        crate::wikipedia::WikiClient::new(Duration::ZERO),
+    )));
     sources
 }
 
@@ -135,9 +145,15 @@ pub fn default_sources() -> Vec<Arc<dyn Source>> {
     make_default_sources(Duration::ZERO)
 }
 
+/// Artwork-only legs. These never take part in the main resolution chain,
+/// so they cost nothing until a record arrives without usable art.
 fn make_dormant_art_sources(timeout: Duration) -> Vec<Arc<dyn Source>> {
     let client = HttpClient::new(timeout);
     vec![
+        Arc::new(WikipediaSource::new(
+            crate::wikipedia::WIKIPEDIA_DEFAULT_BASE,
+            crate::wikipedia::WikiClient::new(timeout),
+        )),
         Arc::new(AnnSource::new(crate::ann::ANN_DEFAULT_BASE, client.clone())),
         Arc::new(EpisodateSource::new(
             crate::episodate::EPISODATE_DEFAULT_BASE,
@@ -197,6 +213,8 @@ struct State {
     mem: HashMap<String, Media>,
     inflight: HashMap<String, Arc<Done>>,
     artwork_inflight: HashMap<String, Arc<Done>>,
+    dead_artwork: HashMap<String, String>,
+    failed_posters: HashMap<String, Instant>,
     neg: HashMap<String, SystemTime>,
     probed: HashSet<String>,
     race_handles: Vec<std::thread::JoinHandle<()>>,
@@ -295,12 +313,13 @@ impl Resolver {
     pub fn ordered_sources(&self, q: &Query) -> Vec<Arc<dyn Source>> {
         let pref: &[(&str, i32)] = if q.kind == Kind::MOVIE {
             &[
-                ("cinemeta", 0),
-                ("anilist", 1),
-                ("tenrai", 2),
-                ("kitsu", 3),
-                ("animeschedule", 4),
-                ("imdb", 5),
+                ("justwatch", 0),
+                ("cinemeta", 1),
+                ("anilist", 2),
+                ("tenrai", 3),
+                ("kitsu", 4),
+                ("animeschedule", 5),
+                ("imdb", 6),
             ]
         } else {
             &[
@@ -349,7 +368,29 @@ impl Resolver {
         let entry = if probed && has && (mem_answers || neg_fresh) {
             None
         } else {
-            cache_load_entry(&self.inner.dir, key)
+            cache_load_entry(&self.inner.dir, key).or_else(|| {
+                if q.kind != Kind::MOVIE || q.playback_minutes <= 0 {
+                    return None;
+                }
+                let library_key = cache_key(&Query {
+                    playback_minutes: 0,
+                    ..q.clone()
+                });
+                let entry = cache_load_entry(&self.inner.dir, &library_key)?;
+                let media = entry.media.as_ref()?;
+                let mins = crate::artwork::minutes(&media.length);
+                if entry.not_found
+                    || media.kind != Kind::MOVIE
+                    || mins <= 0
+                    || mins.abs_diff(q.playback_minutes) > 5
+                {
+                    return None;
+                }
+                if !self.inner.offline {
+                    let _ = cache_store(&self.inner.dir, key, media);
+                }
+                Some(entry)
+            })
         };
         let mut state = self.lock();
         if let Some(media) = cached_answer(&mut state, key, q, has) {
@@ -395,7 +436,21 @@ impl Resolver {
         let key = cache_key(q);
         let (outcome, mut state) = self.cache_precheck(&key, q);
         match outcome {
-            CachePrecheck::Found(media) => return Ok(resolve_from_media(&media, q)),
+            CachePrecheck::Found(media) => {
+                let mut answer = resolve_from_media(&media, q);
+                if !self.inner.offline
+                    && !answer.artwork.is_empty()
+                    && state
+                        .failed_posters
+                        .get(&answer.artwork)
+                        .is_some_and(|until| *until > Instant::now())
+                {
+                    drop(state);
+                    self.artwork_dead(&answer.artwork);
+                    answer.artwork.clear();
+                }
+                return Ok(answer);
+            }
             CachePrecheck::Negative => return Ok(Resolution::default()),
             CachePrecheck::Miss => {}
         }
@@ -575,6 +630,119 @@ impl Resolver {
             }
         }
         Ok((resolve_from_media(&media, q), false))
+    }
+
+    /// Marks every in-memory entry whose artwork is `url` as dead: clears the
+    /// artwork in memory and in the disk record, then re-runs the artwork
+    /// backfill for it. Disk-only (never probed) entries are skipped: the
+    /// caller is reacting to a URL the app just failed to load, so the entry
+    /// was served from memory.
+    pub fn artwork_dead(&self, url: &str) -> bool {
+        let url = url.trim();
+        if url.is_empty() {
+            return false;
+        }
+        let hits: Vec<(String, Media)> = {
+            let mut state = self.lock();
+            // The picker may discover a broken URL before playback loads the record.
+            let now = Instant::now();
+            state.failed_posters.retain(|_, until| *until > now);
+            state
+                .failed_posters
+                .entry(url.to_owned())
+                .or_insert(now + Duration::from_secs(600));
+            state
+                .mem
+                .iter()
+                .filter(|(key, media)| {
+                    media.artwork == url
+                        || state.dead_artwork.get(*key).is_some_and(|dead| dead == url)
+                })
+                .map(|(key, media)| (key.clone(), media.clone()))
+                .collect()
+        };
+        if hits.is_empty() {
+            return false;
+        }
+        let cancel = Cancel::background();
+        for (key, media) in hits {
+            let mut cleared = media.clone();
+            cleared.artwork.clear();
+            {
+                let mut state = self.lock();
+                let Some(current) = state.mem.get_mut(&key) else {
+                    continue;
+                };
+                if current.artwork != url {
+                    continue;
+                }
+                current.artwork.clear();
+                state.dead_artwork.insert(key.clone(), url.to_string());
+            }
+            if let Some(entry) = cache_load_entry(&self.inner.dir, &key)
+                && !entry.not_found
+                && let Some(mut fresh) = entry.media
+                && same_media_identity(&fresh, &media)
+                && fresh.artwork == url
+            {
+                fresh.artwork.clear();
+                if let Err(err) = cache_store(&self.inner.dir, &key, &fresh) {
+                    self.log(&format!(
+                        "metadata: cache store dead artwork {key:?}: {err}"
+                    ));
+                }
+            }
+            let q = Query {
+                kind: media.kind,
+                title: media.title.clone(),
+                year: media.year,
+                playback_minutes: crate::cache::playback_from_key(&key),
+                ..Query::default()
+            };
+            if self
+                .spawn_artwork_backfill(&cancel, &key, &q, &cleared)
+                .is_none()
+            {
+                self.lock().dead_artwork.remove(&key);
+            }
+        }
+        true
+    }
+
+    /// Repair manual matches in memory without rewriting the user's selection.
+    pub fn pinned_poster(&self, media: &Media, url: &str, playback_minutes: i32) -> String {
+        let mut state = self.lock();
+        if self.inner.offline
+            || state
+                .failed_posters
+                .get(url)
+                .is_none_or(|t| *t <= Instant::now())
+        {
+            return url.to_owned();
+        }
+        let q = Query {
+            kind: Kind::MOVIE,
+            title: media.title.clone(),
+            year: media.year,
+            playback_minutes,
+            ..Query::default()
+        };
+        let key = format!(
+            "pin|{}|{}|{}|{}",
+            media.source,
+            media.source_id,
+            cache_key(&q),
+            url
+        );
+        if let Some(saved) = state.mem.get(&key) {
+            return saved.artwork.clone();
+        }
+        let mut cleared = media.clone();
+        cleared.artwork.clear();
+        state.mem.insert(key.clone(), cleared.clone());
+        drop(state);
+        self.spawn_artwork_backfill(&Cancel::background(), &key, &q, &cleared);
+        String::new()
     }
 
     pub fn cache_delete(&self, key: &str) -> Result<(), Error> {
@@ -847,7 +1015,11 @@ impl Resolver {
         }
         impl Drop for Release {
             fn drop(&mut self) {
-                self.resolver.lock().artwork_inflight.remove(&self.key);
+                {
+                    let mut state = self.resolver.lock();
+                    state.artwork_inflight.remove(&self.key);
+                    state.dead_artwork.remove(&self.key);
+                }
                 self.done.close();
             }
         }
@@ -860,6 +1032,10 @@ impl Resolver {
         let enriched = self.backfill_artwork(&scope, &q, media.clone());
         scope.cancel();
         if artwork_unusable(&enriched.artwork) {
+            return;
+        }
+        if key.starts_with("pin|") {
+            self.lock().mem.insert(key.to_string(), enriched);
             return;
         }
         let Some(entry) = cache_load_entry(&self.inner.dir, key) else {
@@ -914,11 +1090,24 @@ impl Resolver {
             let Ok(Some(hit)) = found else {
                 continue;
             };
-            if !artwork_candidate_matches(&media, &hit) || artwork_unusable(&hit.artwork) {
+            if !artwork_candidate_matches(&media, &hit, q)
+                || artwork_unusable(&hit.artwork)
+                || self
+                    .lock()
+                    .failed_posters
+                    .get(hit.artwork.trim())
+                    .is_some_and(|until| *until > Instant::now())
+            {
                 continue;
             }
             media.artwork = hit.artwork;
             break;
+        }
+        if artwork_unusable(&media.artwork) {
+            self.log(&format!(
+                "metadata: no artwork fallback answered for {:?}",
+                media.title
+            ));
         }
         media
     }
@@ -943,6 +1132,9 @@ impl Resolver {
             media.source = source_name.to_string();
         }
         if media.kind == Kind::MOVIE || q.kind == Kind::MOVIE {
+            if crate::artwork::runtime_conflicts(q.playback_minutes, &media.length) {
+                return FoundClass::Drop;
+            }
             if media.synopsis.trim().is_empty() {
                 self.log(&format!(
                     "metadata: source {} answers {:?} without a synopsis, trying next",
@@ -1176,8 +1368,9 @@ impl Resolver {
             && !disconnected
             && grace_deadline.is_some_and(|d| Instant::now() >= d);
         if grace_expired {
-            if let Some(s) = strongs.iter().min_by_key(|s| s.1) {
-                return Chain::found(s.2.clone());
+            let mut ranked = strongs.clone();
+            if let Some(media) = take_min_strong(&mut ranked) {
+                return Chain::found(media);
             }
             if !candidates.is_empty() {
                 return Chain::found(pick_weak(&candidates, &q.title));
@@ -1235,6 +1428,11 @@ impl Resolver {
                     continue;
                 }
                 Ok(Some(mut media)) => {
+                    if (media.kind == Kind::MOVIE || q.kind == Kind::MOVIE)
+                        && crate::artwork::runtime_conflicts(q.playback_minutes, &media.length)
+                    {
+                        continue;
+                    }
                     if media.source.is_empty() {
                         media.source = source.name().to_string();
                     }
@@ -1340,7 +1538,7 @@ fn chain_aliases(title: &str) -> Vec<String> {
 
 fn artwork_fallback_names(media: &Media, q: &Query) -> &'static [&'static str] {
     if media.kind == Kind::MOVIE || q.kind == Kind::MOVIE {
-        &["cinemeta", "anilist"]
+        &["justwatch", "wikipedia", "cinemeta", "anilist"]
     } else if matches!(
         media.source.as_str(),
         "anilist" | "tenrai" | "kitsu" | "animeschedule" | "ann"
@@ -1391,7 +1589,13 @@ fn same_media_identity(a: &Media, b: &Media) -> bool {
     a.source == b.source && a.source_id == b.source_id && a.title == b.title && a.kind == b.kind
 }
 
-fn artwork_candidate_matches(winner: &Media, hit: &Media) -> bool {
+fn artwork_candidate_matches(winner: &Media, hit: &Media, q: &Query) -> bool {
+    if (winner.kind == Kind::MOVIE || q.kind == Kind::MOVIE)
+        && (crate::artwork::movie_art_conflicts(winner, hit)
+            || crate::artwork::runtime_conflicts(q.playback_minutes, &hit.length))
+    {
+        return false;
+    }
     if winner.year > 0 && hit.year > 0 && winner.year != hit.year {
         return false;
     }

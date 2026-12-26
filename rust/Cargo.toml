@@ -4,12 +4,23 @@ members = ["crates/*"]
 resolver = "3"
 
 [profile.release]
-lto = "fat"
-codegen-units = 1
+lto = false
+codegen-units = 32
+incremental = true
 strip = "symbols"
 debug = 0
-incremental = false
 opt-level = 3
+
+# Shipping profile: the old fat-LTO, single-unit build. Use --profile dist for release artifacts.
+[profile.dist]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+incremental = false
+
+# Keep dev/test builds from writing multi-GB PDBs.
+[profile.dev]
+debug = 0
 
 [workspace.package]
 version = "1.5.1"

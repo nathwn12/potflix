@@ -28,6 +28,8 @@ pub struct Query {
     pub season: i64,
     pub episode: i32,
     pub absolute: bool,
+    /// Rounded PotPlayer duration for movie matching; zero when unknown.
+    pub playback_minutes: i32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]

@@ -199,6 +199,9 @@ fn resolved_from_latch(off: &overrides::Override, query: &metadata::Query) -> pr
             if !off.poster.is_empty() {
                 res.artwork = off.poster.clone();
             }
+            if let (Some(resolver), Some(media)) = (META_RESOLVER.get(), off.media.as_ref()) {
+                res.artwork = resolver.pinned_poster(media, &res.artwork, query.playback_minutes);
+            }
             res.synopsis_is_work = true;
             res
         }
@@ -245,7 +248,7 @@ fn override_store_path() -> PathBuf {
     }
     #[cfg(not(test))]
     {
-        overrides::default_path()
+        potflix_win::settings::overrides_path()
     }
 }
 
@@ -312,7 +315,10 @@ fn push_activity(
         }
         return false;
     }
-    let query = meta_query_for(raw_title);
+    let mut query = meta_query_for(raw_title);
+    if query.kind == metadata::Kind::MOVIE && total >= 60_000 {
+        query.playback_minutes = i32::try_from(total.saturating_add(30_000) / 60_000).unwrap_or(0);
+    }
     let mut res = presence::Resolved::default();
     let mut found = false;
     if let Some(latched) = latch_resolved(&playing_file_path(raw_title), &query) {
@@ -380,6 +386,10 @@ fn push_activity(
             }
         }
         return false;
+    }
+    // Validate the active poster even when the picker stays closed.
+    if is_movie && !out.large_image.is_empty() && out.large_image == res.artwork {
+        potflix_win::artwork::ensure_async(&out.large_image);
     }
     selftest::event_push(log, &out.details, &out.state, ct, total);
     let wire = discord::Activity {
@@ -878,9 +888,17 @@ fn run_ui(log: &'static Logger, args: &[String], client_id: i64) {
 
     let logf: metadata::resolver::LogFn = Arc::new(move |message: &str| log.log(message));
     let _ = META_RESOLVER.set(metadata::Resolver::new(metadata::Options {
+        dir: potflix_win::settings::metadata_dir_path()
+            .to_string_lossy()
+            .into_owned(),
         logf: Some(logf),
         ..Default::default()
     }));
+    {
+        let mut state = window::ui();
+        state.artwork_dead =
+            Arc::new(|url: &str| META_RESOLVER.get().is_some_and(|r| r.artwork_dead(url)));
+    }
 
     let _ = library::catchup::start_catch_up(startup_catch_up_config(&cfg), None);
 
@@ -2494,8 +2512,8 @@ mod tests {
             "the title preset repeats the header and blanks"
         );
         assert_eq!(
-            movie_card.state, "2h 46m",
-            "state survives the details preset"
+            movie_card.state, "Sci-Fi \u{b7} 2h 46m",
+            "the default movie state survives the details preset"
         );
 
         config::set_live_card_specs(config::CardSpecs::default());
@@ -3013,8 +3031,8 @@ mod tests {
         );
         assert_eq!(
             a["assets"]["large_text"].as_str().unwrap_or(""),
-            "",
-            "the pin's episode prose never rides the tooltip: {v}"
+            "A synopsis from the pin.",
+            "the pin's episode prose rides the poster hover tooltip: {v}"
         );
         assert_eq!(
             a["assets"]["large_image"].as_str().unwrap_or(""),
@@ -3115,13 +3133,13 @@ mod tests {
         );
         assert_eq!(
             a["state"].as_str().unwrap_or(""),
-            "The media snapshot's synopsis. \u{b7} Action \u{b7} 1h 40m",
-            "the latch's description leads the state line: {v}"
+            "Action \u{b7} 1h 40m",
+            "the movie default preset is the compact genre and runtime pair: {v}"
         );
         assert_eq!(
             a["assets"]["large_text"].as_str().unwrap_or(""),
-            "",
-            "no synopsis snippet on the Discord wire: {v}"
+            "The media snapshot's synopsis.",
+            "the snapshot note rides the poster hover tooltip: {v}"
         );
         assert_eq!(
             a["assets"]["large_image"].as_str().unwrap_or(""),
@@ -3164,7 +3182,7 @@ mod tests {
     }
 
     #[test]
-    fn movie_description_field_gates_the_wire_state_line() {
+    fn movie_description_field_gates_the_wire_tooltip() {
         let _live_serial = LIVE_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let root = unique_dir("wire-synopsis");
         let store_path = root.join("overrides.json");
@@ -3248,8 +3266,8 @@ mod tests {
         let off = send(&mut gate, raw, NOW);
         assert_eq!(
             off["args"]["activity"]["state"].as_str().unwrap_or(""),
-            "1h 52m",
-            "with the field off the default preset is runtime only: {off}"
+            "Sci-Fi \u{b7} 1h 52m",
+            "with the field off the default preset is the compact genre and runtime pair: {off}"
         );
         assert!(
             !off["args"]["activity"].to_string().contains("courier"),
@@ -3267,12 +3285,15 @@ mod tests {
         let on = send(&mut gate, raw, NOW + 250);
         assert_eq!(
             on["args"]["activity"]["state"].as_str().unwrap_or(""),
-            "A courier crosses a broken city. \u{b7} Sci-Fi \u{b7} 1h 52m",
-            "the description leads the state line: {on}"
+            "Sci-Fi \u{b7} 1h 52m",
+            "with the field on the default preset still keeps the note off the state line: {on}"
         );
-        assert!(
-            on["args"]["activity"]["assets"].get("large_text").is_none(),
-            "the description never rides the Discord hover slot: {on}"
+        assert_eq!(
+            on["args"]["activity"]["assets"]["large_text"]
+                .as_str()
+                .unwrap_or(""),
+            "A courier crosses a broken city.",
+            "with the field on the description rides the Discord hover slot: {on}"
         );
 
         let bare_raw = "Bare.Movie.2018.1080p.mkv - PotPlayer";
@@ -3281,8 +3302,8 @@ mod tests {
         let none = send(&mut gate, bare_raw, NOW + 500);
         assert_eq!(
             none["args"]["activity"]["state"].as_str().unwrap_or(""),
-            "1h 52m",
-            "a note-less movie keeps its runtime: {none}"
+            "Sci-Fi \u{b7} 1h 52m",
+            "a note-less movie still carries the genre and runtime pair: {none}"
         );
         assert!(
             none["args"]["activity"]["assets"]
