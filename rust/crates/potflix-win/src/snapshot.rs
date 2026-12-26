@@ -189,6 +189,55 @@ fn fetch_poster_bytes(url: &str) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
+fn image_magic_ok(bytes: &[u8]) -> bool {
+    bytes.starts_with(&[0xFF, 0xD8, 0xFF])
+        || bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A])
+        || bytes.starts_with(b"GIF")
+        || bytes.starts_with(b"BM")
+}
+
+fn seed_real_poster(url: &str) -> Result<Vec<u8>, String> {
+    let bytes = fetch_poster_bytes(url)?;
+    let bytes = if image_magic_ok(&bytes) {
+        bytes
+    } else {
+        let sibling = format!("{url}.jpg");
+        let jpeg = fetch_poster_bytes(&sibling)?;
+        if !image_magic_ok(&jpeg) {
+            return Err(format!("{sibling} is not a decodable image"));
+        }
+        jpeg
+    };
+    crate::artwork::put_cached(url, &bytes).map_err(|e| format!("art cache: {e}"))?;
+    Ok(bytes)
+}
+
+fn real_picker_rows() -> Result<Vec<(metadata::Candidate, String)>, String> {
+    let cancel = metadata_http::Cancel::with_deadline(std::time::Duration::from_secs(15));
+    let rows: Vec<metadata::Candidate> =
+        metadata::search(&cancel, "backrooms", 2026, metadata::Kind::MOVIE)
+            .into_iter()
+            .filter(|row| !row.poster.is_empty())
+            .collect();
+    if rows.is_empty() {
+        return Err("picker-real: the live catalog returned no row carrying a poster".into());
+    }
+    let mut seeded = Vec::with_capacity(rows.len());
+    let mut missing = String::new();
+    for row in rows {
+        match seed_real_poster(&row.poster) {
+            Ok(bytes) => seeded.push((row, sha256_hex(&bytes))),
+            Err(e) => missing.push_str(&format!("\n  {}: {e}", row.poster)),
+        }
+    }
+    if seeded.is_empty() {
+        return Err(format!(
+            "picker-real: no live row resolved to a decodable poster{missing}"
+        ));
+    }
+    Ok(seeded)
+}
+
 fn pick_poster(rows: Vec<metadata::Candidate>, year: i32) -> Option<String> {
     if let Some(hit) = rows.iter().find(|c| c.year == year && !c.poster.is_empty()) {
         return Some(hit.poster.clone());
@@ -891,6 +940,83 @@ fn capture_picker_empty(out: &str) -> Result<(), String> {
     )
 }
 
+fn capture_picker_real(out: &str) -> Result<ArtSummary, String> {
+    let seeded = real_picker_rows()?;
+    let mut summary = ArtSummary::seeded();
+    for (i, (_, hex)) in seeded.iter().enumerate() {
+        summary.posters.push((format!("row-{i}"), hex.clone()));
+    }
+    summary.distinct = summary
+        .posters
+        .iter()
+        .map(|(_, hex)| hex.clone())
+        .collect::<std::collections::HashSet<_>>()
+        .len();
+    summary.real = true;
+    let rows: Vec<metadata::Candidate> = seeded.into_iter().map(|(row, _)| row).collect();
+    let chosen = rows
+        .first()
+        .cloned()
+        .ok_or_else(|| "picker-real: the live catalog returned no rows".to_string())?;
+    capture_one(
+        "picker-real",
+        out,
+        || {
+            let mut st = window::ui();
+            st.cur_view = View::Card;
+            let res = presence::Resolved {
+                series: chosen.title.clone(),
+                year: chosen.year,
+                is_movie: true,
+                genres: chosen.genres.clone(),
+                length: chosen.length.clone(),
+                synopsis: chosen.synopsis.clone(),
+                artwork: chosen.poster.clone(),
+                ..presence::Resolved::default()
+            };
+            let action = presence::Action {
+                running: true,
+                has_start: true,
+                start: preview_start_ms(),
+                ct: 12 * 60_000,
+                ..presence::Action::default()
+            };
+            st.record_preview(
+                app_support::config::CardKind::Movie,
+                format!("{}.{}.1080p.mkv - PotPlayer", chosen.title, chosen.year),
+                Some(action),
+                res,
+            );
+            st.picker.set_query("backrooms".to_string());
+            st.picker.set_filter(crate::search::KindFilter::Movies);
+            let generation = match st.picker.begin_search() {
+                Some((generation, _, _, _)) => generation,
+                None => {
+                    return Err(format!("picker-real: query refused: {}", st.picker.status));
+                }
+            };
+            if !st.picker.finish_search(generation, rows) {
+                return Err("picker-real: finished batch rejected (stale generation)".into());
+            }
+            st.picker.selected = 0;
+            st.picker.top = 0;
+            st.focus_id = 0;
+            st.synopsis_pinned = false;
+            st.advanced_open = false;
+            st.preview_surface = window::PreviewSurface::Profile;
+            st.refresh_dir_list();
+            st.picker.open = true;
+            if st.picker.candidates.is_empty() {
+                return Err("picker-real: overlay lost every live row".into());
+            }
+            st.invalidate();
+            Ok(())
+        },
+        Some((462, 712)),
+    )?;
+    Ok(summary)
+}
+
 fn capture_wide(out: &str) -> Result<(), String> {
     capture_one(
         "wide",
@@ -931,8 +1057,9 @@ pub fn capture_snapshot_with_art(
         "picker" => capture_picker(out).map(|()| ArtSummary::seeded()),
         "picker-empty" => capture_picker_empty(out).map(|()| ArtSummary::seeded()),
         "wide" => capture_wide(out).map(|()| ArtSummary::seeded()),
+        "picker-real" => capture_picker_real(out),
         _ => Err(format!(
-            "unknown frame {frame:?}; want card|card-empty|settings|picker|picker-empty|wide"
+            "unknown frame {frame:?}; want card|card-empty|settings|picker|picker-empty|picker-real|wide"
         )),
     };
     if let Err(e) = r.as_ref() {
@@ -950,7 +1077,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn unknown_frame_names_the_six_frames() {
+    fn unknown_frame_names_every_frame() {
         let e = capture_snapshot("bogus", "C:\\tmp\\x.png").unwrap_err();
         assert!(
             e.contains("unknown frame"),
@@ -962,6 +1089,7 @@ mod tests {
             "settings",
             "picker",
             "picker-empty",
+            "picker-real",
             "wide",
         ] {
             assert!(e.contains(want), "reason lists {want}, got {e:?}");

@@ -12,7 +12,7 @@ use crate::search::Candidate;
 
 pub const SEARCH_CACHE_FILE_NAME: &str = "search-cache.json";
 
-pub const SEARCH_CACHE_VERSION: i32 = 1;
+pub const SEARCH_CACHE_VERSION: i32 = 2;
 
 pub const SEARCH_CACHE_TTL_SECS: u64 = 7 * 24 * 60 * 60;
 
@@ -511,6 +511,70 @@ mod tests {
             SearchCache::load_from(&path)
                 .get("Show|2009|series")
                 .is_none()
+        );
+    }
+
+    #[test]
+    fn a_version_one_file_is_discarded_whole_so_stale_blank_posters_never_serve() {
+        let dir = TempDir::new();
+        let path = cache_path(&dir);
+        let stale = serde_json::json!({
+            "version": 1,
+            "entries": [{
+                "key": "backrooms|2026|movie",
+                "rows": [
+                    {
+                        "kind": "MOVIE",
+                        "title": "Backrooms",
+                        "year": 2026,
+                        "provider": "cinemeta",
+                        "provider_id": "tt26657236",
+                        "poster": "",
+                        "synopsis": String::new(),
+                        "genres": String::new(),
+                        "length": String::new(),
+                        "episode_count": 0
+                    },
+                    {
+                        "kind": "MOVIE",
+                        "title": "Backrooms",
+                        "year": 2022,
+                        "provider": "cinemeta",
+                        "provider_id": "tt15999880",
+                        "poster": "",
+                        "synopsis": String::new(),
+                        "genres": String::new(),
+                        "length": String::new(),
+                        "episode_count": 0
+                    }
+                ],
+                "failed": [],
+                "stored_at_secs": now_unix_secs()
+            }]
+        });
+        std::fs::write(&path, serde_json::to_vec(&stale).expect("stale json")).expect("seed v1");
+
+        let cache = SearchCache::load_from(&path);
+        assert!(
+            cache.get("backrooms|2026|movie").is_none(),
+            "a v1 page of poster-less rows must not answer after the upgrade"
+        );
+        assert!(!path.exists(), "the stale file is quarantined, not merged");
+        assert!(
+            corrupt_backup_for(&path).is_some(),
+            "the discarded page is kept aside for diagnosis"
+        );
+
+        let mut fresh = SearchCache::load_from(&path);
+        let mut rows = vec![cand("cinemeta", "tt26657236", "Backrooms")];
+        rows[0].poster = "https://images.metahub.space/poster/large/tt26657236/img.jpg".to_string();
+        fresh.put("backrooms|2026|movie", &rows, &[]).expect("put");
+        let served = SearchCache::load_from(&path)
+            .get("backrooms|2026|movie")
+            .expect("the fresh page serves");
+        assert_eq!(
+            served.rows[0].poster, "https://images.metahub.space/poster/large/tt26657236/img.jpg",
+            "the rebuilt page carries the poster"
         );
     }
 

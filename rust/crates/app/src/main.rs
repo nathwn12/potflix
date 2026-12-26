@@ -357,7 +357,14 @@ fn push_activity(
     } else {
         app_support::config::CardKind::Series
     };
-    let card = presence::compose_card(raw_title, action, &res, is_movie, &specs.for_kind(kind));
+    let card = presence::compose_card_scoped(
+        raw_title,
+        action,
+        &res,
+        is_movie,
+        &specs.for_kind(kind),
+        presence::live_designer().synopsis,
+    );
     let card = presence::live_designer().apply(card);
     let (out, verdict) = gate.decide(card, ct, total, now, event, debounced);
     selftest::event_push_attempt(log, &out, &verdict);
@@ -3108,8 +3115,8 @@ mod tests {
         );
         assert_eq!(
             a["state"].as_str().unwrap_or(""),
-            "1h 40m",
-            "the snapshot's runtime: {v}"
+            "The media snapshot's synopsis. \u{b7} Action \u{b7} 1h 40m",
+            "the latch's description leads the state line: {v}"
         );
         assert_eq!(
             a["assets"]["large_text"].as_str().unwrap_or(""),
@@ -3150,6 +3157,141 @@ mod tests {
             "the latch poster fallback after reload: {v}"
         );
 
+        let _ = dc.close();
+        let _ = reader.join();
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn movie_description_field_gates_the_wire_state_line() {
+        let _live_serial = LIVE_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let root = unique_dir("wire-synopsis");
+        let store_path = root.join("overrides.json");
+        let latch = |file: &std::path::Path, note: &str| metadata::overrides::Override {
+            scope: metadata::overrides::Scope::Movie,
+            key: file.to_string_lossy().into_owned(),
+            title: "Wire Movie".to_string(),
+            year: 2019,
+            provider: "cinemeta".to_string(),
+            provider_id: "tt9".to_string(),
+            poster: "https://example.com/wire-movie.jpg".to_string(),
+            media: Some(metadata::Media {
+                source: "cinemeta".to_string(),
+                source_id: "tt9".to_string(),
+                kind: metadata::Kind::MOVIE,
+                title: "Wire Movie".to_string(),
+                year: 2019,
+                artwork: "https://example.com/wire-movie.jpg".to_string(),
+                synopsis: note.to_string(),
+                genres: "Sci-Fi".to_string(),
+                length: "1h 52m".to_string(),
+                ..metadata::Media::default()
+            }),
+            episodes: Vec::new(),
+            created_at_ms: 1_700_000_000_009,
+        };
+        let with_note = root.join("Wire Movie (2019).mkv");
+        let bare = root.join("Bare Movie (2018).mkv");
+        std::fs::write(&with_note, "x").expect("media file");
+        std::fs::write(&bare, "x").expect("media file");
+        let mut store = metadata::overrides::Store::empty_at(store_path.clone());
+        store
+            .put(latch(&with_note, "A courier crosses a broken city."))
+            .expect("latch the movie");
+        store
+            .put(latch(&bare, ""))
+            .expect("latch the note-less movie");
+        set_store_mtime(&store_path, 1_000_000);
+        let _fixture = OverridesFixture::install(store_path);
+
+        let raw = "Wire.Movie.2019.1080p.mkv - PotPlayer";
+        seed_playing_file(raw, &with_note.to_string_lossy());
+        let (dc, frx, reader, dir) = live_pipe_harness("wire-synopsis");
+        let log = Logger::new(dir.join("wire-synopsis.log"), 0, 1);
+        const NOW: i64 = 1_000_000_000_000;
+        let act = presence::Action {
+            running: true,
+            has_start: true,
+            start: NOW - 3000,
+            ct: 3000,
+            ..presence::Action::default()
+        };
+        let mut noop =
+            |_: config::CardKind, _: String, _: Option<presence::Action>, _: presence::Resolved| {};
+        let mut send = |gate: &mut Gate, title: &str, now: i64| {
+            push_activity(
+                &log,
+                &dc,
+                gate,
+                config::CardSpecs::default(),
+                &mut noop,
+                title,
+                Some(&act),
+                3000,
+                2_832_979,
+                now,
+                true,
+                false,
+            );
+            let frame = frx
+                .recv_timeout(Duration::from_secs(2))
+                .expect("the movie card must reach the wire");
+            serde_json::from_slice::<serde_json::Value>(&frame).expect("decode frame")
+        };
+
+        presence::set_live_designer(presence::designer::DesignerSpec {
+            synopsis: false,
+            ..presence::designer::DesignerSpec::default()
+        });
+        let mut gate = Gate::new();
+        let off = send(&mut gate, raw, NOW);
+        assert_eq!(
+            off["args"]["activity"]["state"].as_str().unwrap_or(""),
+            "1h 52m",
+            "with the field off the default preset is runtime only: {off}"
+        );
+        assert!(
+            !off["args"]["activity"].to_string().contains("courier"),
+            "no description text reaches Discord anywhere: {off}"
+        );
+        assert!(
+            off["args"]["activity"]["assets"]
+                .get("large_text")
+                .is_none(),
+            "the hover slot is empty with the field off: {off}"
+        );
+
+        presence::set_live_designer(presence::designer::DesignerSpec::default());
+        let mut gate = Gate::new();
+        let on = send(&mut gate, raw, NOW + 250);
+        assert_eq!(
+            on["args"]["activity"]["state"].as_str().unwrap_or(""),
+            "A courier crosses a broken city. \u{b7} Sci-Fi \u{b7} 1h 52m",
+            "the description leads the state line: {on}"
+        );
+        assert!(
+            on["args"]["activity"]["assets"].get("large_text").is_none(),
+            "the description never rides the Discord hover slot: {on}"
+        );
+
+        let bare_raw = "Bare.Movie.2018.1080p.mkv - PotPlayer";
+        seed_playing_file(bare_raw, &bare.to_string_lossy());
+        let mut gate = Gate::new();
+        let none = send(&mut gate, bare_raw, NOW + 500);
+        assert_eq!(
+            none["args"]["activity"]["state"].as_str().unwrap_or(""),
+            "1h 52m",
+            "a note-less movie keeps its runtime: {none}"
+        );
+        assert!(
+            none["args"]["activity"]["assets"]
+                .get("large_text")
+                .is_none(),
+            "a note-less movie has no hover text: {none}"
+        );
+
+        presence::set_live_designer(presence::designer::DesignerSpec::default());
         let _ = dc.close();
         let _ = reader.join();
         let _ = std::fs::remove_dir_all(&dir);

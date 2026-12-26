@@ -51,6 +51,8 @@ struct CinemetaMeta {
     name: String,
     #[serde(rename = "releaseInfo", default, deserialize_with = "null_default")]
     release_info: String,
+    #[serde(default, deserialize_with = "null_default")]
+    poster: String,
 }
 
 #[derive(Debug, Clone, Default, serde::Deserialize)]
@@ -423,6 +425,7 @@ fn catalog_media(meta: &CinemetaMeta, kind: Kind) -> Media {
         kind,
         title: meta.name.trim().to_string(),
         year: release_year(&meta.release_info),
+        artwork: cinemeta_poster(&meta.poster),
         show_url: if movie { String::new() } else { imdb_url(id) },
         movie_url: if movie { imdb_url(id) } else { String::new() },
         episodes: Vec::new(),

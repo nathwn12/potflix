@@ -700,6 +700,74 @@ fn rung_tag(raw_title: &str, a: Option<&Action>) -> String {
     }
 }
 
+fn rung_genres_length(r: &Resolved, a: Option<&Action>) -> String {
+    let g = rp_text(&r.genres, HUGE);
+    let l = rp_text(&r.length, HUGE);
+    let mut parts: Vec<&str> = Vec::new();
+    if !g.is_empty() {
+        parts.push(&g);
+    }
+    if !l.is_empty() {
+        parts.push(&l);
+    }
+    let prefix = parts.join(JOINER);
+    if prefix.is_empty() {
+        return String::new();
+    }
+    if a.is_some_and(|x| x.paused) {
+        with_state_time(
+            &trim_word(&prefix, STATE_BUDGET - PAUSED_MARKER.len()),
+            PAUSED_MARKER,
+        )
+    } else {
+        trim_word(&prefix, STATE_BUDGET)
+    }
+}
+
+fn rung_description_line_cap(paused: bool) -> usize {
+    if paused {
+        STATE_SYNOPSIS_BUDGET - PAUSED_MARKER.len()
+    } else {
+        STATE_SYNOPSIS_BUDGET
+    }
+}
+
+fn rung_description_line(r: &Resolved, a: Option<&Action>, on: bool) -> String {
+    if !on {
+        return String::new();
+    }
+    let paused = a.is_some_and(|x| x.paused);
+    let cap = rung_description_line_cap(paused);
+    let full = rp_text(&r.synopsis, HUGE);
+    if full.is_empty() {
+        return String::new();
+    }
+    let desc = smart_trim_synopsis(&r.synopsis, cap);
+    if desc.is_empty() {
+        return String::new();
+    }
+    let line = if desc != full {
+        desc
+    } else {
+        let mut line = desc;
+        for part in [rp_text(&r.genres, HUGE), rp_text(&r.length, HUGE)] {
+            if part.is_empty() {
+                continue;
+            }
+            let cand = format!("{line}{JOINER}{part}");
+            if utf16_units(&cand) <= cap {
+                line = cand;
+            }
+        }
+        line
+    };
+    if paused {
+        with_state_time(&line, PAUSED_MARKER)
+    } else {
+        line
+    }
+}
+
 fn rung_synopsis_alone(r: &Resolved, a: Option<&Action>) -> String {
     if rp_text(&r.synopsis, HUGE).is_empty() {
         return String::new();
@@ -908,14 +976,15 @@ fn default_episode_state(raw_title: &str, a: Option<&Action>, r: &Resolved) -> S
     }
 }
 
-pub(crate) fn compose_state_for(
+pub(crate) fn compose_state_for_scoped(
     raw_title: &str,
     a: Option<&Action>,
     r: &Resolved,
     is_movie: bool,
     state_preset: &str,
+    synopsis_on: bool,
 ) -> String {
-    let line = compose_state_inner(raw_title, a, r, is_movie, state_preset);
+    let line = compose_state_inner(raw_title, a, r, is_movie, state_preset, synopsis_on);
     if line.is_empty() {
         return line;
     }
@@ -938,6 +1007,7 @@ fn compose_state_inner(
     r: &Resolved,
     is_movie: bool,
     state_preset: &str,
+    synopsis_on: bool,
 ) -> String {
     if state_preset == cardspec::CARD_STATE_NONE {
         return String::new();
@@ -954,15 +1024,45 @@ fn compose_state_inner(
     let synopsis = rung_synopsis_alone(r, a);
     let clean = rung_clean_title(raw_title, a);
     if is_movie {
-        if state_preset == cardspec::CARD_STATE_NONE {
-            return String::new();
+        let desc = rung_description_line(r, a, synopsis_on);
+        match state_preset {
+            cardspec::CARD_STATE_TAG => {
+                if !tag.is_empty() {
+                    return tag;
+                }
+                if !desc.is_empty() {
+                    return desc;
+                }
+                let gl = rung_genres_length(r, a);
+                if !gl.is_empty() {
+                    return gl;
+                }
+                return default_movie_state(r, a);
+            }
+            cardspec::CARD_STATE_SYNOPSIS => {
+                if !desc.is_empty() {
+                    return desc;
+                }
+                return default_movie_state(r, a);
+            }
+            _ => {
+                if !desc.is_empty() {
+                    return desc;
+                }
+                return default_movie_state(r, a);
+            }
         }
-        return default_movie_state(r, a);
     } else {
         match state_preset {
             cardspec::CARD_STATE_TAG => {
                 if !tag.is_empty() {
                     return tag;
+                }
+                if !synopsis_on {
+                    if !clean.is_empty() {
+                        return clean;
+                    }
+                    return default_episode_state(raw_title, a, r);
                 }
                 if !synopsis.is_empty() {
                     return synopsis;
@@ -972,6 +1072,15 @@ fn compose_state_inner(
                 }
             }
             cardspec::CARD_STATE_SYNOPSIS => {
+                if !synopsis_on {
+                    if !tag.is_empty() {
+                        return tag;
+                    }
+                    if !clean.is_empty() {
+                        return clean;
+                    }
+                    return default_episode_state(raw_title, a, r);
+                }
                 if !combined.is_empty() {
                     return combined;
                 }
@@ -1000,6 +1109,17 @@ pub fn compose_card(
     is_movie: bool,
     spec: &CardSpec,
 ) -> Activity {
+    compose_card_scoped(raw_title, a, r, is_movie, spec, true)
+}
+
+pub fn compose_card_scoped(
+    raw_title: &str,
+    a: Option<&Action>,
+    r: &Resolved,
+    is_movie: bool,
+    spec: &CardSpec,
+    synopsis_on: bool,
+) -> Activity {
     let raw = raw_title.strip_suffix(SUFFIX).unwrap_or(raw_title);
     if raw.trim().is_empty() || raw == APP_NAME {
         return Activity {
@@ -1009,7 +1129,7 @@ pub fn compose_card(
             ..Activity::default()
         };
     }
-    let (details, state) = spec.render_kind(raw_title, a, r, is_movie);
+    let (details, state) = spec.render_kind_scoped(raw_title, a, r, is_movie, synopsis_on);
     let name = compose_name_inner(raw_title, r);
     let paused = a.is_some_and(|x| x.paused);
     let mut act = Activity {

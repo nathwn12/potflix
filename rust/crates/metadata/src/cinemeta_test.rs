@@ -100,6 +100,44 @@ fn cinemeta_finds_movie_by_validated_title() {
 }
 
 #[test]
+fn cinemeta_catalog_rows_carry_the_large_variant_poster() {
+    let paths: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let server = fake_addon(Arc::clone(&paths));
+    let source = CinemetaSource::new(server.url(), http_client());
+
+    let movies = source
+        .find_all(&Cancel::background(), &movie_query("Inception", 2010))
+        .expect("find_all movies");
+    assert_eq!(movies.len(), 1, "rows = {movies:?}");
+    assert_eq!(
+        movies[0].artwork, "https://images.metahub.space/poster/large/tt1375666/img.jpg",
+        "the catalog's small poster becomes the large JPEG variant"
+    );
+
+    let series_rows = source
+        .find_all(
+            &Cancel::background(),
+            &Query {
+                kind: Kind::SERIES,
+                title: "Breaking Bad".to_string(),
+                ..Query::default()
+            },
+        )
+        .expect("find_all series");
+    assert_eq!(series_rows.len(), 1, "rows = {series_rows:?}");
+    assert_eq!(
+        series_rows[0].artwork, "https://images.metahub.space/poster/large/tt0903747/img.jpg",
+        "a series row carries its poster too"
+    );
+
+    let used = paths.lock().unwrap().clone();
+    assert!(
+        used.iter().all(|p| p.starts_with("/catalog/")),
+        "the poster rides the catalog request only: {used:?}"
+    );
+}
+
+#[test]
 fn cinemeta_rejects_wrong_title_without_meta_fetch() {
     let paths: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let recorded = Arc::clone(&paths);

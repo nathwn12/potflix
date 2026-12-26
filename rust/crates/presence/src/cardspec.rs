@@ -2,8 +2,8 @@ use player::window::{APP_NAME, SUFFIX};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Action, PAUSED_MARKER, Resolved, compose_details_for, compose_name_inner, compose_state_for,
-    unknown_code_state, with_state_time,
+    Action, PAUSED_MARKER, Resolved, compose_details_for, compose_name_inner,
+    compose_state_for_scoped, unknown_code_state, with_state_time,
 };
 
 pub const CARD_DETAILS_DEFAULT: &str = "default";
@@ -85,6 +85,17 @@ impl CardSpec {
         r: &Resolved,
         is_movie: bool,
     ) -> (String, String) {
+        self.render_kind_scoped(raw_title, a, r, is_movie, true)
+    }
+
+    pub fn render_kind_scoped(
+        &self,
+        raw_title: &str,
+        a: Option<&Action>,
+        r: &Resolved,
+        is_movie: bool,
+        synopsis_on: bool,
+    ) -> (String, String) {
         if is_idle_title(raw_title) {
             return ("Browsing".to_string(), "Idle".to_string());
         }
@@ -97,7 +108,8 @@ impl CardSpec {
         }
         let spec = self.normalized();
         let mut details = compose_details_for(raw_title, r, is_movie, &spec.details);
-        let mut state = compose_state_for(raw_title, a, r, is_movie, &spec.state);
+        let mut state =
+            compose_state_for_scoped(raw_title, a, r, is_movie, &spec.state, synopsis_on);
         if !is_movie
             && a.is_some_and(|x| x.paused)
             && spec.state == CARD_STATE_DEFAULT

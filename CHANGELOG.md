@@ -10,6 +10,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - README screenshot, alt text, and status now match the current interface.
 - Releases publish to one fixed-tag `latest` release, overwritten in place (see `docs/RELEASE.md`).
 
+## [1.5.1] - 2026-12-26
+
+- Fixed blank poster boxes in search rows and the selected preview: a Cinemeta catalog row now carries its own large-variant poster, so the card is never art-less before the details fetch lands.
+- Fixed the movie card ignoring the state presets: the Synopsis designer field (on by default) now puts the description first on the movie state line at 72 units, with genres and runtime appended only when they fit whole, so the default preset is runtime-only if the field is off or the note is missing.
+- Search-cache version bumped to 2, so a page of poster-less rows written by 1.5.0 is discarded whole instead of served after the upgrade.
+
+Tooling, not part of the app fix:
+
+- `tools/rust-test.ps1` selected every testable artifact, so the plain `titleclean` CLI was executed as a test harness and its `usage:` error was read as a failed test; it now selects only artifacts compiled as harnesses (`profile.test`). The CLI stays covered by the titleclean parity step in `tools\check.ps1`.
+
 ## [1.5.0] - 2026-12-14
 
 - Settings gains Add folder, Scan now, and Gentle/Balanced/Turbo scan speeds; one search entry point at rest with advanced match inside results and the tray menu.

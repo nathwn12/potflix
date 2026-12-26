@@ -273,12 +273,9 @@ further where the owner's live card proved the Go behaviour wrong:
     (`go\internal\metadata\wikipedia.go:504`).
 12. Truncated card lines are always signalled, never silent. `rust\crates\presence\src\lib.rs`
     (`trim_word`, `smart_trim_synopsis`): a cut landing on a sentence end returns the complete sentence with its own `.`/`!`/`?` and no ellipsis, and every other cut ends with a single `…` — a whole-word end wherever the text has word boundaries, always a terminator otherwise, so a note with no spaces at all (a long token, CJK text) is cut on a character boundary and still ends with that `…`.
-    The `large_text` build is stricter (`synopsis_snippet`): a note that fits
-    rides whole with no terminator, and any cut ends with a single `…` even
-    when the cut lands on a sentence end (the sentence terminator is replaced,
-    never doubled). Guarantee: never silently truncated, and the stored note
-    is never lost — the whole note stays in the local Card-view tooltip. Go
-    kept the cut punctuation and hard-cut the tooltip
+    Guarantee: never silently truncated, and the stored note is never lost —
+    the whole note stays in the local Card-view tooltip. Go kept the cut
+    punctuation and hard-cut the tooltip
     (`go\internal\presence\presence.go:573-644,673-675`).
 13. Wikipedia artwork accepts the article's own file. `rust\crates\metadata\src\wikipedia.rs`
     (`wiki_pick_poster`) falls back to a file named exactly like the page
@@ -313,11 +310,11 @@ further where the owner's live card proved the Go behaviour wrong:
     before the async catch-up pass, so a nonzero value can coexist with a later
     successful fetch — Go's name reads as final at a moment that is not final.
 18. The card is per kind and never repeats itself. `rust\crates\presence\src\lib.rs`
-    (`compose_card`, `compose_details_for`, `compose_state_for`,
+    (`compose_card_scoped`, `compose_details_for`, `compose_state_for_scoped`,
     `synopsis_state`, `compose_large_text_inner`) builds each body line as a
     fill ladder whose last rung is identity from the file itself, except the
     deliberate empties below; `rust\crates\presence\src\cardspec.rs`
-    (`CardSpec`, `render_kind`, `card_presets`, `CARD_STATE_NONE`) keeps the
+    (`CardSpec`, `render_kind_scoped`, `card_presets`, `CARD_STATE_NONE`) keeps the
     presets as re-heads that never remove the fill, except the deliberate
     one-line paths: the `Minimal` state preset (stored `none`), which empties
     the state line, an empty default episode state line (no code, no episode
@@ -335,14 +332,22 @@ further where the owner's live card proved the Go behaviour wrong:
     missing code; the episode title is the resolved title, else the filename's
     own episode name; empty when neither side is known), plus the paused
     marker; MOVIE line 1 `Title (Year)` (the clean filename title when the
-    lookup misses; the year is reserved out of the budget), line 2
-    `Genres · Runtime` with missing parts skipped, plus the paused marker.
+    lookup misses; the year is reserved out of the budget), line 2 the
+    description-first rung `rung_description_line`: the note cut to
+    `STATE_SYNOPSIS_BUDGET` = 72 units, with `Genres` and then `Runtime`
+    appended only when each fits whole beside a note that was not cut, so a
+    cut note stands alone and a movie with no note keeps `Genres · Runtime`
+    with missing parts skipped; the Designer's `Synopsis` field (on by
+    default) gates the rung, and with it off line 2 is the bare
+    `Genres · Runtime` again. The paused marker closes either shape.
     A season-0/absent season never fabricates `S00`: an absolute episode
     renders `E02` from its absolute number, and a season-0 shape whose numbers
-    disagree renders the absolute one. The synopsis never takes a body line
-    under the default: `large_text` carries it as the LARGE image slot's hover
-    text for both kinds, as a synopsis snippet capped at 128 UTF-16
-    units that ends with a single `…` whenever the stored note is cut. The
+    disagree renders the absolute one. A series keeps the synopsis off its
+    body lines under the default; a movie prints the description first on line
+    2 while the `Synopsis` field is on, so line 2 reports it and the bare
+    `Genres · Runtime` is what an off field or an absent note yields. The
+    LARGE image slot carries no `large_text`: the shipped composer returns an
+    empty slot, so no hover snippet rides the wire for either kind. The
     complete stored note is not truncated: it lives in Potflix's own Card-view
     `Synopsis` tooltip (hover or keyboard focus, pin-able with Enter), which
     reads the stored record. `large_image` is the resolved provider poster URL
@@ -352,15 +357,17 @@ further where the owner's live card proved the Go behaviour wrong:
     never populated: no status icon rides the card, and the Card view paints
     no `P` mark, FILM/SERIES badge or play/pause glyph over or instead of the
     art. Slot budgets in UTF-16 units held in one place (`NAME_BUDGET`,
-    `DETAILS_BUDGET`, `STATE_BUDGET`, `STATE_SYNOPSIS_BUDGET`,
-    `LARGE_TEXT_BUDGET`): header 128 (the title the fill ladders compare
-    against), line 1 128, line 2 128 (the
-    explicit `Synopsis` preset carries its synopsis at
-    `STATE_SYNOPSIS_BUDGET` = 72), hover 128; body lines join with `JOINER`
+    `DETAILS_BUDGET`, `STATE_BUDGET`, `STATE_SYNOPSIS_BUDGET`): header 128
+    (the title the fill ladders compare against), line 1 128, line 2 128 (every
+    note-bearing movie state line is capped at `STATE_SYNOPSIS_BUDGET` = 72, not
+    just the explicit `Synopsis` preset: the Default and `Tag` movie rungs call
+    the same description rung, and genres and runtime are appended only when
+    they fit whole inside that 72; line 1 and the no-note fallbacks stay on
+    `STATE_BUDGET` = 128); body lines join with `JOINER`
     (U+00B7 with single spaces); cuts (`trim_word`, `smart_trim_synopsis`) are always signalled: a cut landing on a sentence end returns the complete sentence with its own `.`/`!`/`?` and no ellipsis, and every other cut ends with a single `…` —
     never silently truncated; a whole-word end wherever the text has word boundaries; always a terminator otherwise (a spaceless note — long token, CJK text — cut on a character boundary, still ending with that `…`). Every provider mapper caps the note at fetch time
     (`cap_synopsis`, `MAX_SYNOPSIS_UNITS` = 128 UTF-16 code units), so the
-    stored note always fits the 128-unit hover whole. Per-kind choices persist in
+    stored note never exceeds 128 units. Per-kind choices persist in
     `rust\crates\app-support\src\config.rs` (`CardSpecs`, `CardKind`,
     `CardLine`, `for_kind`) as
     `"card":{"series":{"details":"…","state":"…"},"movie":{…}}`; the legacy
@@ -371,27 +378,32 @@ further where the owner's live card proved the Go behaviour wrong:
     migrate to `default` on load and on save. The non-repetition rules hold
     by construction: no body line repeats the header text, the series title
     rides only the header, a movie's bare title rides the header while
-    `Title (Year)` rides line 1, and under the default presets the synopsis
-    appears in `large_text` and the local tooltip (full note) only. In
-    `large_text` the stored note rides whole when it fits `LARGE_TEXT_BUDGET`
-    and otherwise as a shortened snippet. Two state presets can also carry
-    synopsis text. The explicit `Synopsis` preset places shortened synopsis
-    text on the state line at `STATE_SYNOPSIS_BUDGET` = 72
-    (`presence\src\lib.rs:1413`, rung at `:1058-1070`). The explicit `Tag`
-    preset calls the same shortened synopsis rung later in its ladder: for a
-    movie after the tag and the `Genres · Runtime` rungs
-    (`presence\src\lib.rs:1398-1407`), for a series after the tag rung
-    (`presence\src\lib.rs:1430-1435`), so the state line — not only
-    `large_text` — can carry a synopsis fragment under either preset. The full
-    note still stays in the local tooltip.
+    `Title (Year)` rides line 1. The Designer's `Synopsis` field is the one
+    gate on description text: on (the default) a movie's line 2 leads with the
+    note, off it is the bare `Genres · Runtime`, and no series line carries a
+    note while it is off, so no description reaches Discord anywhere with the
+    field off; the wire's `large_text` is empty with the field on too, so the
+    hover slot never carries a note at all. Two state presets can also carry
+    synopsis text, both read through the same gate. The explicit `Synopsis`
+    preset places shortened synopsis text on the state line at
+    `STATE_SYNOPSIS_BUDGET` = 72 (`presence\src\lib.rs:1004`
+    `compose_state_inner`, rung at `:735`). The explicit `Tag` preset calls
+    the shortened synopsis rung later in its ladder: for a movie after the tag
+    and before the `Genres · Runtime` rung (`presence\src\lib.rs:1029-1056`),
+    for a series after the tag rung (`presence\src\lib.rs:1057-1073`), so the
+    state line can carry a synopsis fragment under either preset. With the
+    field off the two explicit series presets fall back to the tag →
+    clean-title → default-episode ladder, while `Default` goes straight to
+    clean-title → default-episode.
 19. The Card-view preview is what Discord gets, row for row. The preview renders through the
-    same composer the send path uses (`compose_card` via
-    `CardSpec::render_kind`), so picking a line changes the preview
+    same composer the send path uses (`compose_card_scoped` with the live
+    Designer `synopsis` flag, then the chosen `CardSpec`'s
+    `render_kind_scoped`), so picking a line changes the preview
     immediately; its panel caption is the Discord header verbatim
     (`Watching <media title>`, from `presence::header_line`), the title row is
-    the media title, and the rows below are the composed body lines and the
-    `large_text` snippet (`rust\crates\potflix-win\src\window.rs`,
-    `paint_card_view`). The progress-bar end timestamp is
+    the media title, and the rows below are the composed body lines and, on
+    the Activity surface, the local-only synopsis panel (`rust\crates\potflix-win\src\window.rs`,
+    `paint_card_view`, `paint_activity_surface`). The progress-bar end timestamp is
     projected by the send gate from the player clock, not by the composer,
     so the preview shows no timestamps. The preview follows the live card's
     kind on its own — there is no Series/Movie toggle and no `Card lines for`

@@ -218,8 +218,8 @@ fn card_spec_default_golden_independent() {
         },
     );
     assert!(
-        d.is_empty() && s == "2h 46m",
-        "movie render = ({d:?}, {s:?}), want empty details over runtime"
+        d.is_empty() && s == "Paul unites the Fremen \u{b7} Sci-Fi \u{b7} 2h 46m",
+        "movie render = ({d:?}, {s:?}), want empty details under the description"
     );
     let (d, s) = def.render("", Some(&Action::default()), &Resolved::default());
     assert!(
@@ -421,12 +421,12 @@ fn card_spec_kind_adapt() {
     let dash = |a: &str, b: &str| format!("{a}{DASH}{b}");
     let cases = vec![
         Case {
-            name: "movie default has empty details",
+            name: "movie default leads with the note",
             raw: m_raw,
             res: movie.clone(),
             spec: default_card_spec(),
             want_d: "",
-            want_s: "2h 46m".to_string(),
+            want_s: format!("Paul unites the Fremen{MID}Sci-Fi{MID}2h 46m"),
         },
         Case {
             name: "movie episode keeps empty details",
@@ -437,10 +437,10 @@ fn card_spec_kind_adapt() {
                 state: CARD_STATE_DEFAULT.to_string(),
             },
             want_d: "",
-            want_s: "2h 46m".to_string(),
+            want_s: format!("Paul unites the Fremen{MID}Sci-Fi{MID}2h 46m"),
         },
         Case {
-            name: "movie series drops year and genres",
+            name: "movie series drops the year line",
             raw: m_raw,
             res: movie.clone(),
             spec: CardSpec {
@@ -448,10 +448,10 @@ fn card_spec_kind_adapt() {
                 state: CARD_STATE_DEFAULT.to_string(),
             },
             want_d: "",
-            want_s: "2h 46m".to_string(),
+            want_s: format!("Paul unites the Fremen{MID}Sci-Fi{MID}2h 46m"),
         },
         Case {
-            name: "movie title preset has empty details and runtime state",
+            name: "movie title preset keeps the note line",
             raw: m_raw,
             res: movie,
             spec: CardSpec {
@@ -459,10 +459,10 @@ fn card_spec_kind_adapt() {
                 state: CARD_STATE_TAG.to_string(),
             },
             want_d: "",
-            want_s: "2h 46m".to_string(),
+            want_s: format!("Paul unites the Fremen{MID}Sci-Fi{MID}2h 46m"),
         },
         Case {
-            name: "movie synopsis preset still shows runtime only",
+            name: "movie synopsis preset carries the note first",
             raw: m_raw,
             res: Resolved {
                 series: "Dune: Part Two".to_string(),
@@ -478,7 +478,7 @@ fn card_spec_kind_adapt() {
                 state: CARD_STATE_SYNOPSIS.to_string(),
             },
             want_d: "",
-            want_s: "2h 46m".to_string(),
+            want_s: format!("Paul unites the Fremen{MID}Sci-Fi{MID}2h 46m"),
         },
         Case {
             name: "series default",
@@ -803,15 +803,38 @@ fn assert_state_from_fixture(c: &CardSpecCase, got: &str) {
     let r = &c.res;
     let paused = c.act.as_ref().is_some_and(|a| a.paused);
     if r.is_movie {
-        let base = r.length.trim();
-        if !base.is_empty() {
-            let want = if paused {
-                format!("{base}{PAUSED_MARKER}")
-            } else {
-                base.to_string()
-            };
-            assert_eq!(got, want, "{}: movie state must carry the runtime", c.name);
+        let body = if paused {
+            got.strip_suffix(PAUSED_MARKER).unwrap_or(got)
+        } else {
+            got
+        };
+        if r.synopsis.trim().is_empty() {
+            let want = r.length.trim();
+            assert_eq!(
+                body, want,
+                "{}: a movie without a note carries the runtime alone",
+                c.name
+            );
+            return;
         }
+        let head: String = r
+            .synopsis
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .chars()
+            .take(8)
+            .collect();
+        assert!(
+            body.starts_with(&head),
+            "{}: movie state {got:?} must lead with the note word {head:?}",
+            c.name
+        );
+        assert!(
+            crate::utf16_units(body) <= STATE_SYNOPSIS_BUDGET,
+            "{}: movie state over the synopsis budget",
+            c.name
+        );
         return;
     }
     if !r.episode_name.is_empty() {
@@ -931,11 +954,9 @@ fn default_state_carries_synopsis_for_series() {
         Some(&run),
         &movie,
     );
-    assert_eq!(got.state, "2h 46m", "movie state");
-    assert!(
-        !got.state.contains("Paul unites the Fremen"),
-        "movie state duplicates the synopsis: {:?}",
-        got.state
+    assert_eq!(
+        got.state, "Paul unites the Fremen · Sci-Fi · 2h 46m",
+        "movie state leads with the note"
     );
     assert_eq!(got.details, "", "movie details stay empty");
     assert_eq!(got.large_text, "", "the Discord hover slot is empty");
@@ -992,11 +1013,9 @@ fn default_state_carries_synopsis_for_series() {
         got.details, "",
         "bare movie details blanks: the clean title is the header"
     );
-    assert_eq!(got.state, "", "bare movie state stays empty");
-    assert!(
-        !got.state.contains("Paul unites the Fremen"),
-        "bare movie state must not duplicate the synopsis: {:?}",
-        got.state
+    assert_eq!(
+        got.state, "Paul unites the Fremen",
+        "a bare movie still puts the note on the line"
     );
     assert_eq!(got.large_text, "", "no synopsis on the Discord wire");
     let (d, s) = default_card_spec().render("Movie.mkv - PotPlayer", Some(&run), &bare_movie);
@@ -1063,9 +1082,14 @@ fn synopsis_preset_keeps_old_line_shapes() {
             ..Resolved::default()
         },
     );
-    assert_eq!(
-        s, "",
-        "movie state is runtime-only even under the synopsis preset"
+    assert!(
+        s.starts_with("Years after the battle"),
+        "a movie with no runtime and no genres still reaches the preset's note: {s:?}"
+    );
+    let n = java_units(&s);
+    assert!(
+        n <= STATE_SYNOPSIS_BUDGET,
+        "preset state length {n} exceeds {STATE_SYNOPSIS_BUDGET}: {s:?}"
     );
     let syn = "Allsafe is controlled; the Dark Army is ready to meet Elliot; the fsociety plan falls apart at midnight somehow";
     let (_, s) = syn_spec.render(
@@ -1093,9 +1117,18 @@ fn synopsis_preset_keeps_old_line_shapes() {
             ..Resolved::default()
         },
     );
-    assert_eq!(
-        s, "2h 46m",
-        "long movie synopsis never reaches the state line"
+    assert!(
+        s.starts_with("epic epic epic") && !s.contains(" \u{b7} "),
+        "a cut note owns the whole movie line, no genres tail: {s:?}"
+    );
+    let n = java_units(&s);
+    assert!(
+        n <= STATE_SYNOPSIS_BUDGET,
+        "long movie preset state length {n} exceeds {STATE_SYNOPSIS_BUDGET}: {s:?}"
+    );
+    assert!(
+        s.ends_with('\u{2026}'),
+        "the cut carries the ellipsis: {s:?}"
     );
 }
 
@@ -1360,21 +1393,56 @@ fn slot_completeness_gate() {
                                 );
                             }
                             if kind.is_movie {
+                                let body = if playing {
+                                    card.state.as_str()
+                                } else {
+                                    card.state
+                                        .strip_suffix(PAUSED_MARKER)
+                                        .unwrap_or(&card.state)
+                                };
+                                let note = res.synopsis.trim();
                                 if spreset == CARD_STATE_NONE {
                                     assert!(
                                         card.state.is_empty(),
                                         "{ctx}: none hides the movie state: {:?}",
                                         card.state
                                     );
-                                } else if res.length.is_empty() {
+                                } else if !note.is_empty() {
+                                    let head: String = note
+                                        .split_whitespace()
+                                        .next()
+                                        .unwrap_or("")
+                                        .chars()
+                                        .take(8)
+                                        .collect();
+                                    assert!(
+                                        body.starts_with(&head),
+                                        "{ctx}: movie state must lead with the note: {:?}",
+                                        card.state
+                                    );
+                                    if !playing {
+                                        assert!(
+                                            card.state.ends_with(PAUSED_MARKER),
+                                            "{ctx}: paused movie state keeps the marker: {:?}",
+                                            card.state
+                                        );
+                                    }
+                                } else if spreset == CARD_STATE_TAG && !res.genres.trim().is_empty()
+                                {
+                                    assert!(
+                                        body.starts_with(&crate::rp_text(&res.genres, 128)),
+                                        "{ctx}: tag preset without a note leads with genres: {:?}",
+                                        card.state
+                                    );
+                                } else if res.length.trim().is_empty() {
                                     assert!(
                                         card.state.is_empty(),
-                                        "{ctx}: no runtime means no movie state: {:?}",
+                                        "{ctx}: no runtime and no note means no movie state: {:?}",
                                         card.state
                                     );
                                 } else {
                                     assert!(
-                                        card.state.starts_with(&crate::rp_text(&res.length, 128)),
+                                        body.starts_with(&crate::rp_text(&res.length, 128)),
                                         "{ctx}: movie state must lead with the runtime: {:?}",
                                         card.state
                                     );
@@ -1641,7 +1709,10 @@ fn kept_line_combos_compose_without_repeating_the_header() {
     );
     let card = compose_card(MOVIE_RAW, Some(&run), &movie, true, &default_card_spec());
     assert_eq!(card.details, "", "movie default details stay empty");
-    assert_eq!(card.state, "2h 46m", "movie default state");
+    assert_eq!(
+        card.state, "Paul unites the Fremen · Sci-Fi · 2h 46m",
+        "movie default state leads with the note"
+    );
     assert_eq!(card.name, "Dune: Part Two", "the header keeps the title");
     assert!(
         !card.state.contains("Dune") && card.details != card.name,
@@ -1653,5 +1724,8 @@ fn kept_line_combos_compose_without_repeating_the_header() {
         state: CARD_STATE_SYNOPSIS.to_string(),
     };
     let card = compose_card(MOVIE_RAW, Some(&run), &movie, true, &kept);
-    assert_eq!(card.state, "2h 46m", "movie synopsis state is runtime only");
+    assert_eq!(
+        card.state, "Paul unites the Fremen \u{b7} Sci-Fi \u{b7} 2h 46m",
+        "movie synopsis state leads with the note"
+    );
 }

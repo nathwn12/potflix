@@ -9695,12 +9695,13 @@ impl UiState {
         let Some((kind, input)) = self.shown_preview() else {
             return (Activity::default(), false);
         };
-        let card = presence::compose_card(
+        let card = presence::compose_card_scoped(
             &input.raw_title,
             input.action.as_ref(),
             &input.resolved,
             kind.is_movie(),
             &self.card_specs_state.for_kind(kind),
+            self.designer.synopsis,
         );
         (self.designer.apply(card), true)
     }
@@ -18023,6 +18024,63 @@ mod tests {
     }
 
     #[test]
+    fn card_preset_synopsis_is_the_movie_lanes_second_state_button() {
+        crate::test_env::EnvGuard::with_scratch("card-synopsis-chain", |_dir| {
+            let (_, states) = presence::cardspec::card_presets();
+            let synopsis = states
+                .iter()
+                .find(|p| p.label == "Synopsis")
+                .expect("the preset list names Synopsis");
+            assert_eq!(synopsis.id, "synopsis", "its id is the stored value");
+            assert_eq!(
+                card_preset_for_button(card_state_button(2)),
+                Some((1, "synopsis".to_string())),
+                "the third state button is the Synopsis preset"
+            );
+
+            let mut st = UiState::default();
+            st.cur_view = View::Card;
+            st.picker.candidates = vec![dune_movie()];
+            assert!(st.select_candidate(0), "the movie row selects");
+            assert_eq!(st.displayed_card_kind(), CardKind::Movie);
+            let series_before = st.card_specs_state.for_kind(CardKind::Series);
+
+            st.on_select_card_preset("synopsis");
+
+            let movie = st.card_specs_state.for_kind(CardKind::Movie);
+            assert_eq!(movie.state, "synopsis", "the movie lane stores it");
+            assert_eq!(
+                st.card_specs_state.for_kind(CardKind::Series),
+                series_before,
+                "the series lane is untouched"
+            );
+            assert_eq!(
+                app_support::config::live_card_specs().for_kind(CardKind::Movie),
+                movie,
+                "the saved spec is published live"
+            );
+            let selected = card_preset_style(1, "synopsis", &movie);
+            assert_eq!(
+                selected, BTN_TAB_SEL,
+                "the settings tab shows Synopsis selected"
+            );
+            assert_eq!(
+                card_preset_style(1, "default", &movie),
+                BTN_TAB,
+                "Default is no longer selected"
+            );
+
+            let (act, have) = st.preview_activity();
+            assert!(have, "the movie preview composes");
+            assert_eq!(
+                act.state, "Paul Atreides on Arrakis. \u{b7} Sci-Fi . Adventure \u{b7} 2h 35m",
+                "the movie card leads its state line with the description"
+            );
+            assert_eq!(act.details, "", "movie details stay empty");
+        });
+    }
+
+    #[test]
     fn card_preset_failed_save_publishes_nothing() {
         let mut env = crate::test_env::EnvGuard::scratch("card-save-fail");
         let mut sentinel = CardSpecs::default();
@@ -19917,6 +19975,35 @@ mod tests {
             !st.has_picked_candidate(),
             "a closed list holds no pick on screen"
         );
+    }
+
+    #[test]
+    fn selected_cinemeta_row_seeds_a_non_empty_preview_poster() {
+        let _cache_guard = arm_cache();
+        crate::test_env::EnvGuard::with_scratch("row-poster", |_dir| {
+            let mut st = UiState::default();
+            st.cur_view = View::Card;
+            let mut row = dune_movie();
+            row.poster = "https://images.metahub.space/poster/large/tt1160419/img.jpg".to_string();
+            crate::artwork::put_cached(&row.poster, &solid_bmp(64, 96, 0x32, 0x64, 0xC8))
+                .expect("seed the fetched poster bytes");
+            st.picker.candidates = vec![row.clone()];
+            assert!(st.select_candidate(0), "the cinemeta row selects");
+
+            let (act, have) = st.preview_activity();
+            assert!(have, "the local preview composes from the row");
+            assert_eq!(
+                act.large_image, row.poster,
+                "the selected row's poster reaches the preview card"
+            );
+            let (model, model_have) = card_preview_model(&st);
+            assert!(model_have, "the preview model is populated");
+            assert!(
+                model.art && !model.art_url.is_empty(),
+                "the preview claims a real poster box: {model:?}"
+            );
+            assert_eq!(model.art_url, row.poster);
+        });
     }
 
     #[test]

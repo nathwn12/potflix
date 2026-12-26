@@ -42,6 +42,7 @@ foreach ($line in $raw) {
   if ($obj.reason -ne 'compiler-artifact') { continue }
   if (-not $obj.target) { continue }
   if (-not $obj.target.test) { continue }
+  if (-not $obj.profile.test) { continue }
   if (-not $obj.executable) { continue }
   $exe = "$($obj.executable)"
   if ([string]::IsNullOrWhiteSpace($exe)) { continue }

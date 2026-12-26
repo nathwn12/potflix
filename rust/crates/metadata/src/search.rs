@@ -1102,7 +1102,7 @@ mod tests {
     fn pin_from_candidate_stores_a_movie_snapshot_with_no_pins() {
         let server = FakeServer::start(|req: &Request| match req.path.as_str() {
             "/catalog/movie/top/search=Dune:%20Part%20Two.json" => Response::json(
-                r#"{"metas":[{"id":"tt15239678","name":"Dune: Part Two","releaseInfo":"2024"}]}"#,
+                r#"{"metas":[{"id":"tt15239678","name":"Dune: Part Two","releaseInfo":"2024","poster":"https://images.metahub.space/poster/small/tt15239678/img"}]}"#,
             ),
             "/meta/movie/tt15239678.json" => Response::json(
                 r#"{"meta":{"name":"Dune: Part Two","year":"2024","runtime":"166 min","genre":["Science Fiction","Adventure"],"description":"Paul Atreides unites with the Fremen.","poster":"https://art/dune.jpg","videos":[]}}"#,
@@ -1133,8 +1133,8 @@ mod tests {
         assert_eq!(hits[0].provider_id, "tt15239678");
         assert_eq!(hits[0].episode_count, 0);
         assert_eq!(
-            hits[0].poster, "",
-            "a catalog row carries no poster: the search is one request"
+            hits[0].poster, "https://images.metahub.space/poster/large/tt15239678/img.jpg",
+            "a catalog row carries the catalog's own poster, still one request"
         );
 
         let over = pin_from_candidate_with(
@@ -1164,6 +1164,52 @@ mod tests {
         assert!(!media.synopsis.is_empty());
         assert!(!media.length.is_empty());
         assert!(media.episodes.is_empty());
+    }
+
+    #[test]
+    fn a_cinemeta_movie_latch_takes_its_description_from_the_identity_fetch() {
+        let server = FakeServer::start(|req: &Request| match req.path.as_str() {
+            "/catalog/movie/top/search=Backrooms.json" => Response::json(
+                r#"{"metas":[{"id":"tt26657236","name":"Backrooms","releaseInfo":"2026","poster":"https://images.metahub.space/poster/small/tt26657236/img"}]}"#,
+            ),
+            "/meta/movie/tt26657236.json" => Response::json(
+                r#"{"meta":{"name":"Backrooms","year":"2026","runtime":"111 min","genre":["Horror"],"description":"A lost cameraman wanders an endless office that no floor plan admits to owning.","poster":"https://art/backrooms.jpg","videos":[]}}"#,
+            ),
+            _ => Response::error(404, "not found"),
+        });
+        let cand = Candidate {
+            kind: Kind::MOVIE,
+            title: "Backrooms".to_string(),
+            year: 2026,
+            provider: "cinemeta".to_string(),
+            provider_id: "tt26657236".to_string(),
+            poster: "https://images.metahub.space/poster/large/tt26657236/img.jpg".to_string(),
+            synopsis: String::new(),
+            genres: String::new(),
+            length: String::new(),
+            episode_count: 0,
+        };
+        assert!(
+            cand.synopsis.is_empty(),
+            "fixture setup: a catalog row carries no description"
+        );
+        let over = pin_from_candidate_with(
+            &[cinemeta_leg(&server.url())],
+            &cancel(),
+            &cand,
+            Scope::Movie,
+            &win('D', r"FilmsBackrooms.mkv"),
+        )
+        .expect("pin");
+        let media = over.media.expect("media snapshot");
+        assert_eq!(
+            media.synopsis,
+            "A lost cameraman wanders an endless office that no floor plan admits to owning.",
+            "the description comes from the identity fetch, not the catalog row"
+        );
+        assert_eq!(media.genres, "Horror");
+        assert_eq!(media.length, "111 min");
+        assert_eq!(media.artwork, "https://art/backrooms.jpg");
     }
 
     #[test]
