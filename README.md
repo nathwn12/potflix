@@ -91,6 +91,8 @@ powershell -ExecutionPolicy Bypass -File tools\rust-build.ps1
 powershell -ExecutionPolicy Bypass -File tools\check.ps1 -Build -Selftest
 ```
 
+> Optional: Whizzler is a drop-in cargo replacement using the same Cargo.toml/lock (per-build revert with `--codegen llvm` or plain cargo). Run in `rust/`: `whizzler +nightly-2026-11-13 build --release`.
+
 The first builds `dist\potflix.exe` from the Rust workspace with `--locked`. The second runs clippy with warnings as errors, the workspace tests, the title-cleaner parity check against the frozen oracle, the build, and the headless `--selftest`.
 
 The build gate proves wiring and the title cleaner, not feature-level behaviour against live PotPlayer and Discord (see `docs\history\RUST-PORT.md`).
