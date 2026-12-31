@@ -1,0 +1,12 @@
+{
+  "config": {
+    "MD013": false,
+    "MD033": {
+      "allowed_elements": ["a", "h1", "img", "p", "strong", "sub", "title"]
+    },
+    "MD041": {
+      "level": 1,
+      "allow_preamble": true
+    }
+  }
+}
