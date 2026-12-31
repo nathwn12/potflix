@@ -13,7 +13,7 @@
   <a href="https://github.com/nathwn12/potflix/actions/workflows/ci.yml"><img src="https://github.com/nathwn12/potflix/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
 </p>
 
-<p align="center"><a href="#quick-start">Quick Start</a> · <a href="#why-potflix">Why Potflix</a> · <a href="#features">Features</a> · <a href="#install">Install</a> · <a href="#configure-it">Configure</a> · <a href="#requirements">Requirements</a> · <a href="#development">Development</a> · <a href="#data-sources-and-attribution">Data Sources</a> · <a href="#troubleshooting">Troubleshooting</a> · <a href="#license">License</a></p>
+<p align="center"><a href="#quick-start">Quick Start</a> · <a href="#why-potflix">Why Potflix</a> · <a href="#configure-it">Configure</a> · <a href="#requirements">Requirements</a> · <a href="#development">Development</a> · <a href="#data-sources-and-attribution">Data Sources</a> · <a href="#troubleshooting">Troubleshooting</a> · <a href="#license">License</a></p>
 
 <p align="center">
   <img src="assets/screenshot-card.png" width="462" alt="Potflix card for Dune: Part Two (2024), a film whose header shows the year, kind, and runtime, with a search field and results below and the full version label in the status bar" />
@@ -37,24 +37,11 @@ PotPlayer has no built-in way to show what it is playing on Discord. Potflix rea
 | The automatic match picked the wrong title | Search again, pick the right result, apply it to the playing title — one fix |
 | A full window always in the way | Closing the window parks the app in the tray; the gear opens Settings |
 | Someone else's app name on your profile | Point it at your own Discord application id for your own name and artwork |
-
-## Features
-
-- **Matched cards.** Poster, year, runtime or episode line appear when a provider finds the title.
-- **One fix for a bad match.** Search again, pick the chosen result, and apply it to the playing title.
-- **Out of the way.** Closing the window parks the app in the tray; the gear opens Settings.
-- **Your own app id.** Point it at your Discord application when you want your own name and artwork.
-- **Multiple metadata providers** for TV, movies and anime, with artwork fallbacks between them — see [Data sources](#data-sources-and-attribution).
+| A provider has no match or poster for the title | **Multiple metadata providers** for TV, movies and anime, with artwork fallbacks between them — see [Data sources](#data-sources-and-attribution) |
 
 ## How it works
 
 Potflix reads what PotPlayer is playing, cleans the title, matches it against the provider chain, caches the result, and publishes it to Discord Rich Presence. Closing the window parks the app in the tray; right-click the tray icon to open or exit. The gear icon in the title bar opens Settings. Title metadata is cached for up to 30 days; saved search answers persist on disk until you clear them. Potflix operates no server that stores provider data and collects no usage data.
-
-## Install
-
-Download `Potflix-Setup-*.exe` from the [latest release](https://github.com/nathwn12/potflix/releases/latest) and run it. It installs for the current user with no admin prompt.
-
-`potflix.exe` is the portable build: run it from any folder.
 
 ## Configure it
 
@@ -91,13 +78,13 @@ powershell -ExecutionPolicy Bypass -File tools\rust-build.ps1
 powershell -ExecutionPolicy Bypass -File tools\check.ps1 -Build -Selftest
 ```
 
-> Optional: Whizzler is a drop-in cargo replacement using the same Cargo.toml/lock (per-build revert with `--codegen llvm` or plain cargo). Run in `rust/`: `whizzler +nightly-2026-11-13 build --release`.
-
 The first builds `dist\potflix.exe` from the Rust workspace with `--locked`. The second runs clippy with warnings as errors, the workspace tests, the title-cleaner parity check against the frozen oracle, the build, and the headless `--selftest`.
 
 The build gate proves wiring and the title cleaner, not feature-level behaviour against live PotPlayer and Discord (see `docs\history\RUST-PORT.md`).
 
-### Data sources and attribution
+> Optional: Whizzler is a drop-in cargo replacement using the same Cargo.toml/lock (per-build revert with `--codegen llvm` or plain cargo). Run in `rust/`: `whizzler +nightly-2026-11-13 build --release`.
+
+## Data sources and attribution
 
 Potflix is an unofficial app. It is not endorsed by PotPlayer, Discord, or any source below. All metadata and artwork belong to their respective owners.
 
